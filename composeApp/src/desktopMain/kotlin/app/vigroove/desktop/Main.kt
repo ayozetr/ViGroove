@@ -1,0 +1,164 @@
+package app.vigroove.desktop
+
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import app.vigroove.ViGrooveTheme
+import app.vigroove.core.ui.ColorSource
+import app.vigroove.core.ui.rippleConfiguration
+import app.vigroove.core.ui.shimmerTheme
+import app.vigroove.desktop.data.AppearancePreferences
+import app.vigroove.android.LocalPlayerAwareWindowInsets
+import app.vigroove.android.ui.components.LocalMenuState
+import app.vigroove.android.ui.components.MenuState
+import app.vigroove.nav.AppRoot
+import app.vigroove.nav.LocalNavigator
+import app.vigroove.nav.Navigator
+import app.vigroove.player.LocalPlayerController
+import app.vigroove.player.VlcjPlayerController
+import com.valentinilk.shimmer.LocalShimmerTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
+
+/** Descarga y decodifica una imagen (carátula) en un [ImageBitmap] para la extracción de color dinámico. */
+private suspend fun loadCoverBitmap(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val bytes = java.net.URI(url).toURL().openStream().use { it.readBytes() }
+        org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    }.getOrNull()
+}
+
+fun main() {
+    // Una sola instancia. Si ya hay otra, se le pide que se asome y este proceso se va: pulsar el lanzador
+    // con la app abierta tiene que traer SU ventana, no arrancar un segundo reproductor sobre la misma BD.
+    if (!SingleInstance.acquire()) {
+        app.vigroove.player.raiseRunningInstance()
+        return
+    }
+    ui()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+private fun ui() = application {
+    // Configura el disk cache de Coil (portadas) en ruta conocida, para poder medirlo/borrarlo desde Ajustes.
+    remember { app.vigroove.desktop.data.CacheManager.configureImageLoader() }
+    val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+    val controller = remember { VlcjPlayerController(scope) }
+    val navigator = remember { Navigator() }
+
+    // Apagado por SIGTERM: cerrar sesión, apagar el equipo o un `kill` a secas.
+    //
+    // `onCloseRequest` (la X) sí limpiaba, pero **no se ejecuta en ninguno de esos casos**, y `release()` es
+    // justo quien vuelca las estadísticas de escucha y guarda la cola. O sea que apagar el ordenador con
+    // ViGroove abierta perdía en qué punto de qué canción ibas. El hook de la JVM sí corre con SIGTERM.
+    //
+    // Se solapa a propósito con la X y con el `exitProcess` de restaurar un backup: la limpieza tiene que
+    // pasar por los tres caminos, y llamarla de más es gratis. `release()` lleva su propio candado
+    // (`AtomicBoolean`) justo para esto — comprobado que sin él `component.release()` de vlcj se ejecutaría
+    // dos veces sobre el mismo objeto nativo.
+    remember {
+        Runtime.getRuntime().addShutdownHook(
+            Thread {
+                app.vigroove.player.MprisService.stop()
+                runCatching { controller.release() }
+            }
+        )
+    }
+
+    // MPRIS: teclas multimedia + control desde el panel (Linux). No-op si no hay bus de sesión.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        app.vigroove.player.MprisService.start(
+            controller = controller,
+            scope = scope,
+            onRaise = { navigator.playerExpanded = true },
+            onQuit = { controller.release(); exitApplication() }
+        )
+        onDispose { app.vigroove.player.MprisService.stop() }
+    }
+
+    // Discord Rich Presence (nativo). Se (re)inicia al cambiar el toggle en Ajustes. Client ID fijo en DiscordRpc.
+    androidx.compose.runtime.DisposableEffect(app.vigroove.desktop.data.DiscordPreferences.enabled) {
+        if (app.vigroove.desktop.data.DiscordPreferences.enabled) {
+            app.vigroove.player.DiscordRpc.start(controller, scope)
+        }
+        onDispose { app.vigroove.player.DiscordRpc.stop() }
+    }
+
+    Window(
+        onCloseRequest = { app.vigroove.player.MprisService.stop(); controller.release(); exitApplication() },
+        title = "ViGroove",
+        // Espacio = play/pausa global. Va en `onPreviewKeyEvent` (fase descendente) para adelantarse al
+        // botón "siguiente" enfocado, que si no captura el Espacio como click. Se ignora en la búsqueda,
+        // donde el Espacio debe poder escribirse en el campo de texto.
+        onPreviewKeyEvent = { event ->
+            if (event.key == Key.Spacebar && event.type == KeyEventType.KeyDown &&
+                navigator.current !is app.vigroove.nav.Destination.Search
+            ) {
+                controller.playPause(); true
+            } else false
+        },
+        onKeyEvent = { event ->
+            if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                when {
+                    navigator.playerExpanded -> { navigator.playerExpanded = false; true }
+                    navigator.canPop -> { navigator.pop(); true }
+                    else -> false
+                }
+            } else false
+        }
+    ) {
+        // Color dinámico: carga la carátula del tema en reproducción y la pasa al tema para derivar
+        // el acento (y el fondo del reproductor) de sus colores, como en ViTune móvil.
+        val currentItem by controller.currentItem.collectAsState()
+        var coverBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(currentItem?.id, AppearancePreferences.colorSource) {
+            coverBitmap = if (AppearancePreferences.colorSource == ColorSource.Dynamic) {
+                currentItem?.artworkUrl?.let { loadCoverBitmap(it) }
+            } else null
+        }
+
+        ViGrooveTheme(
+            source = AppearancePreferences.colorSource,
+            mode = AppearancePreferences.colorMode,
+            darkness = AppearancePreferences.darkness,
+            fontFamily = AppearancePreferences.fontFamily,
+            applyFontPadding = AppearancePreferences.applyFontPadding,
+            thumbnailRoundness = AppearancePreferences.thumbnailRoundness.dp,
+            image = coverBitmap
+        ) {
+            CompositionLocalProvider(
+                LocalMenuState provides remember { MenuState() },
+                LocalPlayerAwareWindowInsets provides WindowInsets(0, 0, 0, 0),
+                LocalPlayerController provides controller,
+                LocalNavigator provides navigator,
+                // Ripple y shimmer con el tema de ViGroove (paleta y alfas propias, no los de Material por
+                // defecto). Van aquí porque `ViGrooveTheme` ya ha provisto `LocalAppearance` del que ambos
+                // derivan. Es lo que hace el `MainApplication` de Android.
+                LocalIndication provides ripple(),
+                LocalRippleConfiguration provides rippleConfiguration(),
+                LocalShimmerTheme provides shimmerTheme()
+            ) {
+                AppRoot(navigator = navigator)
+            }
+        }
+    }
+}

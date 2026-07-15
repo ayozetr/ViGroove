@@ -1,0 +1,12 @@
+#!/bin/bash
+# AppRun para ViGroove: apunta al libVLC y yt-dlp embebidos antes de lanzar la app.
+HERE="$(dirname "$(readlink -f "${0}")")"
+
+# libVLC empaquetado (JNA/vlcj lo resuelve vía el enlazador dinámico) + sus plugins
+export LD_LIBRARY_PATH="${HERE}/usr/lib:${LD_LIBRARY_PATH}"
+export VLC_PLUGIN_PATH="${HERE}/usr/lib/vlc/plugins"
+
+# yt-dlp empaquetado (fallback al del sistema si no estuviera)
+export PATH="${HERE}/usr/bin:${PATH}"
+
+exec "${HERE}/bin/ViGroove" "$@"

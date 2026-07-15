@@ -1,0 +1,117 @@
+
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
+}
+
+val enableAndroid = providers.gradleProperty("vigroove.enableAndroid").orNull.toBoolean()
+if (enableAndroid) pluginManager.apply("com.android.application")
+
+kotlin {
+    jvmToolchain(libs.versions.jvm.get().toInt())
+
+    jvm("desktop")
+    if (enableAndroid) androidTarget()
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(compose.runtime)
+            implementation(compose.foundation)
+            implementation(compose.material3)
+            implementation(compose.ui)
+            implementation(compose.components.resources)
+            implementation(projects.core.data)
+            implementation(projects.core.ui)
+        }
+
+        val desktopMain by getting {
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation(projects.providers.innertube)
+                implementation(projects.providers.lrclib)
+                implementation(projects.providers.kugou)
+                implementation(projects.core.database)
+                implementation(projects.compose.preferences)
+                implementation(projects.compose.reordering)
+                // Provee Dispatchers.Main (Swing EDT) en escritorio; lo usa compose:reordering (onDragEnd).
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
+                // Parseo JSON en árbol (parseToJsonElement) para los resolvers de import de playlists
+                // (Spotify/Deezer). No necesita el plugin del compilador: no hay clases @Serializable.
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+                implementation(libs.compose.shimmer)
+                implementation(libs.coil.compose)
+                implementation("io.coil-kt.coil3:coil-network-okhttp:3.5.0")
+                implementation("uk.co.caprica:vlcj:4.12.1")
+                implementation("net.jthink:jaudiotagger:3.0.1")
+                // MPRIS (D-Bus) para teclas multimedia + control desde el panel de escritorio (Linux).
+                implementation("com.github.hypfvieh:dbus-java-core:5.1.1")
+                implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.1.1")
+            }
+        }
+    }
+}
+
+compose.desktop {
+    application {
+        mainClass = "app.vigroove.desktop.MainKt"
+
+        // jpackage/jlink necesitan un JDK con `jmods`; el JDK 25 de foojay no los trae, el 26 del sistema sí.
+        javaHome = System.getenv("JPACKAGE_JAVA_HOME") ?: "/usr/lib/jvm/java-26-openjdk"
+
+        nativeDistributions {
+            // Sin `targetFormats`, y a propósito. Aquí ponía `TargetFormat.Deb`, que estaba roto por partida
+            // doble: no construye en el host (Arch no trae `dpkg-deb`, y jpackage aborta con "Unknown native
+            // package type"), y donde construyera empaquetaría **solo el app-image de jpackage** — la JVM y
+            // los jars. libVLC, sus plugins, el cierre de dependencias, Python y yt-dlp los mete
+            // `build-appimage.sh`, que es un paso posterior; el `.deb` no los vería, ni declaraba `Depends`
+            // que los supliera. O sea, un reproductor sin nada con lo que reproducir.
+            //
+            // Lo que se publica es el AppImage: `./packaging/build-in-container.sh` (ver docs/packaging.md).
+            // Si algún día se quiere `.deb` de verdad, hay que meter ahí el mismo bundle, no reactivar esto.
+            packageName = "ViGroove"
+            packageVersion = "1.0.0"
+
+            // Módulos del JDK que entran en el runtime. Antes esto era `includeAllModules = true`, que son
+            // **173 MB** de los 360 del AppDir: casi la mitad del peso para meter los 68 módulos del JDK.
+            // Con esta lista, 92 MB.
+            //
+            // La lista NO se puede recalcular con `suggestRuntimeModules` y ya: eso es jdeps, o sea análisis
+            // ESTÁTICO, y aquí media app carga por reflexión o ServiceLoader. jdeps solo ve 5 de estos.
+            // Los que sugiere jdeps van marcados; los demás están por un motivo que no se ve en el bytecode,
+            // y quitarlos no rompe el build — rompe la app en ejecución, en casa del usuario.
+            modules(
+                "java.desktop",         // AWT: de aquí cuelgan Compose y Skiko
+                "java.instrument",      // (jdeps)
+                "java.logging",
+                "java.management",      // (jdeps)
+                "java.naming",
+                "java.net.http",        // (jdeps)
+                "java.prefs",
+                "java.scripting",
+                "java.security.jgss",
+                "java.sql",             // Room / androidx.sqlite
+                "java.xml",
+                "jdk.accessibility",    // lectores de pantalla
+                "jdk.charsets",         // etiquetas ID3 antiguas: vienen en Latin-1/Windows-1252, no en UTF-8
+                "jdk.crypto.cryptoki",
+                "jdk.crypto.ec",        // proveedor SunEC = TLS con ECDHE. Sin él no se habla con YouTube
+                "jdk.management",
+                "jdk.net",
+                "jdk.security.auth",    // (jdeps)
+                "jdk.unsupported",      // sun.misc.Unsafe: lo usan JNA (vlcj) y kotlinx
+                "jdk.xml.dom",
+                "jdk.zipfs"
+            )
+            // Fuera `jdk.localedata`: **27 MB**, el módulo más caro de todos, y aquí no pinta nada. Lo único
+            // sensible al idioma que hay en la app es el `SimpleDateFormat("yyyyMMddHHmmss")` del nombre de
+            // los backups, que es todo números; el resto ya fuerza `Locale.US`. Si algún día se traduce la
+            // interfaz o se muestran fechas con el mes en letra, hay que volver a meterlo.
+            linux {
+                iconFile.set(project.file("src/desktopMain/resources/vigroove.png"))
+                packageName = "ViGroove"
+                appCategory = "AudioVideo"
+            }
+        }
+    }
+}

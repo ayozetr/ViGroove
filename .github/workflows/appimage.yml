@@ -1,0 +1,94 @@
+name: AppImage
+
+# Construye y VERIFICA el AppImage. Antes no había CI ninguna: lo único que existía era `.forgejo/`,
+# heredado de ViTune, apuntando a los runners privados de ViTune y en un directorio que GitHub ni lee —
+# o sea, no se ejecutó jamás.
+#
+# Lo importante es que aquí se corren las mismas comprobaciones que en local, y no otras: los fallos que
+# tiene este empaquetado NO se ven al construir (el AppImage se genera tan feliz y revienta en la máquina
+# ajena), así que un CI que solo construya da una falsa sensación de seguridad. Ver docs/packaging.md.
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # La caché es la del CONTENEDOR (`build/.gradle-container`), no `~/.gradle`: el build corre dentro de
+      # Docker con su propio GRADLE_USER_HOME. Cachear la del host no serviría de nada aquí.
+      - name: Caché de Gradle
+        uses: actions/cache@v4
+        with:
+          path: build/.gradle-container
+          key: gradle-container-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: gradle-container-
+
+      # Se cachea el árbol de Python ya podado (~80 MB): son 100 MB de descarga + un `pip install` que no
+      # cambian salvo que se toque el script. La clave lleva su hash, así que al fijar otra versión se
+      # rehace solo.
+      - name: Caché del Python embebido
+        uses: actions/cache@v4
+        with:
+          path: packaging/python
+          key: embedded-python-${{ hashFiles('packaging/fetch-python.sh') }}
+
+      - name: Construir (contenedor Ubuntu 22.04 = glibc 2.35)
+        run: ./packaging/build-in-container.sh
+
+      # LO IMPORTANTE. Arranca el AppImage en un Ubuntu limpio SIN VLC ni Java, comprueba por
+      # /proc/PID/maps que libVLC sale del bundle, que yt-dlp corre con el Python embebido y que están los
+      # módulos del JDK. Es lo que caza el fallo típico: "en mi máquina va" porque la lib la ponía el host.
+      - name: Verificar en un sistema limpio
+        run: ./packaging/smoke-test.sh
+
+      # La lista de módulos del JDK está recortada a mano (21 de 68) y jdeps NO ve lo que se carga por
+      # reflexión. Esto hace un handshake TLS de verdad contra YouTube con `--limit-modules`: sin
+      # `jdk.crypto.ec` no hay ECDHE y la app no habla con YouTube, y eso no se nota hasta que se usa.
+      #
+      # Va por el contenedor y no a pelo: usaría el JDK del runner (17 o 21), y lo que hay que probar es el
+      # MISMO JDK 26 con el que se construyó el runtime. La imagen ya está aquí, la acaba de crear el paso
+      # de arriba.
+      - name: Verificar que la lista de módulos del JDK basta
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src \
+            --user "$(id -u):$(id -g)" \
+            vigroove-build:22.04 ./packaging/check-modules.sh
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum ViGroove-x86_64.AppImage > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ViGroove-x86_64.AppImage
+          path: |
+            dist/ViGroove-x86_64.AppImage
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  # Solo al etiquetar. Cuelga del build, así que **no se publica nada que no haya pasado el sistema limpio**.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ViGroove-x86_64.AppImage
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ViGroove-x86_64.AppImage
+            SHA256SUMS
+          generate_release_notes: true

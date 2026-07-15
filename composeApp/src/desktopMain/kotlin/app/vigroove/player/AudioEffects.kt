@@ -1,0 +1,163 @@
+package app.vigroove.player
+
+import app.vigroove.desktop.data.EqualizerPreferences
+import app.vigroove.desktop.data.PlayerPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import uk.co.caprica.vlcj.factory.MediaPlayerFactory
+import uk.co.caprica.vlcj.player.base.Equalizer
+import uk.co.caprica.vlcj.player.base.MediaPlayer
+
+/**
+ * Efectos de audio de escritorio: **volumen** + **ecualizador** de libVLC. Se enlaza al `MediaPlayer`
+ * del [VlcjPlayerController] en su init. El estado se persiste en Preferences y se expone como
+ * [StateFlow] para que la UI (Ajustes / reproductor) reaccione. Es funcionalidad propia de escritorio
+ * (en Android el original delega en el ecualizador del sistema).
+ */
+object AudioEffects {
+    private var player: MediaPlayer? = null
+    private var factory: MediaPlayerFactory? = null
+
+    private val _volume = MutableStateFlow(PlayerPreferences.volume)
+    val volume: StateFlow<Int> = _volume.asStateFlow()
+
+    private val _enabled = MutableStateFlow(EqualizerPreferences.enabled)
+    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    private val _preamp = MutableStateFlow(EqualizerPreferences.preamp)
+    val preamp: StateFlow<Float> = _preamp.asStateFlow()
+
+    private val _bands = MutableStateFlow(parseBands(EqualizerPreferences.bands))
+    val bands: StateFlow<List<Float>> = _bands.asStateFlow()
+
+    private val _selectedPreset = MutableStateFlow(EqualizerPreferences.selectedPreset)
+    /** Último preset aplicado (cadena vacía = ajuste manual/personalizado). */
+    val selectedPreset: StateFlow<String> = _selectedPreset.asStateFlow()
+
+    private val _normalize = MutableStateFlow(PlayerPreferences.normalizeVolume)
+    /** Normalizador dinámico de volumen (filtro `normvol` de libVLC). Se aplica al cargar el medio. */
+    val normalize: StateFlow<Boolean> = _normalize.asStateFlow()
+
+    /** El controlador registra aquí cómo recargar el medio (los filtros de audio se fijan al cargar, no en vivo). */
+    var onAudioFilterChanged: (() -> Unit)? = null
+
+    @Volatile private var lastAudible = 100
+
+    /** Frecuencias centrales de las bandas de libVLC (para etiquetar los sliders). */
+    val bandFrequencies: List<Float> get() = factory?.equalizer()?.bands().orEmpty()
+
+    /** Nombres de presets de libVLC (Flat, Rock, Pop, Classical, …). */
+    val presetNames: List<String> get() = factory?.equalizer()?.presets().orEmpty()
+
+    /** Enlaza el reproductor/fábrica de VLC y aplica el estado persistido. Llamado desde el controlador. */
+    fun attach(player: MediaPlayer, factory: MediaPlayerFactory) {
+        this.player = player
+        this.factory = factory
+        // Sin bandas guardadas aún → inicializa a plano según el nº de bandas de libVLC.
+        if (_bands.value.isEmpty()) {
+            _bands.value = List(factory.equalizer().bands().size) { 0f }
+        }
+        runCatching { player.audio().setVolume(_volume.value.coerceIn(0, 100)) }
+        applyEqualizer()
+    }
+
+    // ---------- Volumen ----------
+    fun setVolume(percent: Int) {
+        val v = percent.coerceIn(0, 100)
+        _volume.value = v
+        PlayerPreferences.volume = v
+        runCatching { player?.audio()?.setVolume(v) }
+    }
+
+    fun toggleMute() {
+        if (_volume.value > 0) {
+            lastAudible = _volume.value
+            setVolume(0)
+        } else {
+            setVolume(if (lastAudible > 0) lastAudible else 100)
+        }
+    }
+
+    // ---------- Normalización de volumen ----------
+    /** Activa/desactiva el normalizador dinámico (`normvol`). Requiere recargar el medio (filtro de carga). */
+    fun setNormalize(enabled: Boolean) {
+        _normalize.value = enabled
+        PlayerPreferences.normalizeVolume = enabled
+        onAudioFilterChanged?.invoke()
+    }
+
+    // ---------- Ecualizador ----------
+    fun setEnabled(enabled: Boolean) {
+        _enabled.value = enabled
+        EqualizerPreferences.enabled = enabled
+        applyEqualizer()
+    }
+
+    fun setBand(index: Int, gain: Float) {
+        val list = _bands.value.toMutableList()
+        while (list.size <= index) list.add(0f)
+        list[index] = gain
+        _bands.value = list
+        EqualizerPreferences.bands = list.joinToString(",")
+        markCustom()
+        if (_enabled.value) applyEqualizer()
+    }
+
+    fun setPreamp(gain: Float) {
+        _preamp.value = gain
+        EqualizerPreferences.preamp = gain
+        markCustom()
+        if (_enabled.value) applyEqualizer()
+    }
+
+    /** Aplica un preset de libVLC por nombre (rellena preamp + bandas) y recuerda su nombre. */
+    fun applyPreset(name: String) {
+        val eq = factory?.equalizer()?.newEqualizer(name) ?: return
+        _preamp.value = eq.preamp()
+        _bands.value = (0 until eq.bandCount()).map { eq.amp(it) }
+        _selectedPreset.value = name
+        EqualizerPreferences.preamp = _preamp.value
+        EqualizerPreferences.bands = _bands.value.joinToString(",")
+        EqualizerPreferences.selectedPreset = name
+        if (_enabled.value) applyEqualizer()
+    }
+
+    /** Restablece el ecualizador a plano (todas las bandas a 0 dB, preamp por defecto). Preset = "Default". */
+    fun reset() {
+        _preamp.value = 12f
+        _bands.value = _bands.value.map { 0f }
+        _selectedPreset.value = ""
+        EqualizerPreferences.preamp = 12f
+        EqualizerPreferences.bands = _bands.value.joinToString(",")
+        EqualizerPreferences.selectedPreset = ""
+        if (_enabled.value) applyEqualizer()
+    }
+
+    /** Marca la configuración como "Custom" (el usuario movió bandas/preamp a mano). "" = Default. */
+    private fun markCustom() {
+        if (_selectedPreset.value != "Custom") {
+            _selectedPreset.value = "Custom"
+            EqualizerPreferences.selectedPreset = "Custom"
+        }
+    }
+
+    private fun applyEqualizer() {
+        val p = player ?: return
+        val f = factory ?: return
+        if (!_enabled.value) {
+            runCatching { p.audio().setEqualizer(null) }
+            return
+        }
+        runCatching {
+            val eq: Equalizer = f.equalizer().newEqualizer()
+            eq.setPreamp(_preamp.value)
+            val gains = _bands.value
+            for (i in 0 until eq.bandCount()) eq.setAmp(i, gains.getOrElse(i) { 0f })
+            p.audio().setEqualizer(eq)
+        }
+    }
+
+    private fun parseBands(csv: String): List<Float> =
+        csv.split(",").mapNotNull { it.trim().toFloatOrNull() }
+}

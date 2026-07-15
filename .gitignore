@@ -1,0 +1,30 @@
+/.sdk
+*.iml
+.gradle
+/local.properties
+.idea
+.DS_Store
+build
+
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+.kotlin
+
+.quickjs_cache/
+jniLibs/
+
+/.envrc
+/.direnv
+/result*
+/repl-result*
+
+# Working docs (local only)
+/roadmap.md
+
+# Empaquetado (artefactos de build / binarios descargados)
+/dist/
+/packaging/python/
+/packaging/appimagetool

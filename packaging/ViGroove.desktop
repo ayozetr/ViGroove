@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ViGroove
+Comment=Music player for Linux — stream from YouTube / YouTube Music or play your files
+Exec=ViGroove
+Icon=vigroove
+Categories=AudioVideo;Audio;Player;
+Terminal=false

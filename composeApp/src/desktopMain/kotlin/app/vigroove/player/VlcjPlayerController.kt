@@ -1,0 +1,546 @@
+package app.vigroove.player
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import app.vigroove.providers.innertube.Innertube
+import app.vigroove.providers.innertube.models.bodies.NextBody
+import app.vigroove.providers.innertube.requests.relatedPage
+import java.util.concurrent.atomic.AtomicInteger
+import uk.co.caprica.vlcj.player.base.MediaPlayer
+import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
+import uk.co.caprica.vlcj.player.component.AudioPlayerComponent
+
+/**
+ * Reproductor de escritorio con libVLC (vlcj). Resuelve la URL reproducible con `yt-dlp -g`
+ * y la reproduce con el `MediaPlayer` de VLC. Publica el estado como StateFlow para la UI.
+ */
+class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController {
+    private val _currentItem = MutableStateFlow<PlayableItem?>(null)
+    private val _queue = MutableStateFlow<List<PlayableItem>>(emptyList())
+    private val _currentIndex = MutableStateFlow(-1)
+    private val _isPlaying = MutableStateFlow(false)
+    private val _positionMs = MutableStateFlow(0L)
+    private val _durationMs = MutableStateFlow(0L)
+    private val _repeatMode = MutableStateFlow(RepeatMode.OFF)
+    private val _error = MutableStateFlow<Throwable?>(null)
+    private val _isLoadingRadio = MutableStateFlow(false)
+    private val _sleepTimerMillisLeft = MutableStateFlow<Long?>(null)
+
+    override val currentItem = _currentItem.asStateFlow()
+    override val queue = _queue.asStateFlow()
+    override val currentIndex = _currentIndex.asStateFlow()
+    override val isPlaying = _isPlaying.asStateFlow()
+    override val positionMs = _positionMs.asStateFlow()
+    override val durationMs = _durationMs.asStateFlow()
+    override val repeatMode = _repeatMode.asStateFlow()
+    override val error = _error.asStateFlow()
+    override val isLoadingRadio = _isLoadingRadio.asStateFlow()
+    override val sleepTimerMillisLeft = _sleepTimerMillisLeft.asStateFlow()
+
+    private val component: AudioPlayerComponent
+    private val player: MediaPlayer
+
+    // Reintentos por tema: las URLs de stream de YouTube caducan/fallan a veces; re-resolvemos y reintentamos.
+    private val retryCount = AtomicInteger(0)
+    private var sleepTimerJob: kotlinx.coroutines.Job? = null
+    private val maxRetries = 2
+
+    // Para no reescribir la duración en la BD varias veces por el mismo tema.
+    @Volatile private var lastDurationId: String? = null
+
+    /**
+     * Reanudación pendiente tras restaurar la cola: **`null` = nada pendiente** (el medio ya está cargado en
+     * libVLC), un valor = segundos donde arrancar. Es NULABLE a propósito: cuando esto era un `Long` con 0
+     * como "nada pendiente", un `seekTo(0)` (que hace `previous()` al pulsarlo, o arrastrar la barra al
+     * inicio) borraba el flag y el botón de play dejaba de funcionar en silencio, porque se le pedía a
+     * libVLC reproducir sin haberle cargado ningún medio.
+     */
+    @Volatile private var resumeSeconds: Long? = null
+
+    // Tramos SponsorBlock ("music_offtopic") del tema actual, a saltar durante la reproducción.
+    @Volatile private var sbSegments: List<SponsorBlock.Segment> = emptyList()
+
+    // Tiempo REALMENTE sonado del tema en curso (sin contar pausas). Alimenta el Historial y "Top".
+    @Volatile private var statsSongId: String? = null
+    @Volatile private var statsAccumulatedMs: Long = 0
+    @Volatile private var statsResumedAt: Long = 0 // 0 = ahora mismo no está sonando
+
+    init {
+        // El resultado SÍ se mira: antes se descartaba y se construía el componente igual, así que sin
+        // libVLC la app moría con un `UnsatisfiedLinkError` en el `init` y **ni llegaba a pintar ventana**.
+        // Aquí al menos el fallo dice qué pasa. Ver `VlcDiscovery` (busca primero el libVLC empaquetado).
+        if (!VlcDiscovery.discover()) {
+            System.err.println("[ViGroove] libVLC no encontrado: no se pudo inicializar el audio.")
+        }
+        component = AudioPlayerComponent()
+        player = component.mediaPlayer()
+        // Volumen + ecualizador de escritorio: aplica el estado persistido al arrancar.
+        // Envuelto: un fallo de la API de audio de libVLC no debe impedir arrancar la app.
+        runCatching { AudioEffects.attach(player, component.mediaPlayerFactory()) }
+        // Al cambiar la normalización, hay que recargar el medio (los filtros de audio de libVLC se fijan al cargar).
+        AudioEffects.onAudioFilterChanged = { reloadAudioFilters() }
+        player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
+            // `applySpeed` va aquí porque libVLC resetea el ritmo a 1.0 con cada medio nuevo: si solo se
+            // fijara al tocar el ajuste, el tema siguiente volvería a velocidad normal.
+            override fun playing(mp: MediaPlayer) { _isPlaying.value = true; statsResume(); applySpeed() }
+            override fun paused(mp: MediaPlayer) { _isPlaying.value = false; statsPause() }
+            override fun stopped(mp: MediaPlayer) { _isPlaying.value = false; statsPause() }
+            override fun timeChanged(mp: MediaPlayer, newTime: Long) { _positionMs.value = newTime }
+            override fun lengthChanged(mp: MediaPlayer, newLength: Long) {
+                _durationMs.value = newLength
+                // Guarda la duración REAL en la BD (rellena la de temas que se guardaron sin ella).
+                val item = _currentItem.value
+                if (newLength > 0 && item != null && !item.id.startsWith("local:") && lastDurationId != item.id) {
+                    lastDurationId = item.id
+                    app.vigroove.desktop.data.Database.updateDurationText(item.id, formatDuration(newLength))
+                }
+            }
+            // No llamar de vuelta al player desde el hilo nativo: diferir con una corrutina.
+            override fun finished(mp: MediaPlayer) { scope.launch { onFinished() } }
+            override fun error(mp: MediaPlayer) { scope.launch { onPlaybackFailure("Playback error — couldn't play this track.") } }
+        })
+        // Polling de posición como respaldo de los eventos (+ salto de tramos SponsorBlock).
+        scope.launch {
+            while (isActive) {
+                delay(500)
+                if (_isPlaying.value) {
+                    val t = player.status().time()
+                    _positionMs.value = t
+                    val len = player.status().length()
+                    if (len > 0) _durationMs.value = len
+                    // SponsorBlock: si la posición cae en un tramo "music_offtopic", salta a su final.
+                    if (app.vigroove.desktop.data.PlayerPreferences.sponsorBlock && sbSegments.isNotEmpty()) {
+                        val seg = sbSegments.firstOrNull { t >= it.startMs && t < it.endMs - 300 }
+                        if (seg != null) {
+                            player.controls().setTime(seg.endMs)
+                            _positionMs.value = seg.endMs
+                        }
+                    }
+                }
+            }
+        }
+
+        // Restaura la cola persistida (sin reproducir; se reanuda al pulsar play).
+        QueuePersistence.load()?.let { restored ->
+            _queue.value = restored.items
+            _currentIndex.value = restored.index
+            _currentItem.value = restored.items.getOrNull(restored.index)
+            _positionMs.value = restored.positionMs
+            _durationMs.value = parseDurationText(restored.items.getOrNull(restored.index)?.durationText)
+            resumeSeconds = restored.positionMs / 1000
+        }
+        // Persiste la cola (temas + índice + posición) al cambiar, para reanudar al reabrir la app.
+        scope.launch {
+            combine(_queue, _currentIndex) { q, i -> q to i }.collect { (q, i) ->
+                QueuePersistence.save(q, i, _positionMs.value)
+            }
+        }
+    }
+
+    // ---- Estadísticas de escucha (Historial + "Top") ----
+
+    /** Empieza/reanuda el cronómetro del tema en curso. */
+    private fun statsResume() {
+        if (statsResumedAt == 0L) statsResumedAt = System.currentTimeMillis()
+    }
+
+    /** Detiene el cronómetro y acumula lo sonado (una pausa no debe contar como escucha). */
+    private fun statsPause() {
+        if (statsResumedAt != 0L) {
+            statsAccumulatedMs += System.currentTimeMillis() - statsResumedAt
+            statsResumedAt = 0
+        }
+    }
+
+    /**
+     * Vuelca a la BD lo que sonó del tema anterior. Como en el original, **por debajo de 5 s no cuenta**:
+     * así saltar temas no ensucia el historial ni infla el "Top".
+     *
+     * [awaitWrite] espera a que la escritura llegue a disco. Solo lo usa [release] (cierre de la app): en
+     * marcha no hace falta y bloquearía, pero al salir la JVM se moría antes de que la corrutina escribiera
+     * y **el último tema se perdía siempre**.
+     */
+    private fun statsFlush(awaitWrite: Boolean = false) {
+        statsPause()
+        val id = statsSongId
+        val played = statsAccumulatedMs
+        statsSongId = null
+        statsAccumulatedMs = 0
+        if (id == null || played < 5000) return
+
+        val db = app.vigroove.desktop.data.Database
+        if (awaitWrite) runBlocking { db.recordPlaybackNow(id, played) } else db.recordPlayback(id, played)
+    }
+
+    private fun onFinished() {
+        when (_repeatMode.value) {
+            RepeatMode.ONE -> playIndex(_currentIndex.value)
+            else -> {
+                val next = _currentIndex.value + 1
+                when {
+                    next < _queue.value.size -> playIndex(next)
+                    _repeatMode.value == RepeatMode.ALL && _queue.value.isNotEmpty() -> playIndex(0)
+                    // Se acabó la cola: no habrá otro playIndex que vuelque las estadísticas, así que aquí.
+                    else -> { _isPlaying.value = false; statsFlush() }
+                }
+            }
+        }
+    }
+
+    /**
+     * Reproduce el tema [index] de la cola. [startSeconds] arranca en ese punto: lo usa la REANUDACIÓN, que
+     * antes llamaba a `attemptPlay` por su cuenta y por eso NO registraba el tema (ni Historial, ni tiempo
+     * para "Top", ni SponsorBlock) — el primer tema de cada sesión se perdía.
+     */
+    private fun playIndex(index: Int, startSeconds: Long = 0) {
+        val queue = _queue.value
+        // "Ocultar explícitos": el reproductor también los salta. Se avanza hasta el primero apto; si no
+        // queda ninguno, se para (guarda anti-bucle: con una cola entera de explícitos giraría sin fin).
+        var target = index
+        if (app.vigroove.desktop.data.AppearancePreferences.hideExplicit) {
+            while (target < queue.size && queue[target].explicit) target++
+            if (target >= queue.size) { _isPlaying.value = false; statsFlush(); return }
+        }
+        val item = queue.getOrNull(target) ?: return
+        statsFlush() // cierra la escucha del tema anterior ANTES de cambiar de tema
+        statsSongId = item.id
+        resumeSeconds = null // ya se carga el medio aquí: no queda reanudación pendiente
+        _currentIndex.value = target
+        _currentItem.value = item
+        _positionMs.value = 0L
+        // La duración TAMBIÉN se resetea: la del tema anterior seguía publicada hasta que VLC emitiera
+        // `lengthChanged` del nuevo, y en esa ventana cualquiera que hiciera `duration - position` (la barra,
+        // "hasta que acabe el tema"…) calculaba con la duración equivocada.
+        _durationMs.value = 0L
+        _error.value = null
+        retryCount.set(0)
+        // SponsorBlock: descarga los tramos a saltar del tema (solo remotos) en segundo plano.
+        sbSegments = emptyList()
+        if (!item.id.startsWith("local:")) {
+            scope.launch(Dispatchers.IO) {
+                val segs = SponsorBlock.segmentsFor(item.id)
+                if (_currentItem.value?.id == item.id) sbSegments = segs
+            }
+        }
+        // Registra el tema (alimenta "Songs") + sus enlaces artista/álbum en orden (FKs de los maps).
+        app.vigroove.desktop.data.Database.insertPlayed(
+            song = app.vigroove.core.database.models.Song(
+                id = item.id,
+                title = item.title ?: "",
+                artistsText = item.artist,
+                durationText = item.durationText,
+                thumbnailUrl = item.artworkUrl,
+                explicit = item.explicit
+            ),
+            artistId = item.artistId,
+            artistName = item.artist,
+            albumId = item.albumId
+        )
+        attemptPlay(item, freshResolve = false, startSeconds = startSeconds)
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val s = ms / 1000
+        return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+    }
+
+    /** Convierte un texto de duración ("m:ss" / "h:mm:ss") en milisegundos (para la barra al restaurar). */
+    private fun parseDurationText(text: String?): Long {
+        if (text.isNullOrBlank()) return 0
+        val parts = text.split(':').mapNotNull { it.trim().toIntOrNull() }
+        return when (parts.size) {
+            2 -> (parts[0] * 60 + parts[1]) * 1000L
+            3 -> (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000L
+            else -> 0
+        }
+    }
+
+    private fun isLocal(item: PlayableItem) =
+        item.id.startsWith("local:") || DownloadManager.localPath(item.id) != null
+
+    /** Resuelve el MRL (fichero local o URL de stream) y lo reproduce. */
+    private fun attemptPlay(item: PlayableItem, freshResolve: Boolean, startSeconds: Long = 0) {
+        scope.launch(Dispatchers.IO) {
+            // Ficheros locales: se pasa la RUTA PELADA, no un URI. `File.toURI()` de Java devuelve
+            // `file:/ruta` (con UNA sola barra) y libVLC lo rechaza con un error de reproducción; con la
+            // ruta tal cual, VLC la abre sin problema. (Afectaba a la pestaña Local y a las descargas.)
+            val mrl: String? = when {
+                item.id.startsWith("local:") -> item.id.removePrefix("local:")
+                DownloadManager.localPath(item.id) != null -> DownloadManager.localPath(item.id)
+                else -> resolveStreamUrl(item.id)
+            }
+            if (mrl == null) {
+                // MISMA política que un error de VLC: reintenta y respeta "skip on error". Antes esta rama
+                // ponía el error a pelo, así que un vídeo caído ATASCABA la cola aunque el ajuste estuviera activo.
+                onPlaybackFailure("Couldn't load this track. Check your connection, or update yt-dlp.")
+                return@launch
+            }
+            // Solo el tema actual: evita pisar una reproducción más reciente si el resolver tardó.
+            if (_currentItem.value?.id != item.id) return@launch
+            try {
+                val options = buildList {
+                    // `:start-time` (segundos) arranca directamente en la posición de reanudación.
+                    if (startSeconds > 0) add(":start-time=$startSeconds")
+                    // Normalización dinámica de volumen (filtro `normvol` de libVLC): temas al mismo nivel.
+                    if (app.vigroove.desktop.data.PlayerPreferences.normalizeVolume) {
+                        add(":audio-filter=normvol")
+                        add(":norm-max-level=2.0")
+                    }
+                }
+                if (options.isEmpty()) player.media().play(mrl)
+                else player.media().play(mrl, *options.toTypedArray())
+            } catch (e: Throwable) {
+                _error.value = e
+            }
+        }
+    }
+
+    /**
+     * Política ÚNICA ante un fallo de reproducción (da igual si no se pudo resolver la URL o si petó VLC):
+     * 1) si el tema es remoto y quedan reintentos, re-resuelve una URL FRESCA **y reanuda donde iba** (las URLs
+     *    firmadas de YouTube caducan y fallan de forma intermitente);
+     * 2) si no, y "skip on error" está activo, salta al siguiente;
+     * 3) si no, muestra el error.
+     */
+    private fun onPlaybackFailure(message: String) {
+        val item = _currentItem.value
+        val prefs = app.vigroove.desktop.data.PlayerPreferences
+        if (item != null && !isLocal(item) && retryCount.incrementAndGet() <= maxRetries) {
+            scope.launch {
+                delay(400)
+                // `startSeconds`: si no, un corte de red a los 2:30 reiniciaba el tema desde el principio.
+                if (_currentItem.value?.id == item.id) {
+                    attemptPlay(item, freshResolve = true, startSeconds = _positionMs.value / 1000)
+                }
+            }
+        } else if (prefs.skipOnError && _currentIndex.value + 1 < _queue.value.size) {
+            onFinishedManual(forward = true)
+        } else {
+            _error.value = RuntimeException(message)
+        }
+    }
+
+    /**
+     * Resuelve la URL de stream con yt-dlp. Con **timeout** y drenando stderr al mismo pipe: sin esto, si
+     * yt-dlp escribía bastante en stderr llenaba el buffer y se bloqueaba, y `waitFor()` (sin límite) dejaba
+     * el hilo colgado para siempre — el tema no arrancaba nunca y sin ningún error.
+     */
+    private fun resolveStreamUrl(videoId: String): String? {
+        var process: Process? = null
+        return try {
+            process = ProcessBuilder(
+                YtDlp.path, "-f", "bestaudio", "-g", "--no-warnings",
+                "https://www.youtube.com/watch?v=$videoId"
+            ).redirectErrorStream(true).start()
+            // La URL es la 1ª línea; el resto (avisos de yt-dlp) se consume para no bloquear su escritura.
+            val lines = process.inputStream.bufferedReader().readLines()
+            if (!process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                return null
+            }
+            if (process.exitValue() != 0) return null
+            lines.firstOrNull { it.startsWith("http") }?.trim()?.takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            // Incluye el IOException de "yt-dlp no está instalado"; el mensaje al usuario lo pone quien llama.
+            process?.destroyForcibly()
+            null
+        }
+    }
+
+    /**
+     * Recarga el medio actual en su posición para aplicar un cambio de filtro de audio (normalización), que en
+     * libVLC solo surte efecto al cargar. Si está en pausa no hace nada (se aplicará en el próximo play/tema),
+     * para no arrancar la reproducción sin querer al tocar el ajuste.
+     */
+    private fun reloadAudioFilters() {
+        if (!_isPlaying.value) return
+        val item = _currentItem.value ?: return
+        attemptPlay(item, freshResolve = false, startSeconds = _positionMs.value / 1000)
+    }
+
+    override fun play() {
+        val rs = resumeSeconds
+        if (rs != null && _currentIndex.value in _queue.value.indices) {
+            // Cola restaurada y medio aún sin cargar: se reproduce por `playIndex` (NO por `attemptPlay` a
+            // secas) para que la reanudación registre el tema en el Historial/"Top" y baje SponsorBlock.
+            playIndex(_currentIndex.value, startSeconds = rs)
+            return
+        }
+        player.controls().play()
+    }
+    override fun pause() {
+        player.controls().pause()
+        QueuePersistence.save(_queue.value, _currentIndex.value, _positionMs.value)
+    }
+    override fun playPause() {
+        if (resumeSeconds != null) { play(); return }
+        if (_isPlaying.value) player.controls().pause() else player.controls().play()
+    }
+    override fun seekTo(ms: Long) {
+        if (resumeSeconds != null) {
+            // Medio aún no cargado (cola restaurada): ajusta el punto de reanudación, SIN borrarlo — buscar
+            // el segundo 0 sigue siendo una reanudación pendiente, no "ya no hay nada que reanudar".
+            resumeSeconds = (ms / 1000).coerceAtLeast(0)
+            _positionMs.value = ms.coerceAtLeast(0)
+            return
+        }
+        player.controls().setTime(ms)
+    }
+    override fun next() = onFinishedManual(forward = true)
+    override fun previous() {
+        if (_positionMs.value > 3000) { seekTo(0) } else onFinishedManual(forward = false)
+    }
+    private fun onFinishedManual(forward: Boolean) {
+        val target = if (forward) _currentIndex.value + 1 else _currentIndex.value - 1
+        if (target in _queue.value.indices) playIndex(target)
+        else if (forward && _repeatMode.value == RepeatMode.ALL) playIndex(0)
+    }
+    override fun setRepeatMode(mode: RepeatMode) { _repeatMode.value = mode }
+    override fun shuffleQueue() {
+        val current = _currentItem.value
+        val shuffled = _queue.value.shuffled()
+        _queue.value = shuffled
+        _currentIndex.value = shuffled.indexOf(current).coerceAtLeast(0)
+    }
+    override fun forcePlay(item: PlayableItem) = forcePlayAtIndex(listOf(item), 0)
+    override fun forcePlayAtIndex(items: List<PlayableItem>, index: Int) {
+        _queue.value = items
+        playIndex(index)
+    }
+    override fun startRadio(seed: PlayableItem) {
+        // Reproduce el tema semilla al instante; los relacionados se encolan cuando llegan.
+        _queue.value = listOf(seed)
+        playIndex(0)
+        scope.launch {
+            _isLoadingRadio.value = true
+            val related = withContext(Dispatchers.IO) {
+                runCatching {
+                    Innertube.relatedPage(NextBody(videoId = seed.id))?.getOrNull()?.songs
+                }.getOrNull()
+            }
+            val items = related
+                ?.mapNotNull { it.toPlayableItem() }
+                ?.filter { it.id != seed.id }
+                .orEmpty()
+            // Solo si seguimos en esta radio (el usuario no ha cambiado de reproducción mientras cargaba).
+            if (items.isNotEmpty() && _currentItem.value?.id == seed.id) {
+                _queue.value = _queue.value + items
+            }
+            _isLoadingRadio.value = false
+        }
+    }
+    override fun addNext(item: PlayableItem) {
+        val list = _queue.value.toMutableList()
+        list.add((_currentIndex.value + 1).coerceIn(0, list.size), item)
+        _queue.value = list
+    }
+    override fun enqueue(item: PlayableItem) { _queue.value = _queue.value + item }
+    /**
+     * Quita un tema de la cola **manteniendo el índice apuntando al mismo tema** (igual que hace `moveItem`).
+     * Sin este reajuste, quitar un tema anterior al actual descuadraba todo: se resaltaba la fila equivocada,
+     * "siguiente" no hacía nada y al acabar el tema la reproducción PARABA en vez de seguir.
+     */
+    override fun removeAt(index: Int) {
+        val queue = _queue.value
+        if (index !in queue.indices) return
+        val cur = _currentIndex.value
+        val updated = queue.toMutableList().also { it.removeAt(index) }
+        _queue.value = updated
+        when {
+            // Se quitó uno ANTERIOR: el que suena se ha desplazado una posición hacia atrás.
+            index < cur -> _currentIndex.value = cur - 1
+            // Se quitó el que SONABA: pasa al que ocupa ahora su hueco; si la cola queda vacía, se para.
+            index == cur -> if (updated.isEmpty()) {
+                player.controls().stop()
+                statsFlush()
+                _currentIndex.value = -1
+                _currentItem.value = null
+            } else playIndex(index.coerceAtMost(updated.lastIndex))
+            // Se quitó uno POSTERIOR: el índice actual no cambia.
+            else -> Unit
+        }
+    }
+    override fun moveItem(from: Int, to: Int) {
+        val list = _queue.value.toMutableList()
+        if (from !in list.indices || to !in list.indices) return
+        val cur = _currentIndex.value
+        list.add(to, list.removeAt(from))
+        _queue.value = list
+        // El índice actual debe seguir apuntando al MISMO tema en reproducción tras reordenar.
+        _currentIndex.value = when {
+            cur == from -> to
+            from < to && cur in (from + 1)..to -> cur - 1
+            from > to && cur in to..(from - 1) -> cur + 1
+            else -> cur
+        }
+    }
+    override fun seekToItem(index: Int) { if (index in _queue.value.indices) playIndex(index) }
+
+    /**
+     * Temporizador de apagado: cuenta atrás visible (tick de 1s) y **pausa** al llegar a 0 (no cierra la app;
+     * es lo que hace el original). El instante final se calcula UNA vez y se compara con el reloj, así un tick
+     * que se retrase no acumula deriva.
+     */
+    override fun startSleepTimer(millis: Long) {
+        sleepTimerJob?.cancel()
+        if (millis <= 0) { _sleepTimerMillisLeft.value = null; return }
+        sleepTimerJob = scope.launch {
+            val endsAt = System.currentTimeMillis() + millis
+            while (isActive) {
+                val left = endsAt - System.currentTimeMillis()
+                if (left <= 0) break
+                _sleepTimerMillisLeft.value = left
+                delay(1000)
+            }
+            _sleepTimerMillisLeft.value = null
+            pause()
+        }
+    }
+
+    override fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _sleepTimerMillisLeft.value = null
+    }
+
+    /**
+     * libVLC mantiene el TONO al cambiar el ritmo (aplica scaletempo), así que no hace falta un control de
+     * tono aparte como el del original. Se persiste para reaplicarla en cada tema (ver [applySpeed]).
+     */
+    override fun setSpeed(speed: Float) {
+        app.vigroove.desktop.data.PlayerPreferences.speed = speed
+        runCatching { player.controls().setRate(speed) }
+    }
+
+    /** Reaplica la velocidad guardada: libVLC la resetea a 1.0 con cada medio nuevo. */
+    private fun applySpeed() {
+        val speed = app.vigroove.desktop.data.PlayerPreferences.speed
+        if (speed != 1f) runCatching { player.controls().setRate(speed) }
+    }
+    /**
+     * Suelta VLC y guarda lo que hay que guardar. **Se puede llamar más de una vez, y se llama**: por la X
+     * de la ventana y por el shutdown hook de la JVM (que cubre SIGTERM: apagar, cerrar sesión, `kill`).
+     *
+     * El candado es por `component.release()`, de vlcj: liberar dos veces un objeto nativo no es algo sobre
+     * lo que convenga apostar. Lo demás ya aguantaba solo — `statsFlush` se anula el `statsSongId` antes de
+     * volver, así que la segunda pasada no cuenta la escucha dos veces, y `save` sobrescribe.
+     */
+    private val released = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    override fun release() {
+        if (!released.compareAndSet(false, true)) return
+        // `awaitWrite`: al cerrar hay que ESPERAR a la escritura o la JVM se muere antes y se pierde.
+        statsFlush(awaitWrite = true)
+        QueuePersistence.save(_queue.value, _currentIndex.value, _positionMs.value)
+        try { player.controls().stop() } catch (_: Exception) {}
+        component.release()
+    }
+}

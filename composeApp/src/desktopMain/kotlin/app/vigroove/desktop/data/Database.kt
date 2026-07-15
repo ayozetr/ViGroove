@@ -1,0 +1,297 @@
+package app.vigroove.desktop.data
+
+import app.vigroove.core.data.enums.AlbumSortBy
+import app.vigroove.core.data.enums.ArtistSortBy
+import app.vigroove.core.data.enums.PlaylistSortBy
+import app.vigroove.core.data.enums.SongSortBy
+import app.vigroove.core.data.enums.SortOrder
+import app.vigroove.core.database.DatabaseAccessor
+import app.vigroove.core.database.buildDatabase
+import app.vigroove.core.database.models.Album
+import app.vigroove.core.database.models.Artist
+import app.vigroove.core.database.models.Event
+import app.vigroove.core.database.models.Info
+import app.vigroove.core.database.models.Lyrics
+import app.vigroove.core.database.models.Playlist
+import app.vigroove.core.database.models.PlaylistPreview
+import app.vigroove.core.database.models.SearchQuery
+import app.vigroove.core.database.models.Song
+import app.vigroove.core.database.models.SongAlbumMap
+import app.vigroove.core.database.models.SongArtistMap
+import app.vigroove.core.database.models.SongPlaylistMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+
+/**
+ * Fachada de la base de datos Room (KMP) para el escritorio. Las lecturas exponen los [Flow]
+ * del DAO tal cual; las escrituras (que en Room-KMP son `suspend`) se lanzan en un scope IO.
+ */
+object Database {
+    private val instance by lazy { buildDatabase() }
+    private val dao: DatabaseAccessor get() = instance.database
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // ---- Lecturas (Flow) ----
+    fun songs(sortBy: SongSortBy, sortOrder: SortOrder, isLocal: Boolean = false): Flow<List<Song>> =
+        dao.songs(sortBy, sortOrder, isLocal)
+
+    fun favorites(sortBy: SongSortBy, sortOrder: SortOrder): Flow<List<Song>> =
+        dao.favorites(sortBy, sortOrder)
+
+    fun artists(sortBy: ArtistSortBy, sortOrder: SortOrder): Flow<List<Artist>> =
+        dao.artists(sortBy, sortOrder)
+
+    fun albums(sortBy: AlbumSortBy, sortOrder: SortOrder): Flow<List<Album>> =
+        dao.albums(sortBy, sortOrder)
+
+    fun playlistPreviews(sortBy: PlaylistSortBy, sortOrder: SortOrder): Flow<List<PlaylistPreview>> =
+        dao.playlistPreviews(sortBy, sortOrder)
+
+    fun playlist(id: Long): Flow<Playlist?> = dao.playlist(id)
+
+    fun playlistSongs(id: Long): Flow<List<Song>> = dao.playlistSongs(id)
+
+    /** Portadas de los 4 primeros temas de una playlist: alimentan el mosaico 2×2 de `PlaylistItem`. */
+    fun playlistThumbnailUrls(id: Long): Flow<List<String>> = dao.playlistThumbnailUrls(id)
+
+    fun trending(limit: Int = 3): Flow<List<Song>> = dao.trending(limit)
+
+    // Playlists integradas: Top (por tiempo reproducido) e Historial. (Favoritos ya arriba; Offline se filtra
+    // en la pantalla con DownloadManager sobre `songs`.)
+    fun songsByPlayTime(limit: Int = 100): Flow<List<Song>> = dao.songsByPlayTimeDesc(limit)
+
+    fun history(size: Int = 100): Flow<List<Song>> = dao.history(size)
+
+    // Letras cacheadas en BD (evita re-descargar en cada reproducción).
+    fun lyrics(songId: String): Flow<Lyrics?> = dao.lyrics(songId)
+
+    fun upsertLyrics(lyrics: Lyrics) { scope.launch { dao.upsert(lyrics) } }
+
+    fun clearLyrics() { scope.launch { dao.clearLyrics() } }
+
+    /** Tira la letra cacheada de un tema (para re-descargarla). */
+    fun clearLyricsFor(songId: String) { scope.launch { dao.clearLyricsFor(songId) } }
+
+    fun song(id: String): Flow<Song?> = dao.song(id)
+
+    fun likedAt(songId: String): Flow<Long?> = dao.likedAt(songId)
+
+    fun album(id: String): Flow<Album?> = dao.album(id)
+
+    fun artist(id: String): Flow<Artist?> = dao.artist(id)
+
+    /** Busca en la biblioteca por título o artista. [query] debe traer ya los `%` (`"%rosalia%"`). */
+    fun search(query: String): Flow<List<Song>> = dao.search(query)
+
+    // Historial de búsqueda.
+    fun queries(query: String): Flow<List<SearchQuery>> = dao.queries(query)
+
+    fun queriesCount(): Flow<Int> = dao.queriesCount()
+
+    fun clearQueries() { scope.launch { dao.clearQueries() } }
+
+    // Playlist remota guardada en la biblioteca (observa el estado por su browseId de YouTube).
+    fun playlistByBrowseId(browseId: String): Flow<Playlist?> = dao.playlistByBrowseId(browseId)
+
+    // ---- Escrituras (fire-and-forget en IO) ----
+    fun insert(song: Song) { scope.launch { dao.insert(song) } }
+
+    fun delete(song: Song) { scope.launch { dao.delete(song) } }
+
+    /**
+     * Marca/desmarca "me gusta".
+     *
+     * `dao.like` es un `UPDATE ... WHERE id=:songId` y la fila del tema **solo existe si se ha reproducido**
+     * (la crea `insertPlayed`). Así que dar like a algo que no has escuchado afectaba a 0 filas y **se perdía
+     * en silencio** (ni se marcaba el corazón). Si el UPDATE no toca nada, se crea la fila ya con el like —
+     * es lo que hace el original (`if (Database.like(...) != 0) return; Database.insert(...)`).
+     */
+    fun like(song: Song, likedAt: Long?) {
+        scope.launch {
+            if (dao.like(song.id, likedAt) == 0) dao.insert(song.copy(likedAt = likedAt))
+        }
+    }
+
+    fun updateDurationText(songId: String, durationText: String) {
+        scope.launch { dao.updateDurationText(songId, durationText) }
+    }
+
+    /**
+     * Registra un tema de la biblioteca local: lo crea si es nuevo y, si ya estaba, **refresca solo** los
+     * metadatos del fichero (título/artista/duración/carátula) sin tocar sus "me gusta" ni su tiempo escuchado.
+     */
+    fun upsertScannedSong(song: Song) {
+        scope.launch {
+            dao.insert(song)
+            dao.updateScannedInfo(song.id, song.title, song.artistsText, song.durationText, song.thumbnailUrl)
+        }
+    }
+
+    /**
+     * Poda la biblioteca local: borra los temas de [folderPath] cuyo fichero ya no está (los que no salieron
+     * en el escaneo, [keepIds]). Solo se llama DESPUÉS de un escaneo con la carpeta accesible, así que un
+     * disco desmontado o una carpeta que ya no existe **no** borra nada.
+     */
+    fun pruneLocalSongs(folderPath: String, keepIds: Set<String>) {
+        scope.launch {
+            dao.songIdsLike("local:$folderPath/%")
+                .filter { it !in keepIds }
+                .forEach { dao.deleteSongById(it) }
+        }
+    }
+
+    /** Guarda una búsqueda en el historial. No hace nada si el usuario lo tiene pausado en Ajustes. */
+    fun insert(searchQuery: SearchQuery) {
+        if (DataPreferences.pauseSearchHistory) return
+        scope.launch { dao.insert(searchQuery) }
+    }
+
+    fun delete(searchQuery: SearchQuery) { scope.launch { dao.delete(searchQuery) } }
+
+    // Bookmark/favorito de álbum y artista (upsert crea la fila si no existe; toggle vía bookmarkedAt).
+    fun upsertAlbum(album: Album) { scope.launch { dao.upsert(album, emptyList<SongAlbumMap>()) } }
+
+    fun upsertArtist(artist: Artist) { scope.launch { dao.upsert(artist) } }
+
+    /**
+     * Registra un tema reproducido y (si se conocen) sus enlaces a artista/álbum, TODO en una sola
+     * corrutina y en orden (Song → Artist+map → Album+map) para no violar las claves foráneas de los maps.
+     */
+    fun insertPlayed(song: Song, artistId: String?, artistName: String?, albumId: String?) {
+        scope.launch {
+            dao.insert(song)
+            if (artistId != null) {
+                dao.insert(listOf(Artist(id = artistId, name = artistName)), listOf(SongArtistMap(song.id, artistId)))
+            }
+            if (albumId != null) {
+                dao.insert(Album(id = albumId), SongAlbumMap(song.id, albumId, position = null))
+            }
+        }
+    }
+
+    /**
+     * Registra que [songId] sonó [playTimeMs] ms: incrementa su tiempo total (alimenta la playlist
+     * **Top**) e inserta un evento (alimenta el **Historial**). `Event` tiene FK a `Song`, así que la fila
+     * del tema debe existir — la crea [insertPlayed] al empezar a reproducirlo.
+     *
+     * Las dos escrituras son INDEPENDIENTES y cada una respeta su ajuste: se puede pausar el historial
+     * y seguir acumulando tiempo escuchado, o al revés (es como lo separa el original).
+     */
+    fun recordPlayback(songId: String, playTimeMs: Long) {
+        scope.launch { recordPlaybackNow(songId, playTimeMs) }
+    }
+
+    /**
+     * Igual que [recordPlayback] pero **espera** a que la BD confirme.
+     *
+     * Lo usa el CIERRE de la app: `recordPlayback` lanza la escritura y no la espera, así que al salir la JVM
+     * se moría antes de que llegara a disco y **el último tema escuchado se perdía siempre** (ni Historial ni
+     * tiempo para el "Top").
+     */
+    suspend fun recordPlaybackNow(songId: String, playTimeMs: Long) {
+        if (!DataPreferences.pausePlaytime) {
+            runCatching { dao.incrementTotalPlayTimeMs(songId, playTimeMs) }
+        }
+        if (!DataPreferences.pauseHistory) {
+            runCatching {
+                dao.insert(
+                    Event(songId = songId, timestamp = System.currentTimeMillis(), playTime = playTimeMs)
+                )
+            }
+        }
+    }
+
+    /** Vacía el historial de reproducción (los `Event`); no toca los temas ni sus "me gusta". */
+    fun clearEvents() { scope.launch { dao.clearEvents() } }
+
+    fun eventsCount(): Flow<Int> = dao.eventsCount()
+
+    /**
+     * Vuelca el WAL al fichero principal (`PRAGMA wal_checkpoint(FULL)`).
+     *
+     * **Imprescindible antes de copiar `data.db`** (backup) y antes de sobrescribirlo (restaurar): la BD va
+     * en modo WAL, así que los cambios recientes viven en `data.db-wal` y NO en `data.db`. Sin esto, un
+     * backup sale incompleto y hasta resucita filas ya borradas.
+     */
+    suspend fun checkpoint() = dao.checkpoint()
+
+    suspend fun songArtistInfo(songId: String): List<Info> = dao.songArtistInfo(songId)
+
+    suspend fun songAlbumInfo(songId: String): Info? = dao.songAlbumInfo(songId)
+
+    // ---- Playlists (escrituras) ----
+    /** Crea una playlist local vacía. */
+    fun createPlaylist(name: String) { scope.launch { dao.insert(Playlist(name = name)) } }
+
+    /**
+     * Guarda una playlist REMOTA (de YouTube) en la biblioteca: crea una playlist local con su [browseId]/
+     * [thumbnail] y le copia todos los [songs]. Si ya estaba guardada (mismo browseId), no hace nada.
+     */
+    fun savePlaylist(name: String, browseId: String, thumbnail: String?, songs: List<Song>) {
+        scope.launch {
+            if (dao.findPlaylistByBrowseId(browseId) != null) return@launch
+            val playlistId = dao.insert(Playlist(name = name, browseId = browseId, thumbnail = thumbnail))
+            songs.forEachIndexed { index, song ->
+                dao.insert(song)
+                dao.insert(SongPlaylistMap(song.id, playlistId, index))
+            }
+        }
+    }
+
+    /**
+     * Crea una playlist local a partir de un import de otra plataforma (Spotify/Deezer): sus temas ya
+     * vienen emparejados con YouTube Music. Sin `browseId` (no es una playlist de YouTube), así que
+     * importar dos veces crea dos playlists — es predecible y lo decide el usuario.
+     */
+    fun importPlaylist(name: String, thumbnail: String?, songs: List<Song>) {
+        scope.launch {
+            val playlistId = dao.insert(Playlist(name = name, thumbnail = thumbnail))
+            songs.forEachIndexed { index, song ->
+                dao.insert(song)
+                dao.insert(SongPlaylistMap(song.id, playlistId, index))
+            }
+        }
+    }
+
+    /** Renombra/actualiza una playlist. */
+    fun update(playlist: Playlist) { scope.launch { dao.update(playlist) } }
+
+    /** Borra una playlist (CASCADE elimina sus `SongPlaylistMap`). */
+    fun delete(playlist: Playlist) { scope.launch { dao.delete(playlist) } }
+
+    /** Añade un tema a una playlist existente (garantiza la fila `Song` y lo coloca en [position]). */
+    fun addToPlaylist(song: Song, playlistId: Long, position: Int) {
+        scope.launch {
+            dao.insert(song)
+            dao.insert(SongPlaylistMap(song.id, playlistId, position))
+        }
+    }
+
+    /** Crea una playlist nueva llamada [name] y le añade [song] como primer tema. */
+    fun addToNewPlaylist(song: Song, name: String) {
+        scope.launch {
+            val playlistId = dao.insert(Playlist(name = name))
+            dao.insert(song)
+            dao.insert(SongPlaylistMap(song.id, playlistId, 0))
+        }
+    }
+
+    /**
+     * Quita un tema de la playlist re-secuenciando las posiciones: lo mueve al final (lo que
+     * desplaza las posteriores hacia arriba) y luego lo borra. Es el patrón del original.
+     */
+    fun removeFromPlaylist(songId: String, playlistId: Long, position: Int) {
+        scope.launch {
+            dao.move(playlistId, position, Int.MAX_VALUE)
+            dao.delete(SongPlaylistMap(songId, playlistId, Int.MAX_VALUE))
+        }
+    }
+
+    /** Reordena un tema dentro de la playlist (de [fromPosition] a [toPosition]). */
+    fun movePlaylistSong(playlistId: Long, fromPosition: Int, toPosition: Int) {
+        scope.launch { dao.move(playlistId, fromPosition, toPosition) }
+    }
+}

@@ -1,0 +1,90 @@
+package app.vigroove.desktop.data
+
+import app.vigroove.compose.preferences.FilePreferencesStorage
+import app.vigroove.compose.preferences.PreferencesHolder
+import app.vigroove.core.ui.BuiltInFontFamily
+import app.vigroove.core.ui.ColorMode
+import app.vigroove.core.ui.ColorSource
+import app.vigroove.core.ui.Darkness
+import app.vigroove.core.ui.ThumbnailRoundness
+
+/**
+ * Preferencias de apariencia (persistidas en `~/.config/ViGroove/appearance.properties`).
+ * Los valores son estado reactivo de Compose: al cambiarlos, el tema se recompone.
+ * Los defaults COINCIDEN con los que usaba `ViGrooveTheme` para que por defecto se vea idéntico.
+ */
+object AppearancePreferences : PreferencesHolder(FilePreferencesStorage("appearance")) {
+    var colorSource by enum(ColorSource.Dynamic)
+    var colorMode by enum(ColorMode.System)
+    var darkness by enum(Darkness.Normal)
+    var fontFamily by enum(BuiltInFontFamily.Poppins)
+    var thumbnailRoundness by enum(ThumbnailRoundness.Medium)
+    var applyFontPadding by boolean(false)
+    var hideExplicit by boolean(false) // oculta los temas explícitos en toda la app (y el player los salta)
+}
+
+/** Preferencias del reproductor (persistidas en `~/.config/ViGroove/player.properties`). */
+object PlayerPreferences : PreferencesHolder(FilePreferencesStorage("player")) {
+    var wavySeekBar by boolean(true)                 // onda animada en la barra de progreso
+    var skipOnError by boolean(false)                // saltar al siguiente si un tema falla al cargar
+    var showPreviousButtonInMiniPlayer by boolean(true) // botón "anterior" en el mini-player
+    var volume by int(100)                           // volumen de reproducción (0..100), aplicado a libVLC
+    var normalizeVolume by boolean(false)            // normalizador dinámico de libVLC (temas al mismo nivel)
+    var sponsorBlock by boolean(true)                // saltar tramos "music_offtopic" (intros/outros no musicales)
+
+    /**
+     * Disposición de los controles del reproductor. Los DOS son del original (trae ambos y su selector).
+     *
+     * **Default: [PlayerLayout.Classic]** — el original arranca en [PlayerLayout.New]; es una divergencia
+     * DELIBERADA, decidida con el usuario (2026-07-15), no un despiste.
+     */
+    var playerLayout by enum(PlayerLayout.Classic)
+    var showLike by boolean(true)                    // corazón en la fila del seek (solo layout Moderno)
+    var speed by float(1f)                           // velocidad de reproducción (libVLC conserva el tono)
+    var isShowingSynchronizedLyrics by boolean(true) // letra sincronizada (vs. plana), si el tema tiene ambas
+
+    enum class PlayerLayout { Classic, New }
+}
+
+/**
+ * Ecualizador (persistido en `~/.config/ViGroove/equalizer.properties`). Las ganancias por banda se
+ * guardan como CSV en [bands] (una por banda de libVLC). Es funcionalidad propia de escritorio.
+ */
+object EqualizerPreferences : PreferencesHolder(FilePreferencesStorage("equalizer")) {
+    var enabled by boolean(false)
+    var preamp by float(12f)   // preamp por defecto de libVLC (dB)
+    var bands by string("")    // ganancias por banda en dB, separadas por comas
+    var selectedPreset by string("")  // último preset aplicado ("" = ajuste manual/personalizado)
+}
+
+/** Estado de UI persistido (pestaña activa de la Home, etc.). */
+object UIStatePreferences : PreferencesHolder(FilePreferencesStorage("ui")) {
+    var homeScreenTabIndex by int(1) // Discover por defecto (con contenido en un primer arranque)
+    // Pestaña activa de los resultados de búsqueda: persistida para que no se resetee a "Songs" al reentrar.
+    var searchResultsTabIndex by int(0)
+}
+
+/** Biblioteca local: carpeta de música elegida (para la pestaña "Local"). */
+object LibraryPreferences : PreferencesHolder(FilePreferencesStorage("library")) {
+    var localMusicFolder by string("")
+    // Buscar portada online SOLO para los ficheros locales que no traen ninguna. La carátula incrustada
+    // en el fichero SIEMPRE manda sobre esto (nunca se pisa por una de internet).
+    var fetchLocalCovers by boolean(true)
+}
+
+/** Discord Rich Presence (persistido en `~/.config/ViGroove/discord.properties`). El Client ID es fijo (en `DiscordRpc`). */
+/**
+ * Control sobre los datos que la app registra de ti. Los tres "pause" existen en el original
+ * (`DataPreferences`) y aquí faltaban por completo: se escribía historial, tiempo escuchado e historial
+ * de búsqueda **sin forma de pararlo**.
+ */
+object DataPreferences : PreferencesHolder(FilePreferencesStorage("data")) {
+    var pauseHistory by boolean(false)        // no registrar qué temas suenan (alimenta "Historial")
+    var pausePlaytime by boolean(false)       // no sumar tiempo escuchado (alimenta "Mi top")
+    var pauseSearchHistory by boolean(false)  // no guardar lo que buscas
+    var topListLength by int(100)             // cuántos temas tiene "Mi top N" (el original: configurable)
+}
+
+object DiscordPreferences : PreferencesHolder(FilePreferencesStorage("discord")) {
+    var enabled by boolean(false)
+}

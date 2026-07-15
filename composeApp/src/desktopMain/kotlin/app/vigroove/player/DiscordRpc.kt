@@ -1,0 +1,283 @@
+package app.vigroove.player
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.net.StandardProtocolFamily
+import java.net.URI
+import java.net.UnixDomainSocketAddress
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.SocketChannel
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * **Discord Rich Presence nativa** (sin librerías): se conecta al socket IPC local del cliente de Discord
+ * (`$XDG_RUNTIME_DIR/discord-ipc-N`, incl. rutas de Flatpak/Snap) usando `UnixDomainSocketAddress` del JDK,
+ * hace el handshake con el [clientId] y publica el tema en reproducción como actividad **"Listening"** con
+ * portada (`large_image` = URL de la carátula), título/artista y **barra de progreso** (timestamps).
+ *
+ * Es tolerante: si Discord no está abierto reintenta cada 15 s; si el socket falla, se reconecta.
+ * Protocolo de trama: `[opcode int32 LE][longitud int32 LE][JSON UTF-8]`.
+ */
+object DiscordRpc {
+    // Client ID de la aplicación "ViGroove" en el Discord Developer Portal (fijo para todos los usuarios).
+    private const val CLIENT_ID = "1526678443121709287"
+    private const val GITHUB_URL = "https://github.com/ayozetr/ViGroove"
+
+    /** Nombre del art asset de esta app en el Discord Developer Portal. Tiene que existir ALLÍ, no aquí. */
+    private const val SMALL_IMAGE_ASSET = "vigroove"
+    @Volatile private var channel: SocketChannel? = null
+    @Volatile private var running = false
+    private val http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(4)).build()
+    private val externalCache = ConcurrentHashMap<String, String>() // URL de portada → "mp:external/…" (o "" si falló)
+    @Volatile private var coverItemId: String? = null              // id del tema cuya portada ya está resuelta
+    @Volatile private var coverLargeImage: String? = null          // "mp:external/…" listo (evita repetir Deezer en cada refresco/seek)
+    @Volatile private var pendingSend = false                      // hay estado nuevo esperando a publicarse
+    @Volatile private var forceImmediate = false                   // saltarse el intervalo mínimo en el próximo envío
+    @Volatile private var lastSendAt = 0L                          // epoch del último SET_ACTIVITY realmente enviado
+    // Intervalo mínimo entre envíos NO inmediatos (seeks/heartbeat) para respetar el límite de Discord (~5/20 s).
+    // Los cambios de estado (play/pausa/tema) son inmediatos y se saltan esto. Como el ancla de la barra es
+    // absoluta, en reproducción normal NO hace falta refrescar, así que apenas hay envíos y un seek entra al vuelo.
+    private const val MIN_SEND_INTERVAL_MS = 2000L
+
+    /**
+     * Marca que hay que republicar. El programador único lo agrupa y garantiza el envío del ÚLTIMO estado.
+     * [immediate] = cambio importante (play/pausa, cambio de tema): se salta el intervalo mínimo para reflejarlo
+     * al instante (p. ej. quitar el contador al pausar sin esperar 4 s). Los seek/heartbeat NO son inmediatos.
+     */
+    private fun requestSend(immediate: Boolean = false) {
+        pendingSend = true
+        if (immediate) forceImmediate = true
+    }
+
+    @OptIn(FlowPreview::class)
+    fun start(controller: PlayerController, scope: CoroutineScope) {
+        running = true
+
+        // Mantiene la conexión (reintenta cada 15 s si Discord no está) y publica una vez al (re)conectar.
+        scope.launch(Dispatchers.IO) {
+            while (isActive && running) {
+                if (channel == null) {
+                    if (!runCatching { connect() }.getOrDefault(false)) { delay(15_000); continue }
+                    requestSend()
+                }
+                delay(2_000)
+            }
+        }
+
+        // PROGRAMADOR ÚNICO de envíos. Todos los disparadores (cambio de tema, play/pausa, seek, heartbeat) solo
+        // marcan `pendingSend`; aquí se envía a lo sumo uno cada MIN_SEND_INTERVAL_MS y SIEMPRE con el estado más
+        // reciente (flanco de bajada). Esto arregla que un seek final se perdiera y que Discord descartara ráfagas.
+        scope.launch(Dispatchers.IO) {
+            while (isActive && running) {
+                if (!pendingSend || channel == null) { delay(150); continue }
+                val since = System.currentTimeMillis() - lastSendAt
+                if (!forceImmediate && since < MIN_SEND_INTERVAL_MS) { delay(MIN_SEND_INTERVAL_MS - since); continue }
+                pendingSend = false
+                forceImmediate = false
+                sendActivity(controller)
+                lastSendAt = System.currentTimeMillis()
+            }
+        }
+
+        // Heartbeat de seguridad (30 s): el ancla de la barra es absoluta, así que Discord la mantiene sincronizada
+        // sola mientras suena; esto solo re-ancla de vez en cuando por si hubo deriva (un stall de red) o se perdió
+        // un frame. Espaciado para no robar "vía libre" a los seeks. En PAUSA no marca nada (la tarjeta está oculta).
+        scope.launch(Dispatchers.IO) {
+            while (isActive && running) {
+                delay(30_000)
+                if (controller.isPlaying.value) requestSend()
+            }
+        }
+
+        // Cambios de tema/estado (play/pausa)/duración. `debounce`: al cambiar de canción llegan varias señales
+        // seguidas y la posición tarda un instante en asentarse en 0; esperamos a la última para pedir el envío
+        // ya con datos coherentes del tema nuevo, evitando el "pico" de barra llena en la transición.
+        scope.launch(Dispatchers.IO) {
+            combine(controller.currentItem, controller.isPlaying, controller.durationMs) { item, playing, _ ->
+                item to playing
+            }.debounce(300).collect { requestSend(immediate = true) }
+        }
+
+        // Detecta SEEK (el usuario arrastra la barra). La posición no va en el `combine` de arriba porque cambia
+        // sin parar durante la reproducción normal; comparamos la posición nueva con la ESPERADA según el tiempo
+        // real transcurrido: un avance normal coincide, un salto grande = seek → pide reanclar la barra.
+        scope.launch(Dispatchers.IO) {
+            var lastPos = -1L
+            var lastWall = 0L
+            controller.positionMs.collect { pos ->
+                val now = System.currentTimeMillis()
+                if (lastPos >= 0) {
+                    val expected = lastPos + (now - lastWall)
+                    if (kotlin.math.abs(pos - expected) > 1500 && controller.isPlaying.value) requestSend()
+                }
+                lastPos = pos
+                lastWall = now
+            }
+        }
+    }
+
+    fun stop() {
+        running = false
+        pendingSend = false
+        forceImmediate = false
+        runCatching { channel?.close() }
+        channel = null
+    }
+
+    // ---- Conexión ----
+    private fun connect(): Boolean {
+        val ch = openSocket() ?: return false
+        send(ch, 0, """{"v":1,"client_id":"$CLIENT_ID"}""") // handshake
+        if (readFrame(ch) == null) { runCatching { ch.close() }; return false } // espera READY
+        channel = ch
+        return true
+    }
+
+    private fun openSocket(): SocketChannel? {
+        val runtime = System.getenv("XDG_RUNTIME_DIR")?.takeIf { it.isNotBlank() } ?: "/run/user/1000"
+        val bases = listOf(
+            runtime,
+            "$runtime/app/com.discordapp.Discord", // Flatpak
+            "$runtime/snap.discord",               // Snap
+            "/tmp"
+        )
+        for (base in bases) for (i in 0..9) {
+            val path = File(base, "discord-ipc-$i")
+            if (!path.exists()) continue
+            val ch = runCatching {
+                SocketChannel.open(StandardProtocolFamily.UNIX).apply {
+                    connect(UnixDomainSocketAddress.of(path.toPath()))
+                }
+            }.getOrNull()
+            if (ch != null) return ch
+        }
+        return null
+    }
+
+    // ---- Publicación de la actividad ----
+    private suspend fun sendActivity(controller: PlayerController) {
+        val ch = channel ?: return
+        // Snapshot COHERENTE de todo el estado en un mismo instante, ANTES de las llamadas HTTP lentas de la
+        // portada. Así `item`, `pos` y `dur` pertenecen al mismo tema (sin mezclar el anterior con el nuevo en
+        // un cambio de canción) y el ancla temporal queda ligada a ESTA lectura de la posición.
+        val item = controller.currentItem.value
+        val playing = controller.isPlaying.value
+        val pos = controller.positionMs.value
+        val dur = controller.durationMs.value
+        // Ancla ABSOLUTA (epoch): Discord calcula el transcurrido como `ahora - start`, así que da igual cuánto
+        // tarden luego las peticiones HTTP; la barra no se desfasa por ese retraso.
+        val startAnchor = System.currentTimeMillis() - pos
+        // PAUSA (o sin tema) → se limpia la presencia (activity:null). Motivo: Discord NO permite una tarjeta
+        // persistente sin un contador propio (lo genera desde `created_at` y sube sin parar, da igual el tipo de
+        // actividad y da igual que no le mandes timestamps). Antes de dejar un contador absurdo (8 min en un tema
+        // de 3), se oculta la tarjeta mientras está pausado; reaparece con la barra y el minuto real al reanudar.
+        val json = if (item == null || !playing) {
+            """{"cmd":"SET_ACTIVITY","args":{"pid":${pid()},"activity":null},"nonce":"${UUID.randomUUID()}"}"""
+        } else {
+            val details = jsonEscape((item.title ?: "").take(128))
+            val state = jsonEscape((item.artist ?: "").take(128))
+            // Portada hi-res de Deezer (nítida) para el tema; cae en la de YouTube si no hay match. Discord no
+            // renderiza URLs directas: se convierten a un asset "mp:external/…" (como Music Presence).
+            // Cacheada por tema: en refrescos/seek del mismo tema NO se vuelve a consultar a Deezer.
+            val largeImage = if (coverItemId == item.id) coverLargeImage else {
+                // Solo URLs públicas: Discord no puede mostrar la carátula de un fichero local (`file:…`),
+            // así que esas se descartan y el tema sale sin portada.
+            val cover = (CoverArt.forItem(item.id, item.artist, item.title, item.artworkUrl) ?: item.artworkUrl)
+                ?.takeUnless { it.startsWith("file:") }
+                (cover?.takeIf { it.isNotBlank() }?.let { externalAsset(it) ?: it }).also {
+                    coverLargeImage = it
+                    coverItemId = item.id
+                }
+            }
+            // "Listening" (type 2) + start & end → Discord dibuja la barra 01:10 —— 03:25. Aquí siempre suena
+            // (la rama de pausa se limpió arriba); la guarda `pos in [0, dur)` evita el "pico" de barra llena en
+            // la transición de tema (pos ≈ dur, valor viejo): en ese caso no se manda barra hasta el refresco.
+            val timestamps = if (dur > 0 && pos in 0 until dur) {
+                ""","timestamps":{"start":$startAnchor,"end":${startAnchor + dur}}"""
+            } else ""
+            val assets = buildString {
+                append(""","assets":{""")
+                if (largeImage != null) append(""""large_image":"${jsonEscape(largeImage)}",""")
+                // `small_image` NO es una URL: es el **nombre** de un asset subido al Discord Developer Portal
+                // (Rich Presence → Art Assets) de esta CLIENT_ID. Si el nombre no existe, Discord no dibuja
+                // nada y **no da ningún error** — simplemente no sale el icono.
+                //
+                // Aquí ponía "icon_good", que no existe en nuestra app: el único asset subido se llama
+                // `vigroove`. Comprobado contra la lista real que sirve
+                // `GET /api/v9/oauth2/applications/$CLIENT_ID/assets`, que es pública — usarla si algún día
+                // vuelve a desaparecer el icono, en vez de adivinar.
+                append(""""small_image":"$SMALL_IMAGE_ASSET","small_text":"ViGroove"""")
+                append("}")
+            }
+            // Botón clicable bajo la actividad: quien vea tu perfil puede ir a ViGroove (su repositorio).
+            val buttons = ""","buttons":[{"label":"Listen on ViGroove","url":"$GITHUB_URL"}]"""
+            """{"cmd":"SET_ACTIVITY","args":{"pid":${pid()},"activity":{"type":2,"details":"$details","state":"$state"$timestamps$assets$buttons}},"nonce":"${UUID.randomUUID()}"}"""
+        }
+        if (runCatching { send(ch, 1, json) }.isFailure) { runCatching { ch.close() }; channel = null }
+    }
+
+    // ---- Trama IPC ----
+    private fun send(ch: SocketChannel, opcode: Int, data: String) {
+        val bytes = data.toByteArray(Charsets.UTF_8)
+        val buf = ByteBuffer.allocate(8 + bytes.size).order(ByteOrder.LITTLE_ENDIAN)
+        buf.putInt(opcode); buf.putInt(bytes.size); buf.put(bytes); buf.flip()
+        while (buf.hasRemaining()) ch.write(buf)
+    }
+
+    private fun readFrame(ch: SocketChannel): String? = runCatching {
+        val header = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+        while (header.hasRemaining()) if (ch.read(header) < 0) return@runCatching null
+        header.flip(); header.int /* opcode */; val len = header.int
+        val body = ByteBuffer.allocate(len)
+        while (body.hasRemaining()) if (ch.read(body) < 0) return@runCatching null
+        String(body.array(), Charsets.UTF_8)
+    }.getOrNull()
+
+    private fun pid(): Long = ProcessHandle.current().pid()
+
+    /**
+     * Convierte una URL de portada externa en un asset `mp:external/…` que Discord SÍ muestra en la Rich
+     * Presence (las URLs directas no se renderizan). Cachea el resultado por URL. Es el mecanismo de Music Presence.
+     */
+    private fun externalAsset(url: String): String? {
+        externalCache[url]?.let { return it.ifEmpty { null } }
+        val resolved = runCatching {
+            val body = """{"urls":["${jsonEscape(url)}"]}"""
+            val req = HttpRequest.newBuilder()
+                .uri(URI.create("https://discord.com/api/v9/applications/$CLIENT_ID/external-assets"))
+                .header("Content-Type", "application/json")
+                .timeout(java.time.Duration.ofSeconds(4))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build()
+            val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+            if (resp.statusCode() in 200..299) {
+                Regex(""""external_asset_path"\s*:\s*"([^"]+)"""").find(resp.body())?.groupValues?.get(1)?.let { "mp:$it" }
+            } else null
+        }.getOrNull()
+        externalCache[url] = resolved ?: ""
+        return resolved
+    }
+
+    private fun jsonEscape(s: String): String = buildString {
+        for (c in s) when (c) {
+            '"' -> append("\\\"")
+            '\\' -> append("\\\\")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
+        }
+    }
+}

@@ -1,0 +1,837 @@
+package app.vigroove.android.ui.screens.settings
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import app.vigroove.android.utils.secondary
+import app.vigroove.android.utils.semiBold
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import app.vigroove.android.ui.components.themed.DefaultDialog
+import app.vigroove.android.ui.components.themed.DialogTextButton
+import app.vigroove.android.ui.components.themed.HomeTab
+import app.vigroove.android.ui.components.themed.TextFieldDialog
+import app.vigroove.android.ui.components.themed.NavigationRailDesktop
+import app.vigroove.core.database.DATABASE_VERSION
+import app.vigroove.composeapp.generated.resources.Res
+import app.vigroove.composeapp.generated.resources.about
+import app.vigroove.composeapp.generated.resources.appearance
+import app.vigroove.composeapp.generated.resources.apply_font_padding
+import app.vigroove.composeapp.generated.resources.apply_font_padding_description
+import app.vigroove.composeapp.generated.resources.backup
+import app.vigroove.composeapp.generated.resources.backup_action_description
+import app.vigroove.composeapp.generated.resources.backup_description
+import app.vigroove.composeapp.generated.resources.cache
+import app.vigroove.composeapp.generated.resources.cache_description
+import app.vigroove.composeapp.generated.resources.clear_search_history
+import app.vigroove.composeapp.generated.resources.empty_history
+import app.vigroove.composeapp.generated.resources.format_clear_search_history_amount
+import app.vigroove.composeapp.generated.resources.loudness_normalization
+import app.vigroove.composeapp.generated.resources.loudness_normalization_description
+import app.vigroove.composeapp.generated.resources.hide_explicit
+import app.vigroove.composeapp.generated.resources.hide_explicit_description
+import app.vigroove.composeapp.generated.resources.songs
+import app.vigroove.composeapp.generated.resources.search_history
+import app.vigroove.composeapp.generated.resources.sponsor_block
+import app.vigroove.composeapp.generated.resources.sponsor_block_description
+import app.vigroove.composeapp.generated.resources.check_new_version
+import app.vigroove.composeapp.generated.resources.chevron_back
+import app.vigroove.composeapp.generated.resources.color_mode
+import app.vigroove.composeapp.generated.resources.color_palette
+import app.vigroove.composeapp.generated.resources.color_source
+import app.vigroove.composeapp.generated.resources.colors
+import app.vigroove.composeapp.generated.resources.contact
+import app.vigroove.composeapp.generated.resources.current_version
+import app.vigroove.composeapp.generated.resources.darkness
+import app.vigroove.composeapp.generated.resources.database
+import app.vigroove.composeapp.generated.resources.equalizer
+import app.vigroove.composeapp.generated.resources.equalizer_description
+import app.vigroove.composeapp.generated.resources.font
+import app.vigroove.composeapp.generated.resources.format_version_credits
+import app.vigroove.composeapp.generated.resources.github
+import app.vigroove.composeapp.generated.resources.image_cache
+import app.vigroove.composeapp.generated.resources.information
+import app.vigroove.composeapp.generated.resources.other
+import app.vigroove.composeapp.generated.resources.play
+import app.vigroove.composeapp.generated.resources.player
+import app.vigroove.composeapp.generated.resources.player_layout
+import app.vigroove.composeapp.generated.resources.show_like_button
+import app.vigroove.composeapp.generated.resources.show_like_button_description
+import app.vigroove.composeapp.generated.resources.preamp
+import app.vigroove.composeapp.generated.resources.preset
+import app.vigroove.composeapp.generated.resources.redirect_github
+import app.vigroove.composeapp.generated.resources.report_bug
+import app.vigroove.composeapp.generated.resources.report_bug_description
+import app.vigroove.composeapp.generated.resources.request_feature
+import app.vigroove.composeapp.generated.resources.reset
+import app.vigroove.composeapp.generated.resources.restore
+import app.vigroove.composeapp.generated.resources.restore_description
+import app.vigroove.composeapp.generated.resources.restore_warning
+import app.vigroove.composeapp.generated.resources.server
+import app.vigroove.composeapp.generated.resources.shapes
+import app.vigroove.composeapp.generated.resources.social
+import app.vigroove.composeapp.generated.resources.sync
+import app.vigroove.composeapp.generated.resources.sync_description
+import app.vigroove.composeapp.generated.resources.text
+import app.vigroove.composeapp.generated.resources.thumbnail_roundness
+import app.vigroove.composeapp.generated.resources.use_system_font
+import app.vigroove.composeapp.generated.resources.version
+import app.vigroove.composeapp.generated.resources.view_source
+import app.vigroove.composeapp.generated.resources.volume
+import app.vigroove.core.ui.BuiltInFontFamily
+import app.vigroove.core.ui.ColorMode
+import app.vigroove.core.ui.LocalAppearance
+import app.vigroove.core.ui.utils.roundedShape
+import app.vigroove.desktop.data.CacheManager
+import app.vigroove.desktop.data.Database
+import app.vigroove.desktop.data.DiscordPreferences
+import app.vigroove.player.AudioEffects
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+import app.vigroove.composeapp.generated.resources.previous_button_while_collapsed
+import app.vigroove.composeapp.generated.resources.previous_button_while_collapsed_description
+import app.vigroove.composeapp.generated.resources.seek_bar_style
+import app.vigroove.composeapp.generated.resources.wavy_seek_bar_name
+import app.vigroove.desktop.data.AppearancePreferences
+import app.vigroove.desktop.data.LibraryPreferences
+import app.vigroove.desktop.data.PlayerPreferences
+import org.jetbrains.compose.resources.stringResource
+import java.awt.Desktop
+import java.awt.FileDialog
+import java.io.DataInputStream
+import java.nio.ByteBuffer
+import java.awt.Frame
+import java.io.File
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.system.exitProcess
+import app.vigroove.composeapp.generated.resources.built_in_playlists
+import app.vigroove.composeapp.generated.resources.cleanup
+import app.vigroove.composeapp.generated.resources.format_pause_playback_time_description
+import app.vigroove.composeapp.generated.resources.pause_playback_history
+import app.vigroove.composeapp.generated.resources.pause_playback_history_description
+import app.vigroove.composeapp.generated.resources.pause_playback_time
+import app.vigroove.composeapp.generated.resources.pause_search_history
+import app.vigroove.composeapp.generated.resources.pause_search_history_description
+import app.vigroove.composeapp.generated.resources.top_list_length
+import app.vigroove.composeapp.generated.resources.top_list_length_description
+import app.vigroove.desktop.data.DataPreferences
+import app.vigroove.android.utils.openInBrowser
+import app.vigroove.core.database.databaseFile
+
+private const val REPO = "ayozetr/ViGroove"
+private const val VERSION_NAME = "1.0.0"
+
+private val SETTINGS_TABS = listOf(
+    HomeTab(Res.string.appearance, Res.drawable.color_palette),
+    HomeTab(Res.string.player, Res.drawable.play),
+    HomeTab(Res.string.cache, Res.drawable.server),
+    HomeTab(Res.string.database, Res.drawable.server),
+    HomeTab(Res.string.sync, Res.drawable.sync),
+    HomeTab(Res.string.other, Res.drawable.shapes),
+    HomeTab(Res.string.about, Res.drawable.information)
+)
+
+@Composable
+fun SettingsScreenDesktop(onBack: () -> Unit) {
+    val (colorPalette) = LocalAppearance.current
+    var tabIndex by remember { mutableStateOf(0) }
+
+    Row(modifier = Modifier.fillMaxSize().background(colorPalette.background0)) {
+        NavigationRailDesktop(
+            topIcon = Res.drawable.chevron_back,
+            onTopIconClick = onBack,
+            tabIndex = tabIndex,
+            onTabIndexChange = { tabIndex = it },
+            tabs = SETTINGS_TABS
+        )
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            when (tabIndex) {
+                0 -> AppearanceSettingsSection()
+                1 -> PlayerSettingsSection()
+                2 -> CacheSettingsSection()
+                3 -> DatabaseSettingsSection()
+                4 -> SyncSettingsSection()
+                5 -> OtherSettingsSection()
+                6 -> AboutSettingsSection()
+            }
+        }
+    }
+}
+
+/* ------------------------------- Appearance ------------------------------- */
+
+@Composable
+private fun AppearanceSettingsSection() = with(AppearancePreferences) {
+    val (colorPalette) = LocalAppearance.current
+    val isDark = isSystemInDarkTheme()
+
+    SettingsCategoryScreen(title = stringResource(Res.string.appearance)) {
+        SettingsGroup(title = stringResource(Res.string.colors)) {
+            EnumValueSelectorSettingsEntry(
+                title = stringResource(Res.string.color_source),
+                selectedValue = colorSource,
+                onValueSelect = { colorSource = it },
+                valueText = { it.nameLocalized }
+            )
+            EnumValueSelectorSettingsEntry(
+                title = stringResource(Res.string.color_mode),
+                selectedValue = colorMode,
+                onValueSelect = { colorMode = it },
+                valueText = { it.nameLocalized }
+            )
+            AnimatedVisibility(
+                visible = colorMode == ColorMode.Dark || (colorMode == ColorMode.System && isDark)
+            ) {
+                EnumValueSelectorSettingsEntry(
+                    title = stringResource(Res.string.darkness),
+                    selectedValue = darkness,
+                    onValueSelect = { darkness = it },
+                    valueText = { it.nameLocalized }
+                )
+            }
+        }
+
+        SettingsGroup(title = stringResource(Res.string.shapes)) {
+            EnumValueSelectorSettingsEntry(
+                title = stringResource(Res.string.thumbnail_roundness),
+                selectedValue = thumbnailRoundness,
+                onValueSelect = { thumbnailRoundness = it },
+                trailingContent = {
+                    Spacer(
+                        modifier = Modifier
+                            .border(
+                                width = 1.dp,
+                                color = colorPalette.accent,
+                                shape = thumbnailRoundness.shape
+                            )
+                            .background(
+                                color = colorPalette.background1,
+                                shape = thumbnailRoundness.shape
+                            )
+                            .size(36.dp)
+                    )
+                },
+                valueText = { it.nameLocalized }
+            )
+        }
+
+        SettingsGroup(title = stringResource(Res.string.text)) {
+            EnumValueSelectorSettingsEntry(
+                title = stringResource(Res.string.font),
+                selectedValue = fontFamily,
+                onValueSelect = { fontFamily = it },
+                valueText = {
+                    if (it == BuiltInFontFamily.System) stringResource(Res.string.use_system_font)
+                    else it.name
+                }
+            )
+
+            SwitchSettingsEntry(
+                title = stringResource(Res.string.apply_font_padding),
+                text = stringResource(Res.string.apply_font_padding_description),
+                isChecked = applyFontPadding,
+                onCheckedChange = { applyFontPadding = it }
+            )
+        }
+
+        SettingsGroup(title = stringResource(Res.string.songs)) {
+            SwitchSettingsEntry(
+                title = stringResource(Res.string.hide_explicit),
+                text = stringResource(Res.string.hide_explicit_description),
+                isChecked = hideExplicit,
+                onCheckedChange = { hideExplicit = it }
+            )
+            LocalCoversSwitch()
+        }
+    }
+}
+
+/** Buscar portada online para los ficheros locales que NO traen carátula propia. */
+@Composable
+private fun LocalCoversSwitch() = SwitchSettingsEntry(
+    title = "Fetch covers for local files",
+    text = "Look up artwork online for local files that don't have any. " +
+        "A file's own embedded cover is always used and never replaced.",
+    isChecked = LibraryPreferences.fetchLocalCovers,
+    onCheckedChange = { LibraryPreferences.fetchLocalCovers = it }
+)
+
+/* --------------------------------- Player --------------------------------- */
+
+@Composable
+private fun PlayerSettingsSection() {
+    SettingsCategoryScreen(title = stringResource(Res.string.player)) {
+        SettingsGroup(title = stringResource(Res.string.player)) {
+            with(PlayerPreferences) {
+                // Los dos layouts son del original. Va aquí, y no en Apariencia como el original, porque el
+                // port ya agrupa en Player sus vecinos (onda del seek, botón anterior).
+                EnumValueSelectorSettingsEntry(
+                    title = stringResource(Res.string.player_layout),
+                    selectedValue = playerLayout,
+                    onValueSelect = { playerLayout = it },
+                    valueText = { it.nameLocalized }
+                )
+                AnimatedVisibility(visible = playerLayout == PlayerPreferences.PlayerLayout.New) {
+                    SwitchSettingsEntry(
+                        title = stringResource(Res.string.show_like_button),
+                        text = stringResource(Res.string.show_like_button_description),
+                        isChecked = showLike,
+                        onCheckedChange = { showLike = it }
+                    )
+                }
+                SwitchSettingsEntry(
+                    title = stringResource(Res.string.wavy_seek_bar_name),
+                    text = stringResource(Res.string.seek_bar_style),
+                    isChecked = wavySeekBar,
+                    onCheckedChange = { wavySeekBar = it }
+                )
+                SwitchSettingsEntry(
+                    title = stringResource(Res.string.previous_button_while_collapsed),
+                    text = stringResource(Res.string.previous_button_while_collapsed_description),
+                    isChecked = showPreviousButtonInMiniPlayer,
+                    onCheckedChange = { showPreviousButtonInMiniPlayer = it }
+                )
+                SwitchSettingsEntry(
+                    title = "Skip on error",
+                    text = "Skip to the next track if one fails to load",
+                    isChecked = skipOnError,
+                    onCheckedChange = { skipOnError = it }
+                )
+                SwitchSettingsEntry(
+                    title = stringResource(Res.string.sponsor_block),
+                    text = stringResource(Res.string.sponsor_block_description),
+                    isChecked = sponsorBlock,
+                    onCheckedChange = { sponsorBlock = it }
+                )
+            }
+            NormalizationSwitch()
+        }
+        EqualizerSettingsGroup()
+        DiscordSettingsGroup()
+    }
+}
+
+/** Normalización dinámica de volumen (filtro `normvol` de libVLC): mantiene los temas al mismo nivel. */
+@Composable
+private fun NormalizationSwitch() {
+    val normalize by AudioEffects.normalize.collectAsState()
+    SwitchSettingsEntry(
+        title = stringResource(Res.string.loudness_normalization),
+        text = stringResource(Res.string.loudness_normalization_description),
+        isChecked = normalize,
+        onCheckedChange = { AudioEffects.setNormalize(it) }
+    )
+}
+
+/** Discord Rich Presence: toggle de activación (el Client ID de la app "ViGroove" es fijo). Propio de escritorio. */
+@Composable
+private fun DiscordSettingsGroup() {
+    SettingsGroup(title = "Discord") {
+        SwitchSettingsEntry(
+            title = "Discord Rich Presence",
+            text = "Show what you're listening to on your Discord profile",
+            isChecked = DiscordPreferences.enabled,
+            onCheckedChange = { DiscordPreferences.enabled = it }
+        )
+    }
+}
+
+/**
+ * Ecualizador + volumen (libVLC). Volumen siempre disponible; al activar el ecualizador se muestran
+ * el selector de preset, el preamp y una banda por cada frecuencia de libVLC. Propio de escritorio.
+ */
+@Composable
+private fun EqualizerSettingsGroup() {
+    val volume by AudioEffects.volume.collectAsState()
+    val enabled by AudioEffects.enabled.collectAsState()
+    val preamp by AudioEffects.preamp.collectAsState()
+    val bands by AudioEffects.bands.collectAsState()
+    val selectedPreset by AudioEffects.selectedPreset.collectAsState()
+    val frequencies = remember { AudioEffects.bandFrequencies }
+    val presets = remember { AudioEffects.presetNames }
+
+    SettingsGroup(title = stringResource(Res.string.equalizer)) {
+        SliderSettingsEntry(
+            title = stringResource(Res.string.volume),
+            value = volume.toFloat(),
+            valueRange = 0f..100f,
+            valueText = "$volume%",
+            onValueChange = { AudioEffects.setVolume(it.roundToInt()) }
+        )
+
+        SwitchSettingsEntry(
+            title = stringResource(Res.string.equalizer),
+            text = stringResource(Res.string.equalizer_description),
+            isChecked = enabled,
+            onCheckedChange = { AudioEffects.setEnabled(it) }
+        )
+
+        if (enabled) {
+            if (presets.isNotEmpty()) ValueSelectorSettingsEntry(
+                title = stringResource(Res.string.preset),
+                selectedValue = selectedPreset,
+                values = presets,
+                onValueSelect = { AudioEffects.applyPreset(it) },
+                valueText = { it.ifEmpty { "Default" } }
+            )
+
+            EqualizerBandsRow(preamp = preamp, bands = bands, frequencies = frequencies)
+
+            SettingsEntry(
+                title = stringResource(Res.string.reset),
+                text = stringResource(Res.string.equalizer_description),
+                onClick = { AudioEffects.reset() }
+            )
+        }
+    }
+}
+
+/** Entrada de ajustes con un slider (título + valor a la derecha + slider). */
+@Composable
+private fun SliderSettingsEntry(
+    title: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    onValueChange: (Float) -> Unit
+) {
+    val (colorPalette, typography) = LocalAppearance.current
+    Column(modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            BasicText(text = title, style = typography.xs.semiBold)
+            BasicText(text = valueText, style = typography.xs.secondary)
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(
+                thumbColor = colorPalette.accent,
+                activeTrackColor = colorPalette.accent,
+                inactiveTrackColor = colorPalette.background2
+            ),
+            modifier = Modifier.fillMaxWidth().height(28.dp)
+        )
+    }
+}
+
+private fun formatFrequency(hz: Float): String {
+    val i = hz.roundToInt()
+    return if (i >= 1000) "${i / 1000} kHz" else "$i Hz"
+}
+
+/** Fila de barras verticales del ecualizador (preamp + una por frecuencia), estilo mezclador. */
+@Composable
+private fun EqualizerBandsRow(preamp: Float, bands: List<Float>, frequencies: List<Float>) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        VerticalBand(label = "Pre", value = preamp) { AudioEffects.setPreamp(it) }
+        frequencies.forEachIndexed { i, freq ->
+            VerticalBand(label = formatFrequency(freq), value = bands.getOrElse(i) { 0f }) {
+                AudioEffects.setBand(i, it)
+            }
+        }
+    }
+}
+
+/** Una barra vertical (-20..+20 dB): valor arriba, slider vertical, etiqueta de frecuencia abajo. */
+@Composable
+private fun VerticalBand(label: String, value: Float, onChange: (Float) -> Unit) {
+    val (colorPalette, typography) = LocalAppearance.current
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        BasicText(text = "${value.roundToInt()}", style = typography.xxs.secondary)
+        BoxWithConstraints(
+            modifier = Modifier.width(28.dp).height(120.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { o -> onChange(yToDb(o.y, size.height)) }
+                }
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures { c, _ -> onChange(yToDb(c.position.y, size.height)) }
+                }
+        ) {
+            val h = maxHeight
+            val frac = ((value + 20f) / 40f).coerceIn(0f, 1f)
+            Box(
+                Modifier.align(Alignment.Center).width(4.dp).fillMaxHeight()
+                    .clip(2.dp.roundedShape).background(colorPalette.background2)
+            )
+            Box(
+                Modifier.align(Alignment.BottomCenter).width(4.dp).fillMaxHeight(frac)
+                    .clip(2.dp.roundedShape).background(colorPalette.accent)
+            )
+            Box(
+                Modifier.align(Alignment.TopCenter).offset(y = (h - 12.dp) * (1f - frac))
+                    .size(12.dp).clip(CircleShape).background(colorPalette.accent)
+            )
+        }
+        BasicText(text = label, style = typography.xxs.secondary, maxLines = 1)
+    }
+}
+
+/** Convierte la coordenada Y del gesto (0 arriba) en dB (-20..+20). */
+private fun yToDb(y: Float, height: Int): Float =
+    ((1f - (y / height).coerceIn(0f, 1f)) * 40f - 20f)
+
+/* --------------------------------- Cache ---------------------------------- */
+
+// TODO: sin gestor de caché en escritorio todavía; se muestra solo la descripción.
+@Composable
+private fun CacheSettingsSection() {
+    val scope = rememberCoroutineScope()
+    var sizeBytes by remember { mutableStateOf(-1L) }
+    fun refresh() { scope.launch { sizeBytes = withContext(Dispatchers.IO) { CacheManager.sizeBytes() } } }
+    LaunchedEffect(Unit) { refresh() }
+
+    SettingsCategoryScreen(
+        title = stringResource(Res.string.cache),
+        description = stringResource(Res.string.cache_description)
+    ) {
+        SettingsGroup(title = stringResource(Res.string.image_cache)) {
+            SettingsEntry(
+                title = "Cache size",
+                onClick = { refresh() },
+                text = if (sizeBytes < 0) "…" else formatBytes(sizeBytes)
+            )
+            SettingsEntry(
+                title = "Clear cache",
+                onClick = { CacheManager.clear(); refresh() },
+                text = "Delete cached covers and lyrics (keeps your downloads)"
+            )
+        }
+    }
+}
+
+/** Bytes → "X MB" / "X GB" (locale US para evitar comas decimales). */
+private fun formatBytes(bytes: Long): String {
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024) String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+    else String.format(java.util.Locale.US, "%.1f MB", mb)
+}
+
+/* -------------------------------- Database -------------------------------- */
+
+@Composable
+private fun DatabaseSettingsSection() {
+    val (_, typography) = LocalAppearance.current
+    val backupTitle = stringResource(Res.string.backup)
+    val restoreTitle = stringResource(Res.string.restore)
+
+    SettingsCategoryScreen(title = stringResource(Res.string.database)) {
+        // Control sobre lo que la app registra de ti. Sin esto, el historial y el tiempo escuchado se
+        // escribían SIEMPRE y no había forma ni de pararlos ni de borrarlos.
+        SettingsGroup(title = stringResource(Res.string.cleanup)) {
+            with(DataPreferences) {
+                SwitchSettingsEntry(
+                    title = stringResource(Res.string.pause_playback_history),
+                    text = stringResource(Res.string.pause_playback_history_description),
+                    isChecked = pauseHistory,
+                    onCheckedChange = { pauseHistory = it }
+                )
+
+                SwitchSettingsEntry(
+                    title = stringResource(Res.string.pause_playback_time),
+                    text = stringResource(Res.string.format_pause_playback_time_description, "Top"),
+                    isChecked = pausePlaytime,
+                    onCheckedChange = { pausePlaytime = it }
+                )
+
+                SwitchSettingsEntry(
+                    title = stringResource(Res.string.pause_search_history),
+                    text = stringResource(Res.string.pause_search_history_description),
+                    isChecked = pauseSearchHistory,
+                    onCheckedChange = { pauseSearchHistory = it }
+                )
+            }
+        }
+
+        SettingsGroup(title = stringResource(Res.string.built_in_playlists)) {
+            // "Mi top N": antes estaba clavado a 100 en tres sitios (dos títulos y la query).
+            IntSettingsEntry(
+                title = stringResource(Res.string.top_list_length),
+                text = stringResource(Res.string.top_list_length_description),
+                currentValue = DataPreferences.topListLength,
+                setValue = { DataPreferences.topListLength = it },
+                range = 1..500
+            )
+        }
+
+        SettingsGroup(
+            title = stringResource(Res.string.backup),
+            description = stringResource(Res.string.backup_description)
+        ) {
+            SettingsEntry(
+                title = stringResource(Res.string.backup),
+                text = stringResource(Res.string.backup_action_description),
+                onClick = { exportDatabase(backupTitle) }
+            )
+        }
+
+        // El motivo por el que NO se restauró. Restaurar es lo más destructivo que hace la app, así que
+        // fallar en silencio no vale: si se rechaza el fichero, hay que decir por qué.
+        var restoreError by remember { mutableStateOf<String?>(null) }
+
+        restoreError?.let { message ->
+            DefaultDialog(onDismiss = { restoreError = null }) {
+                BasicText(
+                    text = "Nothing was restored",
+                    style = typography.s.semiBold,
+                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp)
+                )
+                BasicText(
+                    text = "$message\n\nYour library is untouched.",
+                    style = typography.xs.secondary,
+                    modifier = Modifier.padding(bottom = 8.dp, start = 16.dp, end = 16.dp)
+                )
+                DialogTextButton(text = "OK", onClick = { restoreError = null })
+            }
+        }
+
+        SettingsGroup(
+            title = stringResource(Res.string.restore),
+            description = stringResource(Res.string.restore_warning),
+            important = true
+        ) {
+            SettingsEntry(
+                title = stringResource(Res.string.restore),
+                text = stringResource(Res.string.restore_description),
+                onClick = { restoreError = importDatabase(restoreTitle) }
+            )
+        }
+    }
+}
+
+/* ---------------------------------- Sync ---------------------------------- */
+
+// TODO: sincronización (Piped) no portada al escritorio; sección mínima.
+@Composable
+private fun SyncSettingsSection() = SettingsCategoryScreen(
+    title = stringResource(Res.string.sync),
+    description = stringResource(Res.string.sync_description)
+) {}
+
+/* --------------------------------- Other ---------------------------------- */
+
+@Composable
+private fun OtherSettingsSection() {
+    val count by Database.queriesCount().collectAsState(initial = 0)
+    SettingsCategoryScreen(title = stringResource(Res.string.other)) {
+        SettingsGroup(title = stringResource(Res.string.search_history)) {
+            SettingsEntry(
+                title = stringResource(Res.string.clear_search_history),
+                text = if (count > 0)
+                    stringResource(Res.string.format_clear_search_history_amount, count.toString())
+                else stringResource(Res.string.empty_history),
+                isEnabled = count > 0,
+                onClick = { Database.clearQueries() }
+            )
+        }
+    }
+}
+
+/* --------------------------------- About ---------------------------------- */
+
+// TODO: la comprobación de versión (GitHub releases) queda diferida; el enlace abre la última release.
+@Composable
+private fun AboutSettingsSection() = SettingsCategoryScreen(
+    title = stringResource(Res.string.about),
+    description = stringResource(Res.string.format_version_credits, VERSION_NAME)
+) {
+    SettingsGroup(title = stringResource(Res.string.social)) {
+        SettingsEntry(
+            title = stringResource(Res.string.github),
+            text = stringResource(Res.string.view_source),
+            onClick = { openUri("https://github.com/$REPO") }
+        )
+    }
+
+    YtDlpGroup()
+
+    // Obligatorio, no decorativo: el AppImage embebe libVLC (LGPL-2.1) y su §6 exige este aviso + el texto.
+    LicensesGroup()
+
+    SettingsGroup(title = stringResource(Res.string.contact)) {
+        SettingsEntry(
+            title = stringResource(Res.string.report_bug),
+            text = stringResource(Res.string.report_bug_description),
+            onClick = { openUri("https://github.com/$REPO/issues/new?labels=bug") }
+        )
+        SettingsEntry(
+            title = stringResource(Res.string.request_feature),
+            text = stringResource(Res.string.redirect_github),
+            onClick = { openUri("https://github.com/$REPO/issues/new?labels=enhancement") }
+        )
+    }
+
+    SettingsGroup(title = stringResource(Res.string.version)) {
+        SettingsEntry(
+            title = stringResource(Res.string.check_new_version),
+            text = stringResource(Res.string.current_version, VERSION_NAME),
+            onClick = { openUri("https://github.com/$REPO/releases/latest") }
+        )
+    }
+}
+
+/* ------------------------------ Infra escritorio ------------------------------ */
+
+// La ruta de la BD la expone `core:database` (quien la abre). Antes se reconstruía aquí a mano: dos
+// definiciones de la misma ruta, y tocar una sola habría hecho que el backup usara un fichero distinto.
+
+/** Exporta (copia) la BD a un destino elegido con un diálogo nativo AWT. */
+private fun exportDatabase(dialogTitle: String) {
+    val dialog = FileDialog(null as Frame?, dialogTitle, FileDialog.SAVE)
+    val timestamp = SimpleDateFormat("yyyyMMddHHmmss", Locale.getDefault()).format(Date())
+    dialog.file = "ViGroove_backup_$timestamp.db"
+    dialog.isVisible = true
+
+    val dir = dialog.directory ?: return
+    val name = dialog.file ?: return
+
+    runCatching {
+        // La BD va en modo WAL: lo reciente vive en `data.db-wal`, no en `data.db`. Sin volcar el WAL
+        // antes, el backup sale INCOMPLETO (y hasta con filas ya borradas). Es lo que hace el original.
+        runBlocking { Database.checkpoint() }
+        Files.copy(
+            databaseFile.toPath(),
+            File(dir, name).toPath(),
+            StandardCopyOption.REPLACE_EXISTING
+        )
+    }
+}
+
+/**
+ * Cabecera magica de todo fichero SQLite: 15 caracteres MAS un NUL, 16 bytes exactos.
+ *
+ * El NUL va escapado y no crudo: escrito a pelo convierte este .kt en un fichero BINARIO para grep,
+ * diff y el resto de herramientas, y encima no se ve al leerlo. (Lo comprobe metiendolo.)
+ */
+private const val SQLITE_HEADER = "SQLite format 3\u0000"
+
+/**
+ * ¿Es esto una BD de ViGroove? Se comprueba **ANTES de tocar nada**, y devuelve el motivo si no lo es.
+ *
+ * Antes no se comprobaba: se copiaba el fichero elegido encima de `data.db` y se cerraba la app. Como
+ * copiar un fichero "funciona" aunque sea un JPEG, equivocarse en el diálogo **se llevaba la biblioteca
+ * por delante**, sin aviso y sin vuelta atrás.
+ *
+ * Se miran dos cosas y las dos hacen falta:
+ *  - La **cabecera mágica** de SQLite: descarta cualquier cosa que no sea una BD.
+ *  - El **`user_version`** (offset 60, big-endian), donde Room guarda la versión del esquema. Aquí no hay
+ *    migraciones declaradas, así que una BD de otra versión reventaría al abrir — y para entonces la buena
+ *    ya estaría machacada. Mejor rechazarla ahora y decir por qué.
+ */
+private fun validateDatabase(file: File): String? {
+    val header = ByteArray(100)   // la cabecera de SQLite mide 100 bytes; una BD real nunca es menor
+    runCatching { file.inputStream().use { DataInputStream(it).readFully(header) } }
+        .onFailure { return "\"${file.name}\" is too small to be a database." }
+
+    if (String(header, 0, SQLITE_HEADER.length, Charsets.US_ASCII) != SQLITE_HEADER)
+        return "\"${file.name}\" is not an SQLite database, so it isn't a ViGroove backup."
+
+    // `ByteBuffer` ya es big-endian por defecto, que es justo lo que usa SQLite en su cabecera.
+    val version = ByteBuffer.wrap(header, 60, 4).int
+    if (version != DATABASE_VERSION)
+        return "That backup uses database version $version, and this build of ViGroove reads version " +
+            "$DATABASE_VERSION. Restoring it would corrupt your library, so it was left untouched."
+
+    return null
+}
+
+/**
+ * Importa (restaura) la BD desde un origen elegido y cierra la app para que se abra la nueva al reiniciar.
+ *
+ * Devuelve `null` si fue bien (no vuelve: cierra el proceso) o si el usuario canceló; si no, el error a
+ * enseñarle. Antes era `runCatching { … }.onSuccess { exitProcess(0) }`: **un fallo no se reportaba**, así
+ * que restaurar podía no hacer nada y la app se quedaba tan normal, sin decir ni pío.
+ */
+private fun importDatabase(dialogTitle: String): String? {
+    val dialog = FileDialog(null as Frame?, dialogTitle, FileDialog.LOAD)
+    dialog.isVisible = true
+
+    val dir = dialog.directory ?: return null   // canceló el diálogo
+    val name = dialog.file ?: return null
+    val source = File(dir, name)
+    if (!source.isFile) return "\"$name\" is not a file."
+
+    validateDatabase(source)?.let { return it }
+
+    return runCatching {
+        val target = databaseFile
+        // Volcar el WAL ANTES de sobrescribir: si no, lo que quedara pendiente en `data.db-wal` podría
+        // escribirse encima de la BD recién restaurada. Es lo que hace el original antes de restaurar.
+        runBlocking { Database.checkpoint() }
+        // Red de seguridad: el fichero puede ser una BD válida y aun así no ser la que el usuario creía.
+        // Restaurar no se puede deshacer, así que lo que había se guarda al lado en vez de evaporarse.
+        if (target.isFile) Files.copy(
+            target.toPath(),
+            File(target.parentFile, "${target.name}.before-restore").toPath(),
+            StandardCopyOption.REPLACE_EXISTING
+        )
+        Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        // Descartar WAL/SHM antiguos para que SQLite abra la BD recién restaurada al arrancar.
+        File(target.parentFile, "${target.name}-wal").delete()
+        File(target.parentFile, "${target.name}-shm").delete()
+    }.fold(
+        onSuccess = { exitProcess(0) },
+        onFailure = { "Couldn't restore: ${it.message ?: it::class.simpleName}" }
+    )
+}
+
+/** Todos los enlaces de Ajustes (GitHub, contacto…) pasan por aquí: AWT + respaldo a `xdg-open`. */
+private fun openUri(uri: String) = openInBrowser(uri)

@@ -1,0 +1,61 @@
+# Imagen para construir el AppImage de ViGroove sobre una base VIEJA.
+#
+# El porqué: en el host (Arch) todo se compila y se enlaza contra **glibc 2.43**. glibc es compatible
+# hacia DELANTE, no hacia atrás: un binario de 2.43 no arranca en un sistema con 2.35. Resultado, el
+# AppImage **solo funcionaba en esta máquina**.
+#
+# Y el segundo problema es el mismo problema: los plugins de VLC arrastran ~259 libs del sistema
+# (libavcodec, dav1d, aom…). Copiar las del host no arregla nada — también son 2.43. Hay que sacar
+# libVLC, sus plugins Y su cierre de dependencias de una base vieja.
+#
+# Ubuntu 22.04 = glibc 2.35 (abril 2022). Cubre Debian 12, Ubuntu 22.04+, Fedora 36+, Mint 21+…
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# libVLC + los plugins de audio, ya enlazados contra glibc 2.35.
+# `vlc-plugin-base` trae los códecs; `--no-install-recommends` evita arrastrar el VLC de escritorio entero.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libvlc5 libvlc-dev libvlccore9 vlc-plugin-base \
+        ca-certificates curl file zsync fuse libfuse2 patchelf binutils \
+    && rm -rf /var/lib/apt/lists/*
+
+# JDK **con `jmods`**: jlink/jpackage los necesitan para construir el runtime, y sin ellos el build
+# revienta. Ojo con esto: ni Temurin ni foojay los incluyen (los quitan para adelgazar el tarball) —
+# verificado, `find /opt/jdk -name '*.jmod'` daba 0. Las builds de **jdk.java.net sí** (68 módulos).
+# Es el mismo JDK 26 que usa el host, así que se comporta igual.
+ARG JDK_URL=https://download.java.net/java/GA/jdk26.0.1/458fda22e4c54d5ba572ab8d2b22eb83/8/GPL/openjdk-26.0.1_linux-x64_bin.tar.gz
+# El hash es el que publica Oracle junto al tarball (`<url>.sha256`), no uno calculado aquí.
+ARG JDK_SHA256=2f2802d57b5fc414f1ddf6648ba12cc9a6454cf67b32ac95407c018f2e6ab0b0
+RUN curl -fsSL "$JDK_URL" -o /tmp/jdk.tgz \
+    && echo "${JDK_SHA256}  /tmp/jdk.tgz" | sha256sum -c - \
+    && mkdir -p /opt/jdk && tar -xzf /tmp/jdk.tgz -C /opt/jdk --strip-components=1 \
+    && rm /tmp/jdk.tgz \
+    && test -d /opt/jdk/jmods || { echo "ERROR: este JDK no trae jmods; jpackage no funcionará."; exit 1; }
+
+ENV JAVA_HOME=/opt/jdk
+ENV JPACKAGE_JAVA_HOME=/opt/jdk
+ENV PATH="/opt/jdk/bin:${PATH}"
+
+# appimagetool necesita FUSE, que no hay dentro del contenedor: se extrae y se usa su AppRun.
+#
+# OJO CON EL REPO: es `AppImage/appimagetool`, el mismo que baja `build-appimage.sh`. Aquí ponía
+# `AppImage/AppImageKit`, que es el ARCHIVADO y son herramientas distintas — el AppImage salía diferente
+# según se construyera en el host o aquí, y el que se publica es el de aquí. El viejo solo sabe gzip; el
+# nuevo hace zstd, que comprime mejor y descomprime mucho más rápido (y eso se nota en cada arranque,
+# porque squashfs va descomprimiendo según lee).
+#
+# Fijado a una versión CON su hash, igual que en `build-appimage.sh` (mantener los dos a la vez): antes
+# bajaba de `continuous`, que cambia sin avisar — el mismo commit daba artefactos distintos según el día.
+ARG APPIMAGETOOL_VERSION=1.9.1
+ARG APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+RUN curl -fsSL -o /tmp/appimagetool \
+        "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage" \
+    && echo "${APPIMAGETOOL_SHA256}  /tmp/appimagetool" | sha256sum -c - \
+    && chmod +x /tmp/appimagetool \
+    && cd /opt && /tmp/appimagetool --appimage-extract > /dev/null \
+    && mv /opt/squashfs-root /opt/appimagetool \
+    && rm /tmp/appimagetool
+ENV APPIMAGETOOL=/opt/appimagetool/AppRun
+
+WORKDIR /src
