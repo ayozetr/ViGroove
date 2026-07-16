@@ -386,4 +386,35 @@
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>
     </plurals>
+    <string name="fetch_local_covers">Fetch covers for local files</string>
+    <string name="fetch_local_covers_description">Look up artwork online for local files that don\'t have any. A file\'s own embedded cover is always used and never replaced.</string>
+    <string name="discord">Discord</string>
+    <string name="discord_rich_presence">Discord Rich Presence</string>
+    <string name="discord_rich_presence_description">Show what you\'re listening to on your Discord profile</string>
+    <string name="covers_and_lyrics">Covers and lyrics</string>
+    <string name="covers_on_disk">Covers on disk</string>
+    <string name="clear_cache">Clear cache</string>
+    <string name="clear_cache_description">Delete cached covers and lyrics. Your downloads are kept.</string>
+    <string name="ytdlp_description">ViGroove uses yt-dlp to play from YouTube. YouTube breaks it every few weeks, so updating it here fixes playback without waiting for a new ViGroove release.</string>
+    <string name="update_ytdlp">Update yt-dlp</string>
+    <string name="checking">Checking…</string>
+    <string name="format_ytdlp_version">Version %1$s</string>
+    <string name="ytdlp_not_available">Couldn\'t run yt-dlp.</string>
+    <string name="format_ytdlp_updated">Updated to %1$s.</string>
+    <string name="format_ytdlp_current">Version %1$s — already the latest.</string>
+    <string name="revert_ytdlp">Revert to the bundled version</string>
+    <string name="revert_ytdlp_description">Undo the update and go back to the yt-dlp that ViGroove shipped with.</string>
+    <string name="licenses">Licenses</string>
+    <string name="open_source_licenses">Open source licenses</string>
+    <string name="format_bundled_components">%1$s components bundled with ViGroove</string>
+    <string name="licenses_relink_notice">ViGroove bundles the software below. libVLC is included as a shared library (libvlc.so) and can be replaced with another build, as LGPL-2.1 §6 requires.</string>
+    <string name="close">Close</string>
+    <string name="nothing_was_restored">Nothing was restored</string>
+    <string name="library_untouched">Your library is untouched.</string>
+    <string name="format_restore_not_a_file">“%1$s” is not a file.</string>
+    <string name="format_restore_too_small">“%1$s” is too small to be a database.</string>
+    <string name="format_restore_not_sqlite">“%1$s” is not an SQLite database, so it isn\'t a ViGroove backup.</string>
+    <string name="format_restore_wrong_version">That backup uses database version %1$s, and this build of ViGroove reads version %2$s. Restoring it would corrupt your library.</string>
+    <string name="format_restore_failed">Couldn\'t restore: %1$s</string>
+    <string name="preset_default">Default</string>
 </resources>

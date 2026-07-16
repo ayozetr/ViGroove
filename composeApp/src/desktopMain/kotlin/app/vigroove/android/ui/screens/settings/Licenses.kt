@@ -30,6 +30,12 @@ import app.vigroove.android.ui.components.themed.DialogTextButton
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
+import app.vigroove.composeapp.generated.resources.close
+import app.vigroove.composeapp.generated.resources.format_bundled_components
+import app.vigroove.composeapp.generated.resources.licenses
+import app.vigroove.composeapp.generated.resources.licenses_relink_notice
+import app.vigroove.composeapp.generated.resources.open_source_licenses
+import org.jetbrains.compose.resources.stringResource
 import app.vigroove.core.ui.LocalAppearance
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import androidx.compose.ui.platform.LocalDensity
@@ -154,8 +160,8 @@ private val COMPONENTS = listOf(
 /**
  * Grupo "Licencias" de Ajustes → About: **una fila** que abre la lista; al pulsar un componente, su texto.
  *
- * Va en dos niveles a propósito. Antes eran los 11 componentes plantados en About, uno por fila, y ese
- * cribado tapaba lo demás de la pantalla. Son 11 porque **hay que declararlos**: todo lo que se distribuye
+ * Va en dos niveles a propósito. Antes eran los 12 componentes plantados en About, uno por fila, y ese
+ * cribado tapaba lo demás de la pantalla. Son 12 porque **hay que declararlos**: todo lo que se distribuye
  * dentro del AppImage y cuya licencia exija el aviso de copyright (MIT, BSD, LGPL, PSF, MPL, curl). Lo que
  * sobra no es ninguna entrada, es el ruido de enseñarlas todas de golpe a quien no las ha pedido.
  *
@@ -175,10 +181,10 @@ fun LicensesGroup() {
         onDismiss = { listing = false }
     )
 
-    SettingsGroup(title = "Licenses") {
+    SettingsGroup(title = stringResource(Res.string.licenses)) {
         SettingsEntry(
-            title = "Open source licenses",
-            text = "${COMPONENTS.size} components bundled with ViGroove",
+            title = stringResource(Res.string.open_source_licenses),
+            text = stringResource(Res.string.format_bundled_components, COMPONENTS.size.toString()),
             onClick = { listing = true }
         )
     }
@@ -191,15 +197,14 @@ private fun LicenseListDialog(onPick: (Component) -> Unit, onDismiss: () -> Unit
 
     DefaultDialog(onDismiss = onDismiss) {
         BasicText(
-            text = "Open source licenses",
+            text = stringResource(Res.string.open_source_licenses),
             style = typography.s.semiBold,
             modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp)
         )
         BasicText(
             // El aviso de la LGPL §6 vive aquí, con la lista, y no en About: es donde tiene sentido
             // leerlo y donde lo va a buscar quien lo necesite.
-            text = "ViGroove bundles the software below. libVLC is included as a shared library " +
-                "(libvlc.so) and can be replaced with another build, as LGPL-2.1 §6 requires.",
+            text = stringResource(Res.string.licenses_relink_notice),
             style = typography.xxs.secondary,
             modifier = Modifier.width(320.dp).padding(bottom = 8.dp, start = 16.dp, end = 16.dp)
         )
@@ -222,7 +227,7 @@ private fun LicenseListDialog(onPick: (Component) -> Unit, onDismiss: () -> Unit
             }
         }
 
-        DialogTextButton(text = "Close", onClick = onDismiss, modifier = Modifier.padding(top = 8.dp))
+        DialogTextButton(text = stringResource(Res.string.close), onClick = onDismiss, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -306,6 +311,6 @@ private fun LicenseTextDialog(component: Component, onDismiss: () -> Unit) {
             )
         }
 
-        DialogTextButton(text = "Close", onClick = onDismiss, modifier = Modifier.padding(top = 8.dp))
+        DialogTextButton(text = stringResource(Res.string.close), onClick = onDismiss, modifier = Modifier.padding(top = 8.dp))
     }
 }

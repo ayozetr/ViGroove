@@ -7,6 +7,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import app.vigroove.composeapp.generated.resources.Res
+import app.vigroove.composeapp.generated.resources.checking
+import app.vigroove.composeapp.generated.resources.format_ytdlp_current
+import app.vigroove.composeapp.generated.resources.format_ytdlp_updated
+import app.vigroove.composeapp.generated.resources.format_ytdlp_version
+import app.vigroove.composeapp.generated.resources.revert_ytdlp
+import app.vigroove.composeapp.generated.resources.revert_ytdlp_description
+import app.vigroove.composeapp.generated.resources.update_ytdlp
+import app.vigroove.composeapp.generated.resources.ytdlp_description
+import app.vigroove.composeapp.generated.resources.ytdlp_not_available
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 import app.vigroove.player.YtDlpUpdater
 import kotlinx.coroutines.launch
 
@@ -35,16 +47,22 @@ fun YtDlpGroup() {
 
     val updated = remember { YtDlpUpdater.zipapp }
 
+    // Los mensajes de resultado se resuelven AQUÍ y no dentro de `YtDlpUpdater`: los `stringResource` solo
+    // valen en un @Composable, y meter recursos en la capa de red la ataría a la UI. El actualizador
+    // devuelve un `Result` tipado y esta pantalla decide cómo se lee en cada idioma.
+    val updating = stringResource(Res.string.checking)
+    val updateTitle = stringResource(Res.string.update_ytdlp)
+    val cantRun = stringResource(Res.string.ytdlp_not_available)
+
     SettingsGroup(
-        title = "yt-dlp",
-        description = "ViGroove uses yt-dlp to play from YouTube. YouTube breaks it every few weeks, so " +
-            "updating it here fixes playback without waiting for a new ViGroove release."
+        title = "yt-dlp",   // nombre propio: no se traduce
+        description = stringResource(Res.string.ytdlp_description)
     ) {
         SettingsEntry(
-            title = if (busy) "Checking…" else "Update yt-dlp",
+            title = if (busy) updating else updateTitle,
             text = status
-                ?: installed?.let { "Version $it" }
-                ?: "Couldn't run yt-dlp.",
+                ?: installed?.let { stringResource(Res.string.format_ytdlp_version, it) }
+                ?: cantRun,
             isEnabled = !busy,
             onClick = {
                 if (busy) return@SettingsEntry
@@ -52,8 +70,12 @@ fun YtDlpGroup() {
                 status = null
                 scope.launch {
                     status = when (val result = YtDlpUpdater.update()) {
-                        is YtDlpUpdater.Result.Updated -> "Updated to ${result.version}."
-                        is YtDlpUpdater.Result.AlreadyCurrent -> "Version ${result.version} — already the latest."
+                        is YtDlpUpdater.Result.Updated ->
+                            getString(Res.string.format_ytdlp_updated, result.version)
+                        is YtDlpUpdater.Result.AlreadyCurrent ->
+                            getString(Res.string.format_ytdlp_current, result.version)
+                        // `reason` viene del actualizador y NO está traducido: son fallos de red/checksum
+                        // que hay que poder buscar tal cual y pegar en un issue.
                         is YtDlpUpdater.Result.Failed -> result.reason
                     }
                     refresh()
@@ -66,8 +88,8 @@ fun YtDlpGroup() {
         // devuelve a la del AppImage sin tener que ir a borrar ficheros a mano.
         if (updated.exists()) {
             SettingsEntry(
-                title = "Revert to the bundled version",
-                text = "Undo the update and go back to the yt-dlp that ViGroove shipped with.",
+                title = stringResource(Res.string.revert_ytdlp),
+                text = stringResource(Res.string.revert_ytdlp_description),
                 isEnabled = !busy,
                 onClick = {
                     YtDlpUpdater.revertToBundled()

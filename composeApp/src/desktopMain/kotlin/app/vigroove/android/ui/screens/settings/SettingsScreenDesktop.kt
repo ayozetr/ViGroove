@@ -116,6 +116,26 @@ import app.vigroove.composeapp.generated.resources.reset_quick_picks
 import app.vigroove.composeapp.generated.resources.format_reset_quick_picks_amount
 import app.vigroove.composeapp.generated.resources.use_system_font_description
 import app.vigroove.composeapp.generated.resources.wavy_seek_bar_description
+import app.vigroove.composeapp.generated.resources.clear_cache
+import app.vigroove.composeapp.generated.resources.clear_cache_description
+import app.vigroove.composeapp.generated.resources.covers_and_lyrics
+import app.vigroove.composeapp.generated.resources.covers_on_disk
+import app.vigroove.composeapp.generated.resources.discord
+import app.vigroove.composeapp.generated.resources.discord_rich_presence
+import app.vigroove.composeapp.generated.resources.discord_rich_presence_description
+import app.vigroove.composeapp.generated.resources.fetch_local_covers
+import app.vigroove.composeapp.generated.resources.fetch_local_covers_description
+import app.vigroove.composeapp.generated.resources.skip_on_error
+import app.vigroove.composeapp.generated.resources.skip_on_error_description
+import app.vigroove.composeapp.generated.resources.format_restore_failed
+import app.vigroove.composeapp.generated.resources.format_restore_not_a_file
+import app.vigroove.composeapp.generated.resources.format_restore_not_sqlite
+import app.vigroove.composeapp.generated.resources.format_restore_too_small
+import app.vigroove.composeapp.generated.resources.format_restore_wrong_version
+import app.vigroove.composeapp.generated.resources.library_untouched
+import app.vigroove.composeapp.generated.resources.nothing_was_restored
+import app.vigroove.composeapp.generated.resources.close
+import app.vigroove.composeapp.generated.resources.preset_default
 import app.vigroove.core.ui.ColorSource
 import app.vigroove.core.ui.googleFontsAvailable
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -319,9 +339,8 @@ private fun AppearanceSettingsSection() = with(AppearancePreferences) {
 /** Buscar portada online para los ficheros locales que NO traen carátula propia. */
 @Composable
 private fun LocalCoversSwitch() = SwitchSettingsEntry(
-    title = "Fetch covers for local files",
-    text = "Look up artwork online for local files that don't have any. " +
-        "A file's own embedded cover is always used and never replaced.",
+    title = stringResource(Res.string.fetch_local_covers),
+    text = stringResource(Res.string.fetch_local_covers_description),
     isChecked = LibraryPreferences.fetchLocalCovers,
     onCheckedChange = { LibraryPreferences.fetchLocalCovers = it }
 )
@@ -364,8 +383,8 @@ private fun PlayerSettingsSection() {
                     onCheckedChange = { showPreviousButtonInMiniPlayer = it }
                 )
                 SwitchSettingsEntry(
-                    title = "Skip on error",
-                    text = "Skip to the next track if one fails to load",
+                    title = stringResource(Res.string.skip_on_error),
+                    text = stringResource(Res.string.skip_on_error_description),
                     isChecked = skipOnError,
                     onCheckedChange = { skipOnError = it }
                 )
@@ -398,10 +417,10 @@ private fun NormalizationSwitch() {
 /** Discord Rich Presence: toggle de activación (el Client ID de la app "ViGroove" es fijo). Propio de escritorio. */
 @Composable
 private fun DiscordSettingsGroup() {
-    SettingsGroup(title = "Discord") {
+    SettingsGroup(title = stringResource(Res.string.discord)) {
         SwitchSettingsEntry(
-            title = "Discord Rich Presence",
-            text = "Show what you're listening to on your Discord profile",
+            title = stringResource(Res.string.discord_rich_presence),
+            text = stringResource(Res.string.discord_rich_presence_description),
             isChecked = DiscordPreferences.enabled,
             onCheckedChange = { DiscordPreferences.enabled = it }
         )
@@ -444,7 +463,7 @@ private fun EqualizerSettingsGroup() {
                 selectedValue = selectedPreset,
                 values = presets,
                 onValueSelect = { AudioEffects.applyPreset(it) },
-                valueText = { it.ifEmpty { "Default" } }
+                valueText = { it.ifEmpty { stringResource(Res.string.preset_default) } }
             )
 
             EqualizerBandsRow(preamp = preamp, bands = bands, frequencies = frequencies)
@@ -573,18 +592,18 @@ private fun CacheSettingsSection() {
         // `CacheManager.clear()`, que además vacía la tabla `Lyrics`. Y el tamaño de al lado mide SOLO las
         // portadas. O sea: se anunciaba una cosa, se medía esa cosa, y se borraba esa cosa MÁS otra.
         // Ahora el título abarca lo que de verdad hay debajo.
-        SettingsGroup(title = "Covers and lyrics") {
+        SettingsGroup(title = stringResource(Res.string.covers_and_lyrics)) {
             SettingsEntry(
-                title = "Covers on disk",
+                title = stringResource(Res.string.covers_on_disk),
                 // SIN `onClick`: era una entrada clicable idéntica a "Clear cache" cuya única acción era
                 // refrescar el número. Nada lo insinuaba, y estaba pegada a un botón destructivo.
                 // Se refresca sola al entrar y después de borrar, que es cuando cambia.
                 text = if (sizeBytes < 0) "…" else formatBytes(sizeBytes)
             )
             SettingsEntry(
-                title = "Clear cache",
+                title = stringResource(Res.string.clear_cache),
                 onClick = { CacheManager.clear(); refresh() },
-                text = "Delete cached covers and lyrics. Your downloads are kept."
+                text = stringResource(Res.string.clear_cache_description)
             )
         }
     }
@@ -681,21 +700,36 @@ private fun DatabaseSettingsSection() {
 
         // El motivo por el que NO se restauró. Restaurar es lo más destructivo que hace la app, así que
         // fallar en silencio no vale: si se rechaza el fichero, hay que decir por qué.
-        var restoreError by remember { mutableStateOf<String?>(null) }
+        var restoreError by remember { mutableStateOf<RestoreError?>(null) }
 
-        restoreError?.let { message ->
+        restoreError?.let { error ->
             DefaultDialog(onDismiss = { restoreError = null }) {
                 BasicText(
-                    text = "Nothing was restored",
+                    text = stringResource(Res.string.nothing_was_restored),
                     style = typography.s.semiBold,
                     modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp)
                 )
                 BasicText(
-                    text = "$message\n\nYour library is untouched.",
+                    text = when (error) {
+                        is RestoreError.NotAFile ->
+                            stringResource(Res.string.format_restore_not_a_file, error.name)
+                        is RestoreError.TooSmall ->
+                            stringResource(Res.string.format_restore_too_small, error.name)
+                        is RestoreError.NotSqlite ->
+                            stringResource(Res.string.format_restore_not_sqlite, error.name)
+                        is RestoreError.WrongVersion -> stringResource(
+                            Res.string.format_restore_wrong_version,
+                            error.found.toString(),
+                            DATABASE_VERSION.toString()
+                        )
+                        // El motivo técnico de una excepción NO se traduce: hay que poder buscarlo tal cual
+                        // y pegarlo en un issue.
+                        is RestoreError.Failed -> stringResource(Res.string.format_restore_failed, error.reason)
+                    } + "\n\n" + stringResource(Res.string.library_untouched),
                     style = typography.xs.secondary,
                     modifier = Modifier.padding(bottom = 8.dp, start = 16.dp, end = 16.dp)
                 )
-                DialogTextButton(text = "OK", onClick = { restoreError = null })
+                DialogTextButton(text = stringResource(Res.string.close), onClick = { restoreError = null })
             }
         }
 
@@ -808,6 +842,19 @@ private fun exportDatabase(dialogTitle: String) {
 }
 
 /**
+ * Por qué NO se restauró. Es un tipo y no un `String` porque `validateDatabase` e [importDatabase] son
+ * funciones normales (abren un diálogo AWT), y `stringResource` solo existe dentro de un @Composable:
+ * devolviendo el motivo, la pantalla lo traduce. Antes salía el texto clavado en inglés.
+ */
+private sealed interface RestoreError {
+    data class NotAFile(val name: String) : RestoreError
+    data class TooSmall(val name: String) : RestoreError
+    data class NotSqlite(val name: String) : RestoreError
+    data class WrongVersion(val found: Int) : RestoreError
+    data class Failed(val reason: String) : RestoreError
+}
+
+/**
  * Cabecera magica de todo fichero SQLite: 15 caracteres MAS un NUL, 16 bytes exactos.
  *
  * El NUL va escapado y no crudo: escrito a pelo convierte este .kt en un fichero BINARIO para grep,
@@ -828,19 +875,17 @@ private const val SQLITE_HEADER = "SQLite format 3\u0000"
  *    migraciones declaradas, así que una BD de otra versión reventaría al abrir — y para entonces la buena
  *    ya estaría machacada. Mejor rechazarla ahora y decir por qué.
  */
-private fun validateDatabase(file: File): String? {
+private fun validateDatabase(file: File): RestoreError? {
     val header = ByteArray(100)   // la cabecera de SQLite mide 100 bytes; una BD real nunca es menor
     runCatching { file.inputStream().use { DataInputStream(it).readFully(header) } }
-        .onFailure { return "\"${file.name}\" is too small to be a database." }
+        .onFailure { return RestoreError.TooSmall(file.name) }
 
     if (String(header, 0, SQLITE_HEADER.length, Charsets.US_ASCII) != SQLITE_HEADER)
-        return "\"${file.name}\" is not an SQLite database, so it isn't a ViGroove backup."
+        return RestoreError.NotSqlite(file.name)
 
     // `ByteBuffer` ya es big-endian por defecto, que es justo lo que usa SQLite en su cabecera.
     val version = ByteBuffer.wrap(header, 60, 4).int
-    if (version != DATABASE_VERSION)
-        return "That backup uses database version $version, and this build of ViGroove reads version " +
-            "$DATABASE_VERSION. Restoring it would corrupt your library, so it was left untouched."
+    if (version != DATABASE_VERSION) return RestoreError.WrongVersion(version)
 
     return null
 }
@@ -852,14 +897,14 @@ private fun validateDatabase(file: File): String? {
  * enseñarle. Antes era `runCatching { … }.onSuccess { exitProcess(0) }`: **un fallo no se reportaba**, así
  * que restaurar podía no hacer nada y la app se quedaba tan normal, sin decir ni pío.
  */
-private fun importDatabase(dialogTitle: String): String? {
+private fun importDatabase(dialogTitle: String): RestoreError? {
     val dialog = FileDialog(null as Frame?, dialogTitle, FileDialog.LOAD)
     dialog.isVisible = true
 
     val dir = dialog.directory ?: return null   // canceló el diálogo
     val name = dialog.file ?: return null
     val source = File(dir, name)
-    if (!source.isFile) return "\"$name\" is not a file."
+    if (!source.isFile) return RestoreError.NotAFile(name)
 
     validateDatabase(source)?.let { return it }
 
@@ -881,7 +926,7 @@ private fun importDatabase(dialogTitle: String): String? {
         File(target.parentFile, "${target.name}-shm").delete()
     }.fold(
         onSuccess = { exitProcess(0) },
-        onFailure = { "Couldn't restore: ${it.message ?: it::class.simpleName}" }
+        onFailure = { RestoreError.Failed(it.message ?: it::class.simpleName.orEmpty()) }
     )
 }
 
