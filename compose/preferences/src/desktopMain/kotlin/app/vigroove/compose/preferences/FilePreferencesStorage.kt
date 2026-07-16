@@ -3,6 +3,9 @@ package app.vigroove.compose.preferences
 import java.io.File
 import java.util.Properties
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Backend de [PreferencesStorage] para desktop respaldado por un fichero `.properties`
@@ -11,6 +14,26 @@ import java.util.concurrent.CopyOnWriteArrayList
 class FilePreferencesStorage(name: String) : PreferencesStorage {
     private companion object {
         const val SET_DELIMITER = ""
+
+        /** Cuánto se espera a que amaine la ráfaga antes de escribir de verdad. Ver [persist]. */
+        const val WRITE_DELAY_MS = 300L
+
+        /** Un solo hilo para todos los ficheros: esto escribe muy de tarde en tarde. */
+        val writer = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "preferences-writer").apply { isDaemon = true }
+        }
+
+        /**
+         * Todas las instancias, para poder volcarlas al salir.
+         *
+         * Hace falta **porque** las escrituras van diferidas: sin esto, cerrar la app dentro de la ventana
+         * de espera perdería el último ajuste tocado — justo el que el usuario acaba de cambiar.
+         */
+        val instances = CopyOnWriteArrayList<FilePreferencesStorage>()
+
+        init {
+            Runtime.getRuntime().addShutdownHook(Thread { instances.forEach { it.flush() } })
+        }
     }
 
     private val file = File(
@@ -22,12 +45,40 @@ class FilePreferencesStorage(name: String) : PreferencesStorage {
 
     init {
         if (file.exists()) file.inputStream().use { props.load(it) }
+        instances += this
     }
 
-    @Synchronized
+    private var pending: ScheduledFuture<*>? = null
+
+    /**
+     * Agenda la escritura, **agrupando las ráfagas**.
+     *
+     * Cada `set` de una preferencia acaba aquí, y escribir reescribe el `.properties` ENTERO. Con un
+     * slider eso son 60+ reescrituras por segundo mientras arrastras (y hasta el doble en el ecualizador,
+     * que además marca el preset como personalizado). No bloqueaba la interfaz —los `set` van por
+     * `Dispatchers.Default`, no por el hilo de UI— pero es tirar trabajo y E/S a la basura para guardar
+     * valores intermedios que nadie va a leer nunca.
+     *
+     * Con la espera, arrastrar un slider entero deja **una** escritura. Lo que sí importa: el valor vive
+     * en memoria desde el `set`, así que leerlo justo después ya devuelve el nuevo — el retraso es solo
+     * del disco. Y el volcado al salir cubre el cierre a medias.
+     */
     private fun persist() {
-        file.parentFile?.mkdirs()
-        file.outputStream().use { props.store(it, "ViGroove preferences") }
+        synchronized(this) {
+            pending?.cancel(false)
+            pending = writer.schedule({ flush() }, WRITE_DELAY_MS, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    /** Escribe YA lo que haya pendiente. Lo llama el hook de cierre. */
+    @Synchronized
+    fun flush() {
+        pending?.cancel(false)
+        pending = null
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.outputStream().use { props.store(it, "ViGroove preferences") }
+        }
     }
 
     override fun getBoolean(key: String, default: Boolean) =

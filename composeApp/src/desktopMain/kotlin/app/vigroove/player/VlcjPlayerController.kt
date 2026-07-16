@@ -29,7 +29,12 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     private val _isPlaying = MutableStateFlow(false)
     private val _positionMs = MutableStateFlow(0L)
     private val _durationMs = MutableStateFlow(0L)
-    private val _repeatMode = MutableStateFlow(RepeatMode.OFF)
+    // Se restaura el guardado: el modo repetición sobrevive al cierre, como en el original. Si el valor del
+    // fichero no cuadra (edición a mano, un enum que cambió), se cae a OFF en vez de reventar.
+    private val _repeatMode = MutableStateFlow(
+        runCatching { RepeatMode.valueOf(app.vigroove.desktop.data.PlayerPreferences.repeatMode) }
+            .getOrDefault(RepeatMode.OFF)
+    )
     private val _error = MutableStateFlow<Throwable?>(null)
     private val _isLoadingRadio = MutableStateFlow(false)
     private val _sleepTimerMillisLeft = MutableStateFlow<Long?>(null)
@@ -223,8 +228,13 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         _error.value = null
         retryCount.set(0)
         // SponsorBlock: descarga los tramos a saltar del tema (solo remotos) en segundo plano.
+        //
+        // **Se mira el ajuste ANTES de pedir nada**, y no solo al saltar. Antes se descargaba siempre y el
+        // toggle solo decidía si se hacía caso: apagarlo NO cortaba el tráfico, así que la app seguía
+        // hablando con sponsor.ajay.app en cada tema aunque el usuario lo hubiera desactivado. El original
+        // corta en el mismo sitio (`PlayerService.maybeSponsorBlock`: `if (!enabled) { cancel; return }`).
         sbSegments = emptyList()
-        if (!item.id.startsWith("local:")) {
+        if (!item.id.startsWith("local:") && app.vigroove.desktop.data.PlayerPreferences.sponsorBlock) {
             scope.launch(Dispatchers.IO) {
                 val segs = SponsorBlock.segmentsFor(item.id)
                 if (_currentItem.value?.id == item.id) sbSegments = segs
@@ -355,14 +365,22 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         }
     }
 
+    /** Hay un cambio de filtro pendiente de aplicar porque se tocó el ajuste en pausa. Ver [reloadAudioFilters]. */
+    @Volatile private var audioFiltersDirty = false
+
     /**
      * Recarga el medio actual en su posición para aplicar un cambio de filtro de audio (normalización), que en
-     * libVLC solo surte efecto al cargar. Si está en pausa no hace nada (se aplicará en el próximo play/tema),
-     * para no arrancar la reproducción sin querer al tocar el ajuste.
+     * libVLC solo surte efecto al cargar. Si está en pausa NO recarga —eso arrancaría la música sola al tocar
+     * un switch— pero lo **apunta** para aplicarlo en el siguiente play.
+     *
+     * Ese apunte es el arreglo: antes se salía sin más "porque ya se aplicará en el próximo play/tema", y era
+     * falso — `play()` solo reanuda el medio ya cargado, sin recargarlo. Tocabas el normalizador en pausa,
+     * dabas a play y no pasaba nada; había que esperar a cambiar de tema. Parecía un ajuste roto.
      */
     private fun reloadAudioFilters() {
-        if (!_isPlaying.value) return
         val item = _currentItem.value ?: return
+        if (!_isPlaying.value) { audioFiltersDirty = true; return }
+        audioFiltersDirty = false
         attemptPlay(item, freshResolve = false, startSeconds = _positionMs.value / 1000)
     }
 
@@ -374,6 +392,14 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             playIndex(_currentIndex.value, startSeconds = rs)
             return
         }
+        // Se tocó un filtro de audio estando en pausa: hay que RECARGAR el medio, porque libVLC solo aplica
+        // los filtros al cargar. Reanudar a secas dejaría el ajuste sin efecto hasta el siguiente tema.
+        val item = _currentItem.value
+        if (audioFiltersDirty && item != null) {
+            audioFiltersDirty = false
+            attemptPlay(item, freshResolve = false, startSeconds = _positionMs.value / 1000)
+            return
+        }
         player.controls().play()
     }
     override fun pause() {
@@ -382,7 +408,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     }
     override fun playPause() {
         if (resumeSeconds != null) { play(); return }
-        if (_isPlaying.value) player.controls().pause() else player.controls().play()
+        // Delega en `play()` al reanudar (no `controls().play()` a pelo) para que también recargue si hay un
+        // filtro pendiente. Si no, tocar el normalizador en pausa y darle al Espacio se lo saltaba.
+        if (_isPlaying.value) player.controls().pause() else play()
     }
     override fun seekTo(ms: Long) {
         if (resumeSeconds != null) {
@@ -403,7 +431,10 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         if (target in _queue.value.indices) playIndex(target)
         else if (forward && _repeatMode.value == RepeatMode.ALL) playIndex(0)
     }
-    override fun setRepeatMode(mode: RepeatMode) { _repeatMode.value = mode }
+    override fun setRepeatMode(mode: RepeatMode) {
+        _repeatMode.value = mode
+        app.vigroove.desktop.data.PlayerPreferences.repeatMode = mode.name
+    }
     override fun shuffleQueue() {
         val current = _currentItem.value
         val shuffled = _queue.value.shuffled()
@@ -516,14 +547,23 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      * tono aparte como el del original. Se persiste para reaplicarla en cada tema (ver [applySpeed]).
      */
     override fun setSpeed(speed: Float) {
+        // Se GUARDA el valor crudo (el slider llega a 0 y enseña "velocidad mínima": eso es del diseño del
+        // original) pero se APLICA acotado. `setRate(0f)` deja la reproducción parada, y como la velocidad
+        // se persiste y `applySpeed` la reaplica en cada tema, un cero dejaba la app muda para siempre.
+        // El `coerceAtLeast(0.01f)` es exactamente lo que hace el original al aplicarla.
         app.vigroove.desktop.data.PlayerPreferences.speed = speed
-        runCatching { player.controls().setRate(speed) }
+        runCatching { player.controls().setRate(speed.coerceAtLeast(MIN_SPEED)) }
     }
 
-    /** Reaplica la velocidad guardada: libVLC la resetea a 1.0 con cada medio nuevo. */
+    /**
+     * Reaplica la velocidad guardada: libVLC la resetea a 1.0 con cada medio nuevo.
+     *
+     * Mismo acotado que [setSpeed] — si no, este era el camino por el que un 0 guardado dejaba mudo cada
+     * tema nuevo aunque `setSpeed` sí lo hubiera acotado.
+     */
     private fun applySpeed() {
         val speed = app.vigroove.desktop.data.PlayerPreferences.speed
-        if (speed != 1f) runCatching { player.controls().setRate(speed) }
+        if (speed != 1f) runCatching { player.controls().setRate(speed.coerceAtLeast(MIN_SPEED)) }
     }
     /**
      * Suelta VLC y guarda lo que hay que guardar. **Se puede llamar más de una vez, y se llama**: por la X
@@ -542,5 +582,10 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         QueuePersistence.save(_queue.value, _currentIndex.value, _positionMs.value)
         try { player.controls().stop() } catch (_: Exception) {}
         component.release()
+    }
+
+    private companion object {
+        /** Velocidad mínima que se le pasa a libVLC. El mismo valor que usa el original al aplicarla. */
+        const val MIN_SPEED = 0.01f
     }
 }

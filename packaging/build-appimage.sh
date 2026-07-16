@@ -252,6 +252,16 @@ echo "     python + yt-dlp: $(du -sm "$STAGE/usr/lib/python" | cut -f1) MB crudo
 
 echo "[7/7] appimagetool..."
 mkdir -p "$ROOT/dist"
+# Se genera a un fichero APARTE y luego se renombra encima. Escribir directo sobre el destino falla con
+#   Could not open regular file for writing as destination: Text file busy
+# en cuanto tienes el AppImage ANTERIOR abierto — el kernel no deja escribir un ejecutable en ejecución
+# (ETXTBSY), y reconstruir mientras pruebas la versión de antes es lo más normal del mundo.
+#
+# `mv` no tiene ese problema: sustituye la entrada del directorio, y el proceso que ya estaba corriendo
+# se queda con su inodo hasta que lo cierres. Va en el mismo sistema de ficheros, así que es atómico:
+# nunca hay un AppImage a medio escribir.
+OUT_TMP="$OUT.new"
+rm -f "$OUT_TMP"
 # `--comp zstd` explícito en vez de fiarse del defecto: así no depende de qué appimagetool se pille, y si
 # alguien vuelve a poner el de AppImageKit (que solo hace gzip) esto falla en vez de publicar en silencio
 # un AppImage 15 MB más gordo. `-b 1M` (el defecto de squashfs son 128K) da bloques más grandes, que
@@ -259,6 +269,7 @@ mkdir -p "$ROOT/dist"
 ARCH=x86_64 "$APPIMAGETOOL" --no-appstream --comp zstd \
     --mksquashfs-opt -b --mksquashfs-opt 1M \
     --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
-    "$STAGE" "$OUT"
+    "$STAGE" "$OUT_TMP"
+mv -f "$OUT_TMP" "$OUT"
 echo "Listo: $OUT"
 ls -la "$OUT"

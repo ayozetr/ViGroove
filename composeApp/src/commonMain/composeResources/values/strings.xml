@@ -64,6 +64,7 @@
     <string name="rename">Rename</string>
     <string name="delete">Delete</string>
     <string name="reset">Reset</string>
+    <string name="reset_equalizer_description">Set the preamp and every band back to flat</string>
     <string name="clear">Clear</string>
     <string name="view_all">View all</string>
     <string name="on_label">on</string>
@@ -293,7 +294,7 @@
     <string name="bass_boost_level">Bass boost level</string>
     <string name="bass_boost_level_description">Level (0–1000) of boosting low frequencies; use at own risk!</string>
     <string name="sponsor_block">Sponsorblock</string>
-    <string name="sponsor_block_description">Blocks sponsored/offtopic content using data from the Sponsorblock API</string>
+    <string name="sponsor_block_description">Skips non-music segments — intros, outros, applause — using data from the SponsorBlock API. Only the song ID is sent, hashed.</string>
     <string name="reverb">Reverb</string>
     <string name="audio_focus">Audio focus</string>
     <string name="audio_focus_description">Whether the player should request system-wide audio (media) focus</string>
@@ -325,6 +326,7 @@
     <string name="seek_bar_style">Seek bar style</string>
     <string name="static_seek_bar_name">Static</string>
     <string name="wavy_seek_bar_name">Wavy</string>
+    <string name="wavy_seek_bar_description">Animate the progress bar with a wave while a song is playing</string>
     <string name="seek_bar_quality">Wavy seek bar quality</string>
     <string name="seek_bar_quality_poor">Poor</string>
     <string name="seek_bar_quality_low">Low</string>

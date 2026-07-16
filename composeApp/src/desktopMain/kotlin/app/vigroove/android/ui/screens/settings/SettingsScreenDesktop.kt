@@ -54,8 +54,6 @@ import app.vigroove.core.database.DATABASE_VERSION
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.about
 import app.vigroove.composeapp.generated.resources.appearance
-import app.vigroove.composeapp.generated.resources.apply_font_padding
-import app.vigroove.composeapp.generated.resources.apply_font_padding_description
 import app.vigroove.composeapp.generated.resources.backup
 import app.vigroove.composeapp.generated.resources.backup_action_description
 import app.vigroove.composeapp.generated.resources.backup_description
@@ -87,7 +85,6 @@ import app.vigroove.composeapp.generated.resources.equalizer_description
 import app.vigroove.composeapp.generated.resources.font
 import app.vigroove.composeapp.generated.resources.format_version_credits
 import app.vigroove.composeapp.generated.resources.github
-import app.vigroove.composeapp.generated.resources.image_cache
 import app.vigroove.composeapp.generated.resources.information
 import app.vigroove.composeapp.generated.resources.other
 import app.vigroove.composeapp.generated.resources.play
@@ -108,14 +105,21 @@ import app.vigroove.composeapp.generated.resources.restore_warning
 import app.vigroove.composeapp.generated.resources.server
 import app.vigroove.composeapp.generated.resources.shapes
 import app.vigroove.composeapp.generated.resources.social
-import app.vigroove.composeapp.generated.resources.sync
-import app.vigroove.composeapp.generated.resources.sync_description
 import app.vigroove.composeapp.generated.resources.text
 import app.vigroove.composeapp.generated.resources.thumbnail_roundness
 import app.vigroove.composeapp.generated.resources.use_system_font
 import app.vigroove.composeapp.generated.resources.version
 import app.vigroove.composeapp.generated.resources.view_source
 import app.vigroove.composeapp.generated.resources.volume
+import app.vigroove.composeapp.generated.resources.reset_equalizer_description
+import app.vigroove.composeapp.generated.resources.reset_quick_picks
+import app.vigroove.composeapp.generated.resources.format_reset_quick_picks_amount
+import app.vigroove.composeapp.generated.resources.use_system_font_description
+import app.vigroove.composeapp.generated.resources.wavy_seek_bar_description
+import app.vigroove.core.ui.ColorSource
+import app.vigroove.core.ui.googleFontsAvailable
+import kotlinx.coroutines.flow.distinctUntilChanged
+import org.jetbrains.compose.resources.pluralStringResource
 import app.vigroove.core.ui.BuiltInFontFamily
 import app.vigroove.core.ui.ColorMode
 import app.vigroove.core.ui.LocalAppearance
@@ -132,7 +136,6 @@ import kotlin.math.roundToInt
 import app.vigroove.composeapp.generated.resources.previous_button_while_collapsed
 import app.vigroove.composeapp.generated.resources.previous_button_while_collapsed_description
 import app.vigroove.composeapp.generated.resources.seek_bar_style
-import app.vigroove.composeapp.generated.resources.wavy_seek_bar_name
 import app.vigroove.desktop.data.AppearancePreferences
 import app.vigroove.desktop.data.LibraryPreferences
 import app.vigroove.desktop.data.PlayerPreferences
@@ -167,12 +170,14 @@ import app.vigroove.core.database.databaseFile
 private const val REPO = "ayozetr/ViGroove"
 private const val VERSION_NAME = "1.0.0"
 
+// SIN pestaña "Sync": la sincronización con Piped no está portada, y su pantalla era un
+// `SettingsCategoryScreen(...) {}` — o sea, entrabas y encontrabas un título y NADA. Un callejón sin
+// salida es peor que no ofrecer la opción. Cuando haya sync, se vuelve a añadir aquí y en el `when`.
 private val SETTINGS_TABS = listOf(
     HomeTab(Res.string.appearance, Res.drawable.color_palette),
     HomeTab(Res.string.player, Res.drawable.play),
     HomeTab(Res.string.cache, Res.drawable.server),
     HomeTab(Res.string.database, Res.drawable.server),
-    HomeTab(Res.string.sync, Res.drawable.sync),
     HomeTab(Res.string.other, Res.drawable.shapes),
     HomeTab(Res.string.about, Res.drawable.information)
 )
@@ -192,14 +197,14 @@ fun SettingsScreenDesktop(onBack: () -> Unit) {
         )
 
         Box(modifier = Modifier.fillMaxSize()) {
+            // Los índices siguen a SETTINGS_TABS: si se toca una lista, se toca la otra.
             when (tabIndex) {
                 0 -> AppearanceSettingsSection()
                 1 -> PlayerSettingsSection()
                 2 -> CacheSettingsSection()
                 3 -> DatabaseSettingsSection()
-                4 -> SyncSettingsSection()
-                5 -> OtherSettingsSection()
-                6 -> AboutSettingsSection()
+                4 -> OtherSettingsSection()
+                5 -> AboutSettingsSection()
             }
         }
     }
@@ -218,6 +223,10 @@ private fun AppearanceSettingsSection() = with(AppearancePreferences) {
                 title = stringResource(Res.string.color_source),
                 selectedValue = colorSource,
                 onValueSelect = { colorSource = it },
+                // SIN `MaterialYou`: ese acento sale del sistema Android y aquí no hay de dónde. `App.kt`
+                // pasa `materialAccentColor = null`, así que `ColorPalette` caía al acento por defecto —
+                // o sea, la opción se ofrecía y daba exactamente lo mismo que `Default`.
+                values = ColorSource.entries.filter { it != ColorSource.MaterialYou },
                 valueText = { it.nameLocalized }
             )
             EnumValueSelectorSettingsEntry(
@@ -263,7 +272,17 @@ private fun AppearanceSettingsSection() = with(AppearancePreferences) {
         }
 
         SettingsGroup(title = stringResource(Res.string.text)) {
-            EnumValueSelectorSettingsEntry(
+            // El selector de fuente SOLO donde hay fuentes que elegir.
+            //
+            // Antes se listaba el enum entero —Poppins, Roboto, Montserrat, Nunito, Rubik, System— y en
+            // escritorio **cuatro de las seis eran mentira**: las de Google Fonts se descargan, y sin eso
+            // `fontFamilyOf` (Platform.desktop.kt) devuelve Poppins para todas menos System. Elegías Rubik
+            // y seguías viendo Poppins.
+            //
+            // Esta rama no es invento: es **la del propio original**, que ya distingue con
+            // `googleFontsAvailable()` entre selector y switch. En escritorio devuelve `false` y el port
+            // simplemente nunca la llamaba.
+            if (googleFontsAvailable()) EnumValueSelectorSettingsEntry(
                 title = stringResource(Res.string.font),
                 selectedValue = fontFamily,
                 onValueSelect = { fontFamily = it },
@@ -271,14 +290,18 @@ private fun AppearanceSettingsSection() = with(AppearancePreferences) {
                     if (it == BuiltInFontFamily.System) stringResource(Res.string.use_system_font)
                     else it.name
                 }
+            ) else SwitchSettingsEntry(
+                title = stringResource(Res.string.use_system_font),
+                text = stringResource(Res.string.use_system_font_description),
+                isChecked = fontFamily == BuiltInFontFamily.System,
+                onCheckedChange = {
+                    fontFamily = if (it) BuiltInFontFamily.System else BuiltInFontFamily.Poppins
+                }
             )
 
-            SwitchSettingsEntry(
-                title = stringResource(Res.string.apply_font_padding),
-                text = stringResource(Res.string.apply_font_padding_description),
-                isChecked = applyFontPadding,
-                onCheckedChange = { applyFontPadding = it }
-            )
+            // `applyFontPadding` NO se ofrece en escritorio: `includeFontPadding` es una rareza del
+            // renderizado de texto de Android y aquí no existe — `platformTextStyleFor` devuelve `null` y
+            // tira el parámetro. El switch se veía, se guardaba… y no cambiaba un píxel.
         }
 
         SettingsGroup(title = stringResource(Res.string.songs)) {
@@ -327,8 +350,10 @@ private fun PlayerSettingsSection() {
                     )
                 }
                 SwitchSettingsEntry(
-                    title = stringResource(Res.string.wavy_seek_bar_name),
-                    text = stringResource(Res.string.seek_bar_style),
+                    // Estaban al revés: título "Wavy" y descripción "Seek bar style" — o sea, un switch
+                    // llamado como un valor y descrito con un título que no describe nada.
+                    title = stringResource(Res.string.seek_bar_style),
+                    text = stringResource(Res.string.wavy_seek_bar_description),
                     isChecked = wavySeekBar,
                     onCheckedChange = { wavySeekBar = it }
                 )
@@ -426,7 +451,9 @@ private fun EqualizerSettingsGroup() {
 
             SettingsEntry(
                 title = stringResource(Res.string.reset),
-                text = stringResource(Res.string.equalizer_description),
+                // Aquí iba `equalizer_description`, copiada del switch de arriba: describía el ecualizador
+                // en vez de decir qué hace el botón.
+                text = stringResource(Res.string.reset_equalizer_description),
                 onClick = { AudioEffects.reset() }
             )
         }
@@ -531,7 +558,6 @@ private fun yToDb(y: Float, height: Int): Float =
 
 /* --------------------------------- Cache ---------------------------------- */
 
-// TODO: sin gestor de caché en escritorio todavía; se muestra solo la descripción.
 @Composable
 private fun CacheSettingsSection() {
     val scope = rememberCoroutineScope()
@@ -543,16 +569,22 @@ private fun CacheSettingsSection() {
         title = stringResource(Res.string.cache),
         description = stringResource(Res.string.cache_description)
     ) {
-        SettingsGroup(title = stringResource(Res.string.image_cache)) {
+        // El grupo se titulaba `image_cache` ("Image cache") pero el botón de abajo llama a
+        // `CacheManager.clear()`, que además vacía la tabla `Lyrics`. Y el tamaño de al lado mide SOLO las
+        // portadas. O sea: se anunciaba una cosa, se medía esa cosa, y se borraba esa cosa MÁS otra.
+        // Ahora el título abarca lo que de verdad hay debajo.
+        SettingsGroup(title = "Covers and lyrics") {
             SettingsEntry(
-                title = "Cache size",
-                onClick = { refresh() },
+                title = "Covers on disk",
+                // SIN `onClick`: era una entrada clicable idéntica a "Clear cache" cuya única acción era
+                // refrescar el número. Nada lo insinuaba, y estaba pegada a un botón destructivo.
+                // Se refresca sola al entrar y después de borrar, que es cuando cambia.
                 text = if (sizeBytes < 0) "…" else formatBytes(sizeBytes)
             )
             SettingsEntry(
                 title = "Clear cache",
                 onClick = { CacheManager.clear(); refresh() },
-                text = "Delete cached covers and lyrics (keeps your downloads)"
+                text = "Delete cached covers and lyrics. Your downloads are kept."
             )
         }
     }
@@ -572,6 +604,8 @@ private fun DatabaseSettingsSection() {
     val (_, typography) = LocalAppearance.current
     val backupTitle = stringResource(Res.string.backup)
     val restoreTitle = stringResource(Res.string.restore)
+    // Mismo motivo que en `OtherSettingsSection`: sin `remember`, el Flow se recrea en cada recomposición.
+    val events by remember { Database.eventsCount().distinctUntilChanged() }.collectAsState(initial = 0)
 
     SettingsCategoryScreen(title = stringResource(Res.string.database)) {
         // Control sobre lo que la app registra de ti. Sin esto, el historial y el tiempo escuchado se
@@ -587,7 +621,12 @@ private fun DatabaseSettingsSection() {
 
                 SwitchSettingsEntry(
                     title = stringResource(Res.string.pause_playback_time),
-                    text = stringResource(Res.string.format_pause_playback_time_description, "Top"),
+                    // El parámetro es la LONGITUD de la lista, no la palabra: la cadena es
+                    // "…the 'My Top %1$s' playlist!". Aquí iba `"Top"` y salía "the 'My Top Top' playlist!".
+                    text = stringResource(
+                        Res.string.format_pause_playback_time_description,
+                        topListLength.toString()
+                    ),
                     isChecked = pausePlaytime,
                     onCheckedChange = { pausePlaytime = it }
                 )
@@ -599,6 +638,23 @@ private fun DatabaseSettingsSection() {
                     onCheckedChange = { pauseSearchHistory = it }
                 )
             }
+
+            // Borrar el historial de escucha. Faltaba: se podía PAUSAR el registro pero no deshacerlo, así
+            // que lo ya guardado no había forma de quitarlo desde la app. Y no faltaba la fontanería —
+            // `Database.clearEvents()` y `eventsCount()` ya existían y **no las llamaba nadie**.
+            //
+            // Borra `Event`, que es de donde salen "Historial" y "Mi top": por eso el aviso dice qué se
+            // lleva por delante. No se toca `Song.totalPlayTimeMs` (ese es de siempre, no por año).
+            SettingsEntry(
+                title = stringResource(Res.string.reset_quick_picks),
+                // `pluralStringResource`, no `stringResource`: este recurso es un <plurals> (un evento /
+                // N eventos), a diferencia del contador de búsquedas de al lado, que sí es un <string>.
+                text = if (events > 0)
+                    pluralStringResource(Res.plurals.format_reset_quick_picks_amount, events, events.toString())
+                else stringResource(Res.string.empty_history),
+                isEnabled = events > 0,
+                onClick = { Database.clearEvents() }
+            )
         }
 
         SettingsGroup(title = stringResource(Res.string.built_in_playlists)) {
@@ -657,28 +713,24 @@ private fun DatabaseSettingsSection() {
     }
 }
 
-/* ---------------------------------- Sync ---------------------------------- */
-
-// TODO: sincronización (Piped) no portada al escritorio; sección mínima.
-@Composable
-private fun SyncSettingsSection() = SettingsCategoryScreen(
-    title = stringResource(Res.string.sync),
-    description = stringResource(Res.string.sync_description)
-) {}
-
 /* --------------------------------- Other ---------------------------------- */
 
 @Composable
 private fun OtherSettingsSection() {
-    val count by Database.queriesCount().collectAsState(initial = 0)
+    // `remember`: `queriesCount()` devuelve una instancia NUEVA de Flow en cada llamada, y `collectAsState`
+    // usa el flow como clave — sin esto, cada recomposición cancelaba y relanzaba la colecta, el contador
+    // volvía a 0 en el intervalo y la entrada parpadeaba a deshabilitada (`isEnabled = count > 0`).
+    // Es lo mismo que hace el original.
+    val queries by remember { Database.queriesCount().distinctUntilChanged() }.collectAsState(initial = 0)
+
     SettingsCategoryScreen(title = stringResource(Res.string.other)) {
         SettingsGroup(title = stringResource(Res.string.search_history)) {
             SettingsEntry(
                 title = stringResource(Res.string.clear_search_history),
-                text = if (count > 0)
-                    stringResource(Res.string.format_clear_search_history_amount, count.toString())
+                text = if (queries > 0)
+                    stringResource(Res.string.format_clear_search_history_amount, queries.toString())
                 else stringResource(Res.string.empty_history),
-                isEnabled = count > 0,
+                isEnabled = queries > 0,
                 onClick = { Database.clearQueries() }
             )
         }

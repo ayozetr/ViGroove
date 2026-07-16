@@ -249,15 +249,39 @@ private fun ColumnScope.ReviewList(
     }
 
     val indices = tracks.indices.toList()
-    val found = indices.count { songAt(it) != null }
-    val doubtful = indices.count { songAt(it) != null && !overrides.containsKey(it) && tracks[it].lowConfidence }
-    val missing = tracks.size - found
+
+    /**
+     * Índices que emparejan con un vídeo que YA usa un tema anterior de esta misma importación.
+     *
+     * **No se guardarán, y no es un fallo:** `SongPlaylistMap` tiene `primaryKeys = [songId, playlistId]`,
+     * o sea que un tema solo cabe UNA vez por playlist, y su `@Insert` es `OnConflictStrategy.IGNORE`.
+     * Pasa de verdad: las recopilaciones listan el mismo tema dos veces (dos ediciones distintas en el
+     * origen que son la misma grabación), y las dos caen en el mismo vídeo de YouTube.
+     *
+     * Se calcula aquí porque el diálogo prometía "67" y la playlist acababa con 60: la base de datos ya
+     * hacía lo correcto —descartar el repetido—, pero **en silencio**, así que el número era mentira.
+     * Antes de tocar el esquema (que no tiene migraciones), lo que hay que arreglar es la promesa.
+     */
+    val duplicates = remember(tracks, overrides.toMap()) {
+        val seen = mutableSetOf<String>()
+        indices.filter { i ->
+            val id = songAt(i)?.info?.endpoint?.videoId
+            id != null && !seen.add(id)   // `add` devuelve false si ya estaba
+        }.toSet()
+    }
+
+    val found = indices.count { songAt(it) != null && it !in duplicates }
+    val doubtful = indices.count {
+        songAt(it) != null && it !in duplicates && !overrides.containsKey(it) && tracks[it].lowConfidence
+    }
+    val missing = indices.count { songAt(it) == null }
 
     BasicText(text = info.name, style = typography.s.semiBold.center, maxLines = 1, overflow = TextOverflow.Ellipsis)
     BasicText(
         text = buildString {
             append("$found of ${tracks.size} matched")
             if (doubtful > 0) append(" · $doubtful to check")
+            if (duplicates.isNotEmpty()) append(" · ${duplicates.size} repeated")
             if (missing > 0) append(" · $missing skipped")
         },
         style = typography.xxs.secondary.center,
@@ -297,13 +321,19 @@ private fun ColumnScope.ReviewList(
                 )
                 BasicText(
                     text = when {
+                        // Un fallo de búsqueda NO es "este tema no existe": se dice cuál fue, porque la
+                        // solución (reimportar) es distinta y el usuario no puede adivinarla.
+                        song == null && t.error != null -> "⚠ search failed — ${t.error}"
                         song == null -> "✕ skipped — it won't be saved"
+                        // La playlist de origen trae este tema dos veces. Se dice, en vez de guardarlo y
+                        // que el número no cuadre luego.
+                        i in duplicates -> "⧉ already in this playlist — saved once"
                         else -> "${if (edited) "✎" else if (t.lowConfidence) "⚠" else "→"} " +
                             "${song.info?.name} — ${song.authors?.joinToString(", ") { it.name.orEmpty() }}"
                     },
                     style = typography.xxs.copy(
                         color = when {
-                            song == null -> colorPalette.textDisabled
+                            song == null || i in duplicates -> colorPalette.textDisabled
                             edited -> colorPalette.text
                             t.lowConfidence -> colorPalette.accent
                             else -> colorPalette.textSecondary
@@ -326,8 +356,12 @@ private fun ColumnScope.ReviewList(
             primary = true,
             enabled = found > 0,
             onClick = {
+                // Los repetidos se quitan AQUÍ, no se dejan para que los ignore la base de datos: así lo
+                // que se guarda es exactamente lo que dice el botón, y `position` en `SongPlaylistMap`
+                // queda correlativo en vez de con huecos donde cayó cada duplicado.
                 val songs = indices.mapNotNull { i ->
-                    songAt(i)?.let { s -> tracks[i].copy(song = s).toSong() }
+                    if (i in duplicates) null
+                    else songAt(i)?.let { s -> tracks[i].copy(song = s).toSong() }
                 }
                 Database.importPlaylist(info.name, info.coverUrl, songs)
                 onDismiss()
@@ -360,8 +394,11 @@ private fun ColumnScope.TrackPicker(
         modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
     )
 
+    // Dos causas MUY distintas que antes decían lo mismo: que la búsqueda se fuera al garete y que
+    // YouTube no tenga el tema. La primera se arregla reintentando; la segunda no.
     if (track.candidates.isEmpty()) BasicText(
-        text = "No candidates were found for this track.",
+        text = track.error?.let { "The search failed: $it\n\nIt's worth importing again." }
+            ?: "No candidates were found for this track.",
         style = typography.xxs.secondary.center,
         modifier = Modifier.width(360.dp).padding(vertical = 12.dp)
     ) else LazyColumn(

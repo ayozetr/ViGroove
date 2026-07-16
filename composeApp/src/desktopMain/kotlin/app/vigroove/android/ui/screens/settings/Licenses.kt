@@ -2,12 +2,17 @@ package app.vigroove.android.ui.screens.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import app.vigroove.core.ui.utils.roundedShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -147,32 +152,77 @@ private val COMPONENTS = listOf(
 )
 
 /**
- * Grupo "Licencias" de Ajustes → About: un componente por fila; al pulsar, su texto completo.
+ * Grupo "Licencias" de Ajustes → About: **una fila** que abre la lista; al pulsar un componente, su texto.
+ *
+ * Va en dos niveles a propósito. Antes eran los 11 componentes plantados en About, uno por fila, y ese
+ * cribado tapaba lo demás de la pantalla. Son 11 porque **hay que declararlos**: todo lo que se distribuye
+ * dentro del AppImage y cuya licencia exija el aviso de copyright (MIT, BSD, LGPL, PSF, MPL, curl). Lo que
+ * sobra no es ninguna entrada, es el ruido de enseñarlas todas de golpe a quien no las ha pedido.
  *
  * Incluye el aviso de **relinkado** que pide la LGPL §6: se cumple porque libVLC va como **librería
  * compartida** (`libvlc.so`), así que se puede sustituir por otra compilación sin tocar la app.
  */
 @Composable
 fun LicensesGroup() {
-    val (_, typography) = LocalAppearance.current
+    var listing by remember { mutableStateOf(false) }
     var showing by remember { mutableStateOf<Component?>(null) }
 
     showing?.let { component ->
         LicenseTextDialog(component = component, onDismiss = { showing = null })
     }
+    if (listing && showing == null) LicenseListDialog(
+        onPick = { showing = it },
+        onDismiss = { listing = false }
+    )
 
-    SettingsGroup(
-        title = "Licenses",
-        description = "ViGroove bundles third-party software. libVLC is included as a shared library " +
-            "(libvlc.so) and can be replaced with another build, as LGPL-2.1 §6 requires."
-    ) {
-        COMPONENTS.forEach { component ->
-            SettingsEntry(
-                title = component.name,
-                text = component.license,
-                onClick = { showing = component }
-            )
+    SettingsGroup(title = "Licenses") {
+        SettingsEntry(
+            title = "Open source licenses",
+            text = "${COMPONENTS.size} components bundled with ViGroove",
+            onClick = { listing = true }
+        )
+    }
+}
+
+/** La lista de componentes. Es el primer nivel: de aquí se entra al texto de cada licencia. */
+@Composable
+private fun LicenseListDialog(onPick: (Component) -> Unit, onDismiss: () -> Unit) {
+    val (colorPalette, typography) = LocalAppearance.current
+
+    DefaultDialog(onDismiss = onDismiss) {
+        BasicText(
+            text = "Open source licenses",
+            style = typography.s.semiBold,
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp)
+        )
+        BasicText(
+            // El aviso de la LGPL §6 vive aquí, con la lista, y no en About: es donde tiene sentido
+            // leerlo y donde lo va a buscar quien lo necesite.
+            text = "ViGroove bundles the software below. libVLC is included as a shared library " +
+                "(libvlc.so) and can be replaced with another build, as LGPL-2.1 §6 requires.",
+            style = typography.xxs.secondary,
+            modifier = Modifier.width(320.dp).padding(bottom = 8.dp, start = 16.dp, end = 16.dp)
+        )
+
+        LazyColumn(
+            modifier = Modifier.width(320.dp).weight(weight = 1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            items(COMPONENTS) { component ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colorPalette.background0, 4.dp.roundedShape)
+                        .clickable { onPick(component) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    BasicText(text = component.name, style = typography.xxs.semiBold)
+                    BasicText(text = component.license, style = typography.xxs.secondary)
+                }
+            }
         }
+
+        DialogTextButton(text = "Close", onClick = onDismiss, modifier = Modifier.padding(top = 8.dp))
     }
 }
 

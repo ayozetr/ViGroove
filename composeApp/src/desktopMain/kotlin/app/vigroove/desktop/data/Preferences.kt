@@ -43,6 +43,16 @@ object PlayerPreferences : PreferencesHolder(FilePreferencesStorage("player")) {
     var speed by float(1f)                           // velocidad de reproducción (libVLC conserva el tono)
     var isShowingSynchronizedLyrics by boolean(true) // letra sincronizada (vs. plana), si el tema tiene ambas
 
+    /**
+     * Modo de repetición, **persistido**. Antes vivía solo en memoria (`MutableStateFlow(RepeatMode.OFF)`),
+     * así que lo ponías en bucle, cerrabas la app y al abrir volvía a OFF sin más. El original sí lo guarda
+     * (`trackLoopEnabled` / `queueLoopEnabled`), solo que como dos booleanos en vez de un enum.
+     *
+     * Se guarda el nombre del enum de `player/PlayerController.kt`; a `RepeatMode` no se le puede referenciar
+     * desde aquí sin acoplar `data` a `player`, así que el controlador traduce en ambos sentidos.
+     */
+    var repeatMode by string("OFF")
+
     enum class PlayerLayout { Classic, New }
 }
 

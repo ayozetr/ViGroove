@@ -192,10 +192,16 @@ object DiscordRpc {
             // renderiza URLs directas: se convierten a un asset "mp:external/…" (como Music Presence).
             // Cacheada por tema: en refrescos/seek del mismo tema NO se vuelve a consultar a Deezer.
             val largeImage = if (coverItemId == item.id) coverLargeImage else {
-                // Solo URLs públicas: Discord no puede mostrar la carátula de un fichero local (`file:…`),
-            // así que esas se descartan y el tema sale sin portada.
-            val cover = (CoverArt.forItem(item.id, item.artist, item.title, item.artworkUrl) ?: item.artworkUrl)
-                ?.takeUnless { it.startsWith("file:") }
+                // Discord solo entiende URLs públicas: la carátula de un fichero local (`file:…`) no puede
+                // leerla, está en TU disco. Pero descartarla y ya dejaba un agujero absurdo: los locales
+                // **con** carátula incrustada salían SIN portada, y los que no la tenían sí (esos ya caían
+                // a Deezer por `forItem`). Justo al revés de lo esperable.
+                //
+                // Así que cuando la portada es local, se busca una equivalente pública por artista+título.
+                // Es la misma vía que ya usaban los locales sin carátula, solo que ahora también entran los
+                // que sí la tienen. Si Deezer no la encuentra, el tema sale sin portada, como antes.
+                val cover = (CoverArt.forItem(item.id, item.artist, item.title, item.artworkUrl) ?: item.artworkUrl)
+                    ?.let { if (it.startsWith("file:")) CoverArt.highRes(item.artist, item.title) else it }
                 (cover?.takeIf { it.isNotBlank() }?.let { externalAsset(it) ?: it }).also {
                     coverLargeImage = it
                     coverItemId = item.id

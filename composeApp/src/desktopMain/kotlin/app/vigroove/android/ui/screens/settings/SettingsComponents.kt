@@ -176,7 +176,9 @@ fun SettingsGroupSpacer(modifier: Modifier = Modifier) = Spacer(modifier = modif
 @Composable
 fun SettingsEntry(
     title: String,
-    onClick: () -> Unit,
+    // `null` = fila INFORMATIVA, no clicable. Sin esto, para enseñar un dato había que pasar un `onClick`
+    // de mentira, y salía una fila con aspecto de botón que no hacía nada — o peor, algo inesperado.
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     text: String? = null,
     isEnabled: Boolean = true,
@@ -186,7 +188,7 @@ fun SettingsEntry(
     verticalAlignment = Alignment.CenterVertically,
     modifier = modifier
         .clip(RoundedCornerShape(25))
-        .clickable(enabled = isEnabled, onClick = onClick)
+        .let { if (onClick != null) it.clickable(enabled = isEnabled, onClick = onClick) else it }
         .alpha(if (isEnabled) 1f else 0.5f)
         .padding(start = 32.dp, end = 16.dp)
         .padding(vertical = 16.dp)
@@ -267,12 +269,16 @@ inline fun <reified T : Enum<T>> EnumValueSelectorSettingsEntry(
     noinline onValueSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     isEnabled: Boolean = true,
+    // Por defecto, todos los valores del enum. Se puede acotar porque **no todos valen en escritorio**:
+    // `ColorSource.MaterialYou` no tiene de dónde sacar el acento del sistema y se comportaba igual que
+    // `Default` — una opción que el usuario elegía y no cambiaba nada.
+    values: List<T> = enumValues<T>().toList(),
     noinline valueText: @Composable (T) -> String = { it.name },
     noinline trailingContent: (@Composable () -> Unit)? = null
 ) = ValueSelectorSettingsEntry(
     title = title,
     selectedValue = selectedValue,
-    values = enumValues<T>().toList(),
+    values = values,
     onValueSelect = onValueSelect,
     modifier = modifier,
     isEnabled = isEnabled,

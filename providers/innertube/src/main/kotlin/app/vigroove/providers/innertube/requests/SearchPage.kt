@@ -32,7 +32,21 @@ suspend fun <T : Innertube.Item> Innertube.searchPage(
         ?.content
         ?.sectionListRenderer
         ?.contents
-        ?.lastOrNull()
+        // La ÚLTIMA sección que traiga estantería, no la última sección a secas.
+        //
+        // Antes era `lastOrNull()?.musicShelfRenderer`, y eso devuelve **null** en cuanto YouTube pone
+        // cualquier otra cosa detrás de las canciones. Y pasa: la respuesta llega recortada por el
+        // `X-Goog-FieldMask`, así que las secciones que no encajan **siguen viniendo, como `{}` vacío** —
+        // si una cae la última, la cadena de `?.` se rompe entera.
+        //
+        // El fallo era invisible: `searchPage` devolvía `Result.success(null)`, o sea ÉXITO sin resultados.
+        // Quien llama no puede distinguirlo de "no hay nada", y al importar una playlist salía
+        // "No candidates were found" en temas que YouTube tiene de sobra — y en unos distintos cada vez,
+        // según lo que Google decidiera añadir a esa respuesta.
+        //
+        // Se conserva `last`: la intención original es quedarse con la estantería de canciones, que va
+        // DESPUÉS de la tarjeta de "Top result". Solo cambia que ahora se salta lo que no es estantería.
+        ?.lastOrNull { it.musicShelfRenderer != null }
         ?.musicShelfRenderer
         ?.toItemsPage(fromMusicShelfRendererContent)
 }
