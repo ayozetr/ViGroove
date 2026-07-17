@@ -212,9 +212,30 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         var target = index
         if (app.vigroove.desktop.data.AppearancePreferences.hideExplicit) {
             while (target < queue.size && queue[target].explicit) target++
-            if (target >= queue.size) { _isPlaying.value = false; statsFlush(); return }
+            if (target >= queue.size) {
+                // No queda nada apto: hay que PARAR de verdad, no solo decir que se ha parado. Antes solo se
+                // ponía `_isPlaying = false` y el audio seguía sonando: el botón mostraba "play" con música,
+                // la barra se congelaba (`SmoothPosition` cancela su interpolación al ver `isPlaying=false`)
+                // y el polling dejaba de refrescar la posición.
+                runCatching { player.controls().stop() }
+                _isPlaying.value = false
+                statsFlush()
+                return
+            }
         }
         val item = queue.getOrNull(target) ?: return
+        // **Se para el medio anterior YA**, antes de resolver el nuevo. `attemptPlay` lanza yt-dlp en una
+        // corrutina y no llama a `play()` hasta que responde (hasta 30 s), así que sin este stop el tema
+        // ANTERIOR seguía sonando mientras la pantalla ya mostraba el nuevo: título, artista y carátula de
+        // B, sonando A. Y como `_isPlaying` seguía en `true`, el polling pisaba la barra con la posición y
+        // la duración de A bajo el nombre de B.
+        //
+        // Peor: si la resolución fallaba, `play()` no llegaba a llamarse nunca y A terminaba solo → el
+        // evento `finished` leía `_currentIndex`, que ya era el de B → saltaba a **B+1**. Pedías B y sonaba
+        // el siguiente.
+        //
+        // El precio es el silencio mientras se resuelve (~1 s), que es lo correcto: has pedido otro tema.
+        runCatching { player.controls().stop() }
         statsFlush() // cierra la escucha del tema anterior ANTES de cambiar de tema
         statsSongId = item.id
         resumeSeconds = null // ya se carga el medio aquí: no queda reanudación pendiente
@@ -308,7 +329,11 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                 if (options.isEmpty()) player.media().play(mrl)
                 else player.media().play(mrl, *options.toTypedArray())
             } catch (e: Throwable) {
-                _error.value = e
+                // Por `onPlaybackFailure`, no `_error.value = e` a pelo: es la política ÚNICA ante un fallo
+                // (reintentos + "saltar si falla"). Poniendo el error a mano, esta rama se saltaba las dos
+                // — justo lo contrario de lo que prometen los comentarios de arriba, y el mismo despiste que
+                // ya se arregló en la rama de `mrl == null`.
+                onPlaybackFailure(e.message ?: "Playback error — couldn't play this track.")
             }
         }
     }
@@ -392,6 +417,13 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             playIndex(_currentIndex.value, startSeconds = rs)
             return
         }
+        // Tras un fallo, el medio NO está cargado: `controls().play()` no haría nada y el error se quedaría
+        // en pantalla para siempre — el botón de play muerto, sin más salida que cambiar de tema. Darle a
+        // play después de un error es, literalmente, pedir un reintento: se recarga.
+        if (_error.value != null && _currentIndex.value in _queue.value.indices) {
+            playIndex(_currentIndex.value, startSeconds = _positionMs.value / 1000)
+            return
+        }
         // Se tocó un filtro de audio estando en pausa: hay que RECARGAR el medio, porque libVLC solo aplica
         // los filtros al cargar. Reanudar a secas dejaría el ajuste sin efecto hasta el siguiente tema.
         val item = _currentItem.value
@@ -421,6 +453,15 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             return
         }
         player.controls().setTime(ms)
+        // La posición se apunta AQUÍ, sin esperar a que libVLC avise. En pausa **nadie avisa**: el evento
+        // `timeChanged` no se emite, y el polling de respaldo se salta con `if (_isPlaying.value)`. Así que
+        // saltar estando pausado movía el medio de verdad pero la barra se quedaba clavada y volvía a su
+        // sitio — parecía que la app no dejaba adelantar.
+        //
+        // Y es seguro apuntarlo antes de tiempo: **verificado con libVLC** que `setTime` en pausa se aplica
+        // (la posición cambia y al reanudar suena desde ahí), así que esto no adelanta una mentira. Cuando
+        // vuelva a sonar, el primer `timeChanged` manda igualmente.
+        _positionMs.value = ms.coerceAtLeast(0)
     }
     override fun next() = onFinishedManual(forward = true)
     override fun previous() {

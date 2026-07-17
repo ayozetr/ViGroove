@@ -40,6 +40,10 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -426,7 +430,37 @@ private fun SearchTextField(
             cursorBrush = SolidColor(colorPalette.text),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { if (textFieldValue.text.isNotEmpty()) onSubmit(textFieldValue.text) }),
+            visualTransformation = TrailingSpacesVisible,
             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
         )
     }
+}
+
+/**
+ * Pinta los espacios FINALES como espacio duro (U+00A0), sin tocar el valor real del campo.
+ *
+ * El campo va alineado a la derecha (`TextAlign.End`, del diseño del original) y los motores de texto
+ * **descartan los espacios finales al medir la línea** para alinearla. Resultado: escribías "Bob␣" y el
+ * espacio no ocupaba ancho, el cursor no se movía y parecía que la tecla no había entrado — hasta que
+ * escribías la letra siguiente y el espacio dejaba de ser final.
+ *
+ * El espacio duro **no se descarta** (no es una oportunidad de corte de línea), así que sí se mide y el
+ * cursor avanza. Solo se cambian los del final: los de en medio ya se ven bien y no hay motivo para tocarlos.
+ *
+ * `OffsetMapping.Identity` es correcto porque la sustitución es **1 carácter por 1 carácter**: las posiciones
+ * del cursor y de la selección siguen coincidiendo con el texto real.
+ *
+ * El bug viene **de ViTune**: su `LocalSongSearch.kt` tiene el mismo `align(TextAlign.End)`.
+ */
+/** Espacio duro (U+00A0). **Escapado a propósito**: escrito literal es invisible al leer el código. */
+private const val NBSP = "\u00A0"
+
+private val TrailingSpacesVisible = VisualTransformation { text ->
+    val raw = text.text
+    val trimmed = raw.trimEnd(' ')
+    if (trimmed.length == raw.length) TransformedText(text, OffsetMapping.Identity)
+    else TransformedText(
+        AnnotatedString(trimmed + NBSP.repeat(raw.length - trimmed.length)),
+        OffsetMapping.Identity
+    )
 }

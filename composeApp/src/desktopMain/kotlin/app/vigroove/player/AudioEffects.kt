@@ -134,13 +134,25 @@ object AudioEffects {
         if (_enabled.value) applyEqualizer()
     }
 
-    /** Marca la configuración como "Custom" (el usuario movió bandas/preamp a mano). "" = Default. */
+    /**
+     * Marca la configuración como personalizada (el usuario movió bandas/preamp a mano).
+     *
+     * [PRESET_CUSTOM] y `""` son **centinelas**: van al lado de los nombres reales de preset de libVLC
+     * ("Rock", "Jazz"…) en la misma lista. Se guardan TAL CUAL y **no se traducen** — lo que se traduce es
+     * su etiqueta, en la pantalla. Si se guardara traducido, cambiar de idioma dejaría de reconocerlos.
+     */
     private fun markCustom() {
-        if (_selectedPreset.value != "Custom") {
-            _selectedPreset.value = "Custom"
-            EqualizerPreferences.selectedPreset = "Custom"
+        if (_selectedPreset.value != PRESET_CUSTOM) {
+            _selectedPreset.value = PRESET_CUSTOM
+            EqualizerPreferences.selectedPreset = PRESET_CUSTOM
         }
     }
+
+    /** Ajuste hecho a mano, no un preset de libVLC. Centinela persistido: ver [markCustom]. */
+    const val PRESET_CUSTOM = "Custom"
+
+    /** Ecualizador plano, el de fábrica. El otro centinela. */
+    const val PRESET_DEFAULT = ""
 
     private fun applyEqualizer() {
         val p = player ?: return

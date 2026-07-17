@@ -91,7 +91,13 @@ fun PlaylistScreenDesktop(
     }
 
     // Estado "guardada en la biblioteca" (playlist local con este browseId), para el toggle del marcador.
-    val savedPlaylist by Database.playlistByBrowseId(browseId).collectAsState(initial = null)
+    //
+    // `remember(browseId)`: Room devuelve una instancia NUEVA de Flow en cada llamada, y `collectAsState` la
+    // usa como clave — sin esto, cada recomposición cancelaba la colecta, la relanzaba y el valor volvía a
+    // `null` mientras tanto. No era solo el parpadeo del marcador: el `onClick` de abajo lee este valor para
+    // decidir si guarda o borra, así que pulsar en esa ventana **guardaba un duplicado en vez de quitarla**.
+    val savedPlaylist by remember(browseId) { Database.playlistByBrowseId(browseId) }
+        .collectAsState(initial = null)
 
     val songs = page?.songsPage?.items.orEmpty()
     val playable = remember(songs) { songs.mapNotNull { it.toPlayableItem() } }

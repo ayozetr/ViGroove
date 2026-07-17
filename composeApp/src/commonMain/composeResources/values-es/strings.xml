@@ -411,4 +411,5 @@
     <string name="volume">Volumen</string>
     <string name="preset">Preajuste</string>
     <string name="preset_default">Predeterminado</string>
+    <string name="preset_custom">Personalizado</string>
 </resources>

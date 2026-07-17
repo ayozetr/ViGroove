@@ -136,6 +136,7 @@ import app.vigroove.composeapp.generated.resources.library_untouched
 import app.vigroove.composeapp.generated.resources.nothing_was_restored
 import app.vigroove.composeapp.generated.resources.close
 import app.vigroove.composeapp.generated.resources.preset_default
+import app.vigroove.composeapp.generated.resources.preset_custom
 import app.vigroove.core.ui.ColorSource
 import app.vigroove.core.ui.googleFontsAvailable
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -463,7 +464,16 @@ private fun EqualizerSettingsGroup() {
                 selectedValue = selectedPreset,
                 values = presets,
                 onValueSelect = { AudioEffects.applyPreset(it) },
-                valueText = { it.ifEmpty { stringResource(Res.string.preset_default) } }
+                // Solo se traduce la ETIQUETA de los dos centinelas; el valor guardado sigue siendo el
+                // crudo. Los demás son nombres de preset de libVLC ("Rock", "Jazz"…) y se muestran tal
+                // cual: vienen de la librería, no son nuestros.
+                valueText = {
+                    when (it) {
+                        AudioEffects.PRESET_DEFAULT -> stringResource(Res.string.preset_default)
+                        AudioEffects.PRESET_CUSTOM -> stringResource(Res.string.preset_custom)
+                        else -> it
+                    }
+                }
             )
 
             EqualizerBandsRow(preamp = preamp, bands = bands, frequencies = frequencies)
