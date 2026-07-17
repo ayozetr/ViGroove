@@ -8,12 +8,23 @@ name: AppImage
 # tiene este empaquetado NO se ven al construir (el AppImage se genera tan feliz y revienta en la máquina
 # ajena), así que un CI que solo construya da una falsa sensación de seguridad. Ver docs/packaging.md.
 
+# Los disparadores automáticos están DESACTIVADOS porque la cuenta de GitHub está bloqueada por
+# facturación: Actions no arranca en ningún repo —público o privado— y cada push solo dejaba un run en
+# `startup_failure` (1 s, sin log) **y su correo**. Verificado a fondo el 2026-07-17: un workflow de siete
+# líneas que solo hace `echo ok` falla igual, así que no es este fichero. Y ojo: **ser público NO lo
+# arregla** — `ayozetr/yoink-app` es público y tampoco corre; allí ya se llegó a esta misma conclusión.
+# `gh workflow disable` tampoco vale: no persiste.
+#
+# **Al resolver la facturación, descomentar `push` y `pull_request`.** Hasta entonces:
+#   - `workflow_dispatch` se queda para poder probarlo a mano cuando se arregle;
+#   - las releases se construyen EN LOCAL (`./packaging/build-in-container.sh`) y se suben a mano —
+#     el job `release` de abajo no se disparará solo al etiquetar.
 on:
-  push:
-    branches: [master]
-    tags: ["v*"]
-  pull_request:
   workflow_dispatch:
+  # push:
+  #   branches: [master]
+  #   tags: ["v*"]
+  # pull_request:
 
 jobs:
   build:
