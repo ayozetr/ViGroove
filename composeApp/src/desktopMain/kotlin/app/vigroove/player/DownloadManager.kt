@@ -32,17 +32,46 @@ object DownloadManager {
     private val partialExts = setOf("part", "ytdl", "temp")
 
     /**
+     * Índice `videoId → ruta`, construido con **UNA** lectura del directorio.
+     *
+     * Antes no existía y [localPath] listaba el directorio ENTERO en cada llamada. Eso sería tolerable si se
+     * llamara de vez en cuando, pero se llama desde composables: `DownloadButton` es **una fila por canción**
+     * y `PlaylistDownloadIcon` hace `items.all { isDownloaded(...) }` — o sea **una lectura de directorio por
+     * tema**, repetida en cada recomposición. Con una playlist de 67 temas eran 67 listados de golpe.
+     *
+     * `@Volatile` + `synchronized` porque lo tocan el hilo de UI (lectura) y las corrutinas de descarga.
+     */
+    @Volatile private var index: Map<String, String>? = null
+
+    private fun ensureIndex(): Map<String, String> = index ?: synchronized(this) {
+        index ?: buildIndex().also { index = it }
+    }
+
+    private fun buildIndex(): Map<String, String> =
+        downloadsDir.listFiles { f -> f.isFile && f.extension.lowercase() !in partialExts }
+            ?.associate { it.name.substringBeforeLast('.') to it.absolutePath }
+            .orEmpty()
+
+    /** Rehace el índice. Solo hace falta si el directorio cambia por fuera de la app. */
+    fun refresh() = synchronized(this) { index = buildIndex() }
+
+    /**
      * Ruta del fichero descargado para un videoId, o null.
      *
      * Se EXCLUYEN los ficheros a medias: yt-dlp descarga a `<id>.m4a.part` y renombra al terminar, así que
      * un `startsWith("$videoId.")` a secas los daba por buenos. Consecuencia: una descarga interrumpida
      * dejaba un `.part` que la app tomaba por descargado **para siempre** — no dejaba re-descargar (ver
      * [download]) y cada reproducción abría un fichero truncado, sin forma de arreglarlo desde la UI.
+     *
+     * Se comprueba que el fichero siga estando: es **un `stat`**, no un listado, y así el índice se cura solo
+     * si borras descargas por fuera de la app — que es lo único que puede desactualizarlo.
      */
-    fun localPath(videoId: String): String? =
-        downloadsDir.listFiles { f ->
-            f.isFile && f.name.startsWith("$videoId.") && f.extension.lowercase() !in partialExts
-        }?.firstOrNull()?.absolutePath
+    fun localPath(videoId: String): String? {
+        val path = ensureIndex()[videoId] ?: return null
+        if (File(path).isFile) return path
+        synchronized(this) { index = index?.minus(videoId) }
+        return null
+    }
 
     fun isDownloaded(videoId: String) = localPath(videoId) != null
 
@@ -56,6 +85,9 @@ object DownloadManager {
         scope.launch {
             limiter.withPermit {
                 val ok = runCatching { runYtDlp(item.id) }.getOrDefault(false)
+                // El fichero acaba de aparecer: hay que meterlo en el índice ANTES de preguntar por él, o
+                // `isDownloaded` miraría el índice viejo y daría por fallida una descarga que fue bien.
+                if (ok) indexDownloaded(item.id)
                 if (ok && isDownloaded(item.id)) {
                     Database.insert(
                         Song(
@@ -87,6 +119,20 @@ object DownloadManager {
         val ok = process.waitFor() == 0
         if (!ok) cleanupPartials(videoId) // que un intento fallido no deje basura que bloquee reintentar
         return ok
+    }
+
+    /**
+     * Mete en el índice el fichero recién descargado de [videoId], sin rehacerlo entero.
+     *
+     * Busca solo lo suyo (`<videoId>.*`), que es un filtro sobre el listado pero **una vez por descarga**, no
+     * una por fila de la lista. Si el índice aún no se ha construido, no se toca: se construirá al primer uso
+     * y ya verá este fichero.
+     */
+    private fun indexDownloaded(videoId: String) {
+        val file = downloadsDir.listFiles { f ->
+            f.isFile && f.name.startsWith("$videoId.") && f.extension.lowercase() !in partialExts
+        }?.firstOrNull() ?: return
+        synchronized(this) { index = index?.plus(videoId to file.absolutePath) }
     }
 
     /** Borra los restos a medias de [videoId] (por si vienen de una versión anterior o de un corte). */
