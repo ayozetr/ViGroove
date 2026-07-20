@@ -1,0 +1,148 @@
+<#
+.SYNOPSIS
+    Mete libVLC + sus plugins + Python + yt-dlp dentro del app-image de jpackage, en Windows.
+
+.DESCRIPTION
+    El equivalente de `build-appimage.sh`, y por el mismo motivo: jpackage empaqueta **solo la JVM y los
+    jars**. Sin este paso el .exe arranca y muere sin ventana — `VlcjPlayerController` construye
+    `AudioPlayerComponent()` en cuanto se abre la app, y sin `libvlc.dll` eso es un UnsatisfiedLinkError.
+
+    Antes:  .\gradlew.bat :composeApp:createDistributable
+    Luego:  .\packaging\windows\bundle.ps1
+
+    Diferencias con Linux que NO son opcionales:
+      · No hay AppRun. En Windows no se puede fijar `VLC_PLUGIN_PATH` por entorno antes de arrancar, así que
+        libVLC se localiza desde el código: `VlcDiscovery` ya busca `<raíz>\vlc\libvlc.dll` — por eso las
+        DLL van EXACTAMENTE ahí, y no donde parezca más bonito.
+      · yt-dlp se invoca por ruta absoluta (`YtDlp.path`), que ya contempla `yt-dlp.exe` por `PATHEXT`.
+#>
+[CmdletBinding()]
+param(
+    # Instalación de VLC de donde copiar las DLL. Se usa la del sistema: es la del MISMO 3.0.x que en Linux.
+    [string]$VlcDir = "C:\Program Files\VideoLAN\VLC",
+    [string]$AppDir = "composeApp\build\compose\binaries\main\app\ViGroove"
+)
+
+$ErrorActionPreference = "Stop"
+$root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+Set-Location $root
+
+if (-not (Test-Path $AppDir)) {
+    throw "No existe el app-image ($AppDir). Corre antes: .\gradlew.bat :composeApp:createDistributable"
+}
+if (-not (Test-Path (Join-Path $VlcDir "libvlc.dll"))) {
+    throw "No se encontró libvlc.dll en $VlcDir. Instala VLC (choco install vlc) o pasa -VlcDir."
+}
+
+Write-Host "[1/4] libVLC ->  $AppDir\vlc"
+# `<raíz>\vlc\` porque es donde mira `VlcDiscovery.kt`. Cambiar esta ruta rompe el arranque en Windows.
+$dest = Join-Path $AppDir "vlc"
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Copy-Item (Join-Path $VlcDir "libvlc.dll")     $dest -Force
+Copy-Item (Join-Path $VlcDir "libvlccore.dll") $dest -Force
+Copy-Item (Join-Path $VlcDir "plugins") $dest -Recurse -Force
+
+Write-Host "[2/4] Podando plugins (esto es un reproductor SOLO de audio)"
+# Mismo criterio que en Linux, y por los mismos dos motivos: **licencias** (x264/x265 y dvdnav son GPL; sin
+# ellos lo que se distribuye de VLC es LGPL) y **peso**. Ante la duda se CONSERVA: `codec`, `demux`,
+# `access`, `audio_*`… se quedan enteros porque el audio los usa.
+$plugins = Join-Path $dest "plugins"
+$antes = (Get-ChildItem $plugins -Recurse -Filter *.dll).Count
+foreach ($cat in @("video_output","video_filter","video_chroma","video_splitter","vdpau","visualization",
+                   "spu","text_renderer","stream_out","mux","access_output","control","notify","gui")) {
+    Remove-Item (Join-Path $plugins $cat) -Recurse -Force -EA SilentlyContinue
+}
+Get-ChildItem $plugins -Recurse -Filter *.dll |
+    Where-Object { $_.Name -match "x26[45]|theora|vpx|daala|schroedinger|png|jpeg|svg|aom|dav1d|rav1e|dvdnav|dvdread|bluray|vcd" } |
+    Remove-Item -Force -EA SilentlyContinue
+$despues = (Get-ChildItem $plugins -Recurse -Filter *.dll).Count
+Write-Host "      plugins: $antes -> $despues"
+
+# Red de seguridad: si la poda se lleva un decodificador que la app necesita, mejor fallar aquí que publicar
+# un instalador mudo. Son los mismos que se comprueban en Linux.
+foreach ($must in @("codec\libmpg123_plugin.dll","codec\libfaad_plugin.dll","codec\libopus_plugin.dll",
+                    "codec\libflac_plugin.dll","codec\libvorbis_plugin.dll","demux\libmp4_plugin.dll")) {
+    if (-not (Test-Path (Join-Path $plugins $must))) { throw "La poda se llevó $must. Abortando." }
+}
+
+Write-Host "[3/4] Python + yt-dlp"
+# Igual que en Linux: el zipapp de yt-dlp (3 MB) sobre un Python embebido, en vez del binario de 39 MB que
+# es un PyInstaller ya comprimido. Aquí se usa el **embeddable** oficial de Windows, que es justo esto:
+# un intérprete mínimo pensado para empotrar.
+$py = Join-Path $AppDir "python"
+if (-not (Test-Path (Join-Path $py "python.exe"))) {
+    New-Item -ItemType Directory -Force -Path $py | Out-Null
+    $ProgressPreference = "SilentlyContinue"
+    $pyZip = Join-Path $env:TEMP "python-embed.zip"
+    Invoke-WebRequest -UseBasicParsing -OutFile $pyZip `
+        -Uri "https://www.python.org/ftp/python/3.13.14/python-3.13.14-embed-amd64.zip"
+    Expand-Archive -Path $pyZip -DestinationPath $py -Force
+    Remove-Item $pyZip -Force
+}
+# El zipapp, con su versión FIJADA (igual que `fetch-python.sh`): un build reproducible no puede depender de
+# qué se publicó hoy.
+$ytdlp = Join-Path $AppDir "yt-dlp.pyz"
+if (-not (Test-Path $ytdlp)) {
+    Invoke-WebRequest -UseBasicParsing -OutFile $ytdlp `
+        -Uri "https://github.com/yt-dlp/yt-dlp/releases/download/2026.07.04/yt-dlp"
+}
+# `yt-dlp.exe` no: `YtDlp.path` busca un ejecutable junto al lanzador, y en Windows un .cmd sirve igual
+# (ProcessBuilder lo resuelve por PATHEXT).
+@"
+@echo off
+rem yt-dlp con el Python EMBEBIDO, nunca el del sistema: puede no estar instalado.
+"%~dp0python\python.exe" "%~dp0yt-dlp.pyz" %*
+"@ | Set-Content -Path (Join-Path $AppDir "yt-dlp.cmd") -Encoding ASCII
+
+Write-Host "[4/5] Comprobando el bundle"
+$vlcOk = (Test-Path (Join-Path $dest "libvlc.dll")) -and (Test-Path (Join-Path $dest "libvlccore.dll"))
+$pyOk  = Test-Path (Join-Path $py "python.exe")
+Write-Host "      libVLC:  $vlcOk"
+Write-Host "      python:  $pyOk"
+Write-Host "      yt-dlp:  $(Test-Path $ytdlp)"
+$ficheros = (Get-ChildItem $AppDir -Recurse -File).Count
+Write-Host "      tamaño:  $([math]::Round((Get-ChildItem $AppDir -Recurse | Measure-Object Length -Sum).Sum / 1MB)) MB · $ficheros ficheros"
+if (-not ($vlcOk -and $pyOk)) { throw "Falta algo del bundle." }
+
+Write-Host "[5/5] MSI con jpackage --app-image"
+# **NO se usa `gradlew packageMsi`**, y esto es lo importante de todo el script: esa tarea **reconstruye el
+# app-image desde cero** antes de empaquetar, así que se lleva por delante todo lo que acabamos de meter.
+# Comprobado: salía un MSI de 326 ficheros / 155 MB cuando el app-image con bundle tiene 575 / 250 MB —
+# faltaban exactamente los 213 de VLC y los 34 de Python, y el instalador producía una app que no suena.
+#
+# `--app-image` le dice a jpackage que empaquete ESTE directorio tal cual, sin regenerarlo. Es la única
+# forma de que el bundle llegue al instalador.
+$jdk = $env:JPACKAGE_JAVA_HOME
+if (-not $jdk) { throw "Falta JPACKAGE_JAVA_HOME (un JDK con jmods)." }
+
+# jpackage necesita **WiX** para el `.msi` y lo busca en el PATH. No hace falta instalarlo: el plugin de
+# Compose ya lo descarga (tarea `unzipWix`) a `build\wix311`, así que se reutiliza ese. Si no estuviera,
+# basta con correr una vez `gradlew :composeApp:packageMsi` — aunque falle al final, deja WiX descargado.
+$wix = Get-ChildItem (Join-Path $root "build") -Recurse -Filter "candle.exe" -EA SilentlyContinue |
+    Select-Object -First 1
+if (-not $wix) {
+    throw "No se encontró WiX. Corre una vez `.\gradlew.bat :composeApp:packageMsi` para que lo descargue."
+}
+$env:PATH = $wix.DirectoryName + ";" + $env:PATH
+Write-Host "      WiX: $($wix.DirectoryName)"
+$out = "composeApp\build\compose\binaries\main\msi"
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+Get-ChildItem $out -Filter *.msi -EA SilentlyContinue | Remove-Item -Force
+
+& "$jdk\bin\jpackage.exe" `
+    --type msi `
+    --app-image $AppDir `
+    --name ViGroove `
+    --app-version "1.0.0" `
+    --dest $out `
+    --icon "composeApp\src\desktopMain\resources\vigroove.ico" `
+    --win-dir-chooser `
+    --win-shortcut `
+    --win-menu --win-menu-group ViGroove `
+    --win-upgrade-uuid "8f7a3d21-6b4e-4c9a-9e15-2d0f7c3a8b64" `
+    --vendor "ayozetr"
+if ($LASTEXITCODE -ne 0) { throw "jpackage falló ($LASTEXITCODE)." }
+
+$msi = Get-ChildItem $out -Filter *.msi | Select-Object -First 1
+Write-Host "      $($msi.Name) · $([math]::Round($msi.Length/1MB)) MB"
+Write-Host "Listo: $($msi.FullName)"

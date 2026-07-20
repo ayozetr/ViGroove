@@ -18,6 +18,21 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.ApplicationScope
+import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import app.vigroove.ViGrooveTheme
@@ -62,7 +77,20 @@ private fun ui() = application {
     // Configura el disk cache de Coil (portadas) en ruta conocida, para poder medirlo/borrarlo desde Ajustes.
     remember { app.vigroove.desktop.data.CacheManager.configureImageLoader() }
     val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
-    val controller = remember { VlcjPlayerController(scope) }
+
+    // Construir el reproductor es lo ÚNICO que puede tumbar la app antes de pintar nada: si falta libVLC,
+    // `AudioPlayerComponent()` lanza `UnsatisfiedLinkError` dentro del `init` y el proceso muere **sin
+    // ventana ni mensaje** — el usuario hace doble clic y no pasa absolutamente nada.
+    //
+    // Con esto al menos se abre una ventana que dice qué falta. Importa sobre todo en **Windows**, donde no
+    // hay `AppRun` que prepare el entorno y el `.exe` depende de que `packaging/windows/bundle.ps1` haya
+    // metido `libvlc.dll` en su sitio.
+    val controller = remember { runCatching { VlcjPlayerController(scope) }.getOrNull() }
+    if (controller == null) {
+        FatalErrorWindow(::exitApplication)
+        return@application
+    }
+
     val navigator = remember { Navigator() }
 
     // Apagado por SIGTERM: cerrar sesión, apagar el equipo o un `kill` a secas.
@@ -160,5 +188,35 @@ private fun ui() = application {
                 AppRoot(navigator = navigator)
             }
         }
+    }
+}
+
+/**
+ * Ventana mínima para el único fallo que impide arrancar: no se pudo inicializar el audio (falta libVLC).
+ *
+ * Deliberadamente **sin el tema de la app ni componentes propios**: si el reproductor no se pudo construir,
+ * cuanto menos dependa esta pantalla, más probable es que llegue a verse. Es la diferencia entre "la app no
+ * abre" y "la app me dice qué le falta".
+ */
+@Composable
+private fun ApplicationScope.FatalErrorWindow(onClose: () -> Unit) = Window(
+    onCloseRequest = onClose,
+    title = "ViGroove",
+    state = rememberWindowState(width = 520.dp, height = 260.dp)
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(Color(0xFF141419)).padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        BasicText(
+            text = "ViGroove couldn't start",
+            style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        )
+        BasicText(
+            text = "Audio could not be initialised because libVLC is missing.\n\n" +
+                "If you are running the AppImage or the Windows installer this shouldn't happen — " +
+                "please report it. If you are running from source, install VLC and try again.",
+            style = TextStyle(color = Color(0xFFB0B0B8), fontSize = 13.sp)
+        )
     }
 }
