@@ -104,7 +104,7 @@ $ficheros = (Get-ChildItem $AppDir -Recurse -File).Count
 Write-Host "      tamaño:  $([math]::Round((Get-ChildItem $AppDir -Recurse | Measure-Object Length -Sum).Sum / 1MB)) MB · $ficheros ficheros"
 if (-not ($vlcOk -and $pyOk)) { throw "Falta algo del bundle." }
 
-Write-Host "[5/5] MSI con jpackage --app-image"
+Write-Host "[5/5] Instalador .exe con jpackage --app-image"
 # **NO se usa `gradlew packageMsi`**, y esto es lo importante de todo el script: esa tarea **reconstruye el
 # app-image desde cero** antes de empaquetar, así que se lleva por delante todo lo que acabamos de meter.
 # Comprobado: salía un MSI de 326 ficheros / 155 MB cuando el app-image con bundle tiene 575 / 250 MB —
@@ -125,24 +125,27 @@ if (-not $wix) {
 }
 $env:PATH = $wix.DirectoryName + ";" + $env:PATH
 Write-Host "      WiX: $($wix.DirectoryName)"
-$out = "composeApp\build\compose\binaries\main\msi"
+$out = "composeApp\build\compose\binaries\main\installer"
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-Get-ChildItem $out -Filter *.msi -EA SilentlyContinue | Remove-Item -Force
+Get-ChildItem $out -Filter *.exe -EA SilentlyContinue | Remove-Item -Force
 
+# Solo `.exe`: es lo que espera cualquiera que se baje un programa de Windows — doble clic y se instala.
+# (jpackage también sabe hacer `.msi`, el formato para desplegar en red con `msiexec`/políticas de grupo,
+# pero aquí no hace falta: mismo contenido, otra envoltura.)
 & "$jdk\bin\jpackage.exe" `
-    --type msi `
-    --app-image $AppDir `
-    --name ViGroove `
-    --app-version "1.0.0" `
-    --dest $out `
-    --icon "composeApp\src\desktopMain\resources\vigroove.ico" `
-    --win-dir-chooser `
-    --win-shortcut `
-    --win-menu --win-menu-group ViGroove `
-    --win-upgrade-uuid "8f7a3d21-6b4e-4c9a-9e15-2d0f7c3a8b64" `
-    --vendor "ayozetr"
+        --type exe `
+        --app-image $AppDir `
+        --name ViGroove `
+        --app-version "1.0.0" `
+        --dest $out `
+        --icon "composeApp\src\desktopMain\resources\vigroove.ico" `
+        --win-dir-chooser `
+        --win-shortcut `
+        --win-menu --win-menu-group ViGroove `
+        --win-upgrade-uuid "8f7a3d21-6b4e-4c9a-9e15-2d0f7c3a8b64" `
+        --vendor "ayozetr"
 if ($LASTEXITCODE -ne 0) { throw "jpackage falló ($LASTEXITCODE)." }
 
-$msi = Get-ChildItem $out -Filter *.msi | Select-Object -First 1
-Write-Host "      $($msi.Name) · $([math]::Round($msi.Length/1MB)) MB"
-Write-Host "Listo: $($msi.FullName)"
+$exe = Get-ChildItem $out -Filter *.exe | Select-Object -First 1
+Write-Host "      $($exe.Name) · $([math]::Round($exe.Length/1MB)) MB"
+Write-Host "Listo: $($exe.FullName)"

@@ -12,8 +12,12 @@ $env:JPACKAGE_JAVA_HOME = "C:\vigroove\jdk"   # a JDK **with jmods**
 .\packaging\windows\bundle.ps1                 # bundles the runtime *and* builds the .msi
 ```
 
-The `.msi` lands in `composeApp\build\compose\binaries\main\msi\`. Verified: 575 files, 251 MB —
+The `.exe` lands in `composeApp\build\compose\binaries\main\installer\`. Verified: 575 files, 251 MB —
 the same as the app image it was made from.
+
+`.exe` and not `.msi`: it is what anyone downloading a Windows program expects — double-click and it
+installs. jpackage can emit `.msi` too (the format admins deploy over a network with `msiexec` or group
+policy), but that is the same payload in a different wrapper, so it isn't built.
 
 ## Do **not** finish with `gradlew packageMsi`
 
@@ -58,7 +62,7 @@ window appeared**: double-click, nothing happens, no message. The controller is 
 `runCatching` and a plain error window explains what's missing. Deliberately themeless — the less that
 window depends on, the likelier it is to render at all.
 
-**3. The `.msi` needs a stable `upgradeUuid`.** It is what tells Windows that a later install is *this app,
+**3. The installer needs a stable `upgradeUuid`.** It is what tells Windows that a later install is *this app,
 updated*, rather than a different one. Change it and installs pile up side by side. Never regenerate it.
 
 ## The icon
