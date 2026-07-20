@@ -20,7 +20,10 @@
 param(
     # Instalación de VLC de donde copiar las DLL. Se usa la del sistema: es la del MISMO 3.0.x que en Linux.
     [string]$VlcDir = "C:\Program Files\VideoLAN\VLC",
-    [string]$AppDir = "composeApp\build\compose\binaries\main\app\ViGroove"
+    [string]$AppDir = "composeApp\build\compose\binaries\main\app\ViGroove",
+    # Reinstalar la MISMA versión encima de una instalación existente no hace nada (Windows Installer ve el
+    # mismo producto y la misma versión, y se cierra al instante). Al iterar, súbela o desinstala antes.
+    [string]$Version = "1.0.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,6 +44,12 @@ New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Copy-Item (Join-Path $VlcDir "libvlc.dll")     $dest -Force
 Copy-Item (Join-Path $VlcDir "libvlccore.dll") $dest -Force
 Copy-Item (Join-Path $VlcDir "plugins") $dest -Recurse -Force
+# **Fuera la caché de plugins**, igual que en Linux (`build-appimage.sh`). `plugins.dat` guarda las rutas
+# ABSOLUTAS de la máquina donde se generó (`C:\Program Files\VideoLAN\VLC\plugins`), así que al copiarla
+# aquí VLC la lee, busca los plugins donde dice, no encuentra ninguno y se queda **sin decodificadores**:
+# la app arranca, la interfaz va, y al dar al play sale "playback error". Sin el fichero, VLC reescanea su
+# carpeta y funciona.
+Remove-Item (Join-Path $dest "plugins\plugins.dat") -Force -EA SilentlyContinue
 
 Write-Host "[2/4] Podando plugins (esto es un reproductor SOLO de audio)"
 # Mismo criterio que en Linux, y por los mismos dos motivos: **licencias** (x264/x265 y dvdnav son GPL; sin
@@ -86,8 +95,12 @@ if (-not (Test-Path $ytdlp)) {
     Invoke-WebRequest -UseBasicParsing -OutFile $ytdlp `
         -Uri "https://github.com/yt-dlp/yt-dlp/releases/download/2026.07.04/yt-dlp"
 }
-# `yt-dlp.exe` no: `YtDlp.path` busca un ejecutable junto al lanzador, y en Windows un .cmd sirve igual
-# (ProcessBuilder lo resuelve por PATHEXT).
+# Un `.cmd`, no un `.exe`: el bundle no trae el binario de yt-dlp (PyInstaller, 39 MB), sino el zipapp
+# sobre el Python embebido — este fichero es lo que los une, igual que el wrapper del AppImage.
+#
+# **`YtDlp.kt` tiene que conocer este nombre.** Solo buscaba `yt-dlp.exe`, así que no encontraba nada y cada
+# reproducción moría con "playback error". Ahora prueba `.exe` y `.cmd`; si se renombra esto, hay que tocar
+# `binaryNames` allí.
 @"
 @echo off
 rem yt-dlp con el Python EMBEBIDO, nunca el del sistema: puede no estar instalado.
@@ -96,6 +109,9 @@ rem yt-dlp con el Python EMBEBIDO, nunca el del sistema: puede no estar instalad
 
 Write-Host "[4/5] Comprobando el bundle"
 $vlcOk = (Test-Path (Join-Path $dest "libvlc.dll")) -and (Test-Path (Join-Path $dest "libvlccore.dll"))
+$cacheOk = -not (Test-Path (Join-Path $dest "plugins\plugins.dat"))
+Write-Host "      sin plugins.dat: $cacheOk"
+if (-not $cacheOk) { throw "Quedó plugins.dat: VLC no encontraría los plugins y no sonaría nada." }
 $pyOk  = Test-Path (Join-Path $py "python.exe")
 Write-Host "      libVLC:  $vlcOk"
 Write-Host "      python:  $pyOk"
@@ -136,7 +152,7 @@ Get-ChildItem $out -Filter *.exe -EA SilentlyContinue | Remove-Item -Force
         --type exe `
         --app-image $AppDir `
         --name ViGroove `
-        --app-version "1.0.0" `
+        --app-version $Version `
         --dest $out `
         --icon "composeApp\src\desktopMain\resources\vigroove.ico" `
         --win-dir-chooser `

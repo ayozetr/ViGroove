@@ -31,6 +31,24 @@ Measured, not guessed — the first attempt produced an `.msi` of **326 files / 
 So `bundle.ps1` calls `jpackage --app-image` itself, which packages the directory as-is. It also puts WiX
 on the PATH from `build\wix311`, where the Compose plugin already downloads it — no separate install.
 
+## Reinstalling the same version does nothing
+
+If ViGroove is already installed, running an installer built from the **same `app-version`** opens and
+closes instantly. That is Windows Installer behaving correctly — same product code, same version, nothing
+to do — but while iterating it looks exactly like a broken installer.
+
+Uninstall first:
+
+```powershell
+$app = Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* |
+    Where-Object { $_.DisplayName -like "*ViGroove*" } | Select-Object -First 1
+Start-Process msiexec.exe -ArgumentList "/x $($app.PSChildName) /qn /norestart" -Wait
+```
+
+Or pass a different version to `bundle.ps1 -Version 1.0.1`. Bumping the version is also what makes a real
+release install *over* the previous one — that plus the fixed `upgradeUuid` is what marks it an upgrade
+rather than a second, parallel install.
+
 ## Why it can't be cross-compiled
 
 `jpackage` produces a native launcher and **does not cross-compile**, and `compose.desktop.currentOs`

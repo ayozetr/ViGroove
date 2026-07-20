@@ -17,10 +17,25 @@ import java.io.File
  * mensaje de error del SO sea el que toca si no está en ningún sitio.
  */
 object YtDlp {
-    /** En Windows `ProcessBuilder` resuelve por `PATHEXT`: hace falta el `.exe`, el binario Linux no vale. */
-    private val binaryName =
-        if (System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)) "yt-dlp.exe"
-        else "yt-dlp"
+    private val isWindows =
+        System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
+    /**
+     * Nombres a probar junto al ejecutable, en orden.
+     *
+     * En Windows son **dos**, y el `.cmd` importa: el bundle no trae un `yt-dlp.exe`, sino el **zipapp**
+     * (3 MB) sobre un Python embebido, con un `.cmd` de una línea que los une — igual que el wrapper de
+     * shell del AppImage. El binario oficial `.exe` es un PyInstaller de 39 MB que además no comprime.
+     *
+     * Antes aquí solo estaba `yt-dlp.exe`, así que el bundle de Windows **nunca se encontraba**: la app caía
+     * al PATH, no había nada, y cada reproducción moría con "playback error" sin más pista. Comprobado que
+     * `ProcessBuilder` ejecuta un `.cmd` por ruta absoluta y que `canExecute()` lo da por bueno.
+     */
+    private val binaryNames =
+        if (isWindows) listOf("yt-dlp.exe", "yt-dlp.cmd") else listOf("yt-dlp")
+
+    /** Para el respaldo por `PATH`, donde sí manda `PATHEXT`. */
+    private val binaryName = binaryNames.first()
 
     val path: String by lazy { findBundled()?.absolutePath ?: findOnPath()?.absolutePath ?: binaryName }
 
@@ -43,7 +58,7 @@ object YtDlp {
         }
         return roots.asSequence()
             .filterNotNull()
-            .map { File(it, binaryName) }
+            .flatMap { dir -> binaryNames.asSequence().map { File(dir, it) } }
             .firstOrNull { it.isFile && it.canExecute() }
     }
 
