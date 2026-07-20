@@ -73,14 +73,18 @@ compose.desktop {
             // los mete `build-appimage.sh`, que es un paso posterior. O sea, un reproductor sin nada con lo
             // que reproducir. Lo que se publica es el AppImage: `./packaging/build-in-container.sh`.
             //
-            // En **Windows** sí se pide `Msi`, y por el mismo motivo del revés: allí no hay AppImage, el
-            // instalador ES el formato de distribución. Mismo aviso que arriba — el `.msi` que salga de aquí
-            // lleva la JVM y los jars pero **NO** libVLC ni yt-dlp; eso lo añade `packaging/windows/`.
+            // En **Windows** se declara `Msi` pero NO es lo que se distribuye: lo que se publica es el
+            // `.exe` que genera `packaging/windows/bundle.ps1` llamando a `jpackage --app-image`. Esto está
+            // aquí porque su presencia hace que Gradle **descargue WiX** (tareas `downloadWix`/`unzipWix`),
+            // que jpackage necesita para cualquier instalador de Windows y que el script reutiliza de
+            // `build\wix311`. Quitarlo deja al script sin WiX.
             if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
                 targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi)
             }
             packageName = "ViGroove"
-            packageVersion = "1.0.0"
+            // **La fuente de la versión.** `bundle.ps1` la LEE de aquí (no la repite) y
+            // `SettingsScreenDesktop.VERSION_NAME` la refleja — si se toca, hay que tocar esa también.
+            packageVersion = "1.0.1"
 
             // Módulos del JDK que entran en el runtime. Antes esto era `includeAllModules = true`, que son
             // **173 MB** de los 360 del AppDir: casi la mitad del peso para meter los 68 módulos del JDK.

@@ -21,9 +21,11 @@ param(
     # Instalación de VLC de donde copiar las DLL. Se usa la del sistema: es la del MISMO 3.0.x que en Linux.
     [string]$VlcDir = "C:\Program Files\VideoLAN\VLC",
     [string]$AppDir = "composeApp\build\compose\binaries\main\app\ViGroove",
-    # Reinstalar la MISMA versión encima de una instalación existente no hace nada (Windows Installer ve el
-    # mismo producto y la misma versión, y se cierra al instante). Al iterar, súbela o desinstala antes.
-    [string]$Version = "1.0.0"
+    # Vacío = se LEE de `composeApp/build.gradle.kts`, que es la fuente. Así no hay dos números que
+    # sincronizar a mano. Se pasa a mano solo para iterar: reinstalar la MISMA versión encima de una
+    # instalación existente **no hace nada** (Windows Installer ve el mismo producto y se cierra al
+    # instante, que parece un instalador roto).
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -128,6 +130,13 @@ Write-Host "[5/5] Instalador .exe con jpackage --app-image"
 #
 # `--app-image` le dice a jpackage que empaquete ESTE directorio tal cual, sin regenerarlo. Es la única
 # forma de que el bundle llegue al instalador.
+if (-not $Version) {
+    $gradle = Get-Content (Join-Path $root "composeApp\build.gradle.kts") -Raw
+    if ($gradle -match 'packageVersion\s*=\s*"([^"]+)"') { $Version = $Matches[1] }
+    else { throw "No se pudo leer packageVersion de composeApp/build.gradle.kts" }
+}
+Write-Host "      versión: $Version"
+
 $jdk = $env:JPACKAGE_JAVA_HOME
 if (-not $jdk) { throw "Falta JPACKAGE_JAVA_HOME (un JDK con jmods)." }
 

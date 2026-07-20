@@ -189,7 +189,9 @@ import app.vigroove.android.utils.openInBrowser
 import app.vigroove.core.database.databaseFile
 
 private const val REPO = "ayozetr/ViGroove"
-private const val VERSION_NAME = "1.0.0"
+// Debe coincidir con `packageVersion` de `composeApp/build.gradle.kts`, que es la fuente: es la versión
+// con la que se firma el instalador y la que decide si una instalación posterior es una ACTUALIZACIÓN.
+private const val VERSION_NAME = "1.0.1"
 
 // SIN pestaña "Sync": la sincronización con Piped no está portada, y su pantalla era un
 // `SettingsCategoryScreen(...) {}` — o sea, entrabas y encontrabas un título y NADA. Un callejón sin

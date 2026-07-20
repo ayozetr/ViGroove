@@ -1,16 +1,16 @@
 <div align="center">
     <img src="./composeApp/src/desktopMain/resources/vigroove.png" width="128" height="128" style="display: block; margin: 0 auto"/>
     <h1>ViGroove</h1>
-    <p>A music player for Linux and Android — stream from YouTube / YouTube Music or play your own files</p>
+    <p>A music player for Linux, Windows and Android — stream from YouTube / YouTube Music or play your own files</p>
 </div>
 
 ---
 
 > [!NOTE]
 > **ViGroove** is a fork of [**ViTune**](https://github.com/25huizengek1/ViTune) (itself a fork of
-> [ViMusic](https://github.com/vfsfitvnm/ViMusic)) that brings the player to the **Linux desktop** as an
-> AppImage via Compose Multiplatform, keeping ViTune's visual design. The desktop port is under active
-> development; the Android app is currently on hold while the desktop side settles.
+> [ViMusic](https://github.com/vfsfitvnm/ViMusic)) that brings the player to the **desktop** — Linux as an
+> AppImage, Windows as an installer — via Compose Multiplatform, keeping ViTune's visual design. The
+> desktop port is under active development; the Android app is on hold while the desktop side settles.
 
 ## Features
 
@@ -24,8 +24,8 @@
 - Skip non-music segments with SponsorBlock
 - Dynamic theming: the palette follows the artwork of what's playing, plus Material You
 
-**On Linux specifically:** media keys and desktop panel integration through **MPRIS**, and optional
-**Discord Rich Presence** showing what you're listening to.
+Optional **Discord Rich Presence** shows what you're listening to. On **Linux** there is also **MPRIS**, so
+media keys and the desktop panel control playback.
 
 ## Installation
 
@@ -41,6 +41,22 @@ one yourself — you need Docker, and nothing else:
 It is self-contained: libVLC, yt-dlp and their runtimes travel inside it, so there is nothing to install.
 It runs on Ubuntu 22.04+, Debian 12+, Fedora 36+ and derivatives.
 
+### Windows
+
+An installer will be published alongside the first release. Building one needs a Windows machine — jpackage
+does not cross-compile — plus a JDK with `jmods` and VLC installed as a source of its DLLs:
+
+```powershell
+$env:JPACKAGE_JAVA_HOME = "C:\path\to\jdk"   # must contain jmods\
+.\gradlew.bat :composeApp:createDistributable
+.\packaging\windows\bundle.ps1                 # → composeApp\build\compose\binaries\main\installer\
+```
+
+Like the AppImage, the installer is self-contained: libVLC, its plugins, an embedded Python and yt-dlp all
+travel inside it, so the machine it installs on needs none of them. See
+[`docs/packaging-windows.md`](./docs/packaging-windows.md) — the pitfalls there are worth reading before
+changing anything.
+
 ### Android
 
 The Android app is not being built at the moment (`vigroove.enableAndroid=false`) while the desktop port
@@ -50,17 +66,19 @@ is finished. It shares this codebase and will come back.
 
 A Gradle multi-module **Compose Multiplatform** project:
 
-- **Desktop** — `jvm("desktop")` target, builds without the Android SDK (the default). Run it with
-  `./gradlew :composeApp:run`, which uses your system's libVLC and yt-dlp.
+- **Desktop (Linux and Windows)** — `jvm("desktop")` target, builds without the Android SDK (the default).
+  Run it with `./gradlew :composeApp:run`, which uses your system's libVLC and yt-dlp.
 - **Android** — needs `vigroove.enableAndroid=true` and a configured Android SDK/NDK.
 
 Desktop playback runs on **libVLC** (through vlcj), with **yt-dlp** resolving YouTube stream URLs. The
 AppImage bundles both, plus a trimmed Python 3.13 to run yt-dlp, so it doesn't matter what the machine has
 installed.
 
-**Building a release is not `./gradlew`** — it runs in a container, because glibc is only
-forward-compatible and a build from a rolling-release host would run on that host alone. See
-[`docs/packaging.md`](./docs/packaging.md) for how the AppImage is assembled and, more importantly, why.
+**Building a release is not `./gradlew`.** On Linux it runs in a container, because glibc is only
+forward-compatible and a build from a rolling-release host would run on that host alone; on Windows it needs
+an actual Windows machine. See [`docs/packaging.md`](./docs/packaging.md) and
+[`docs/packaging-windows.md`](./docs/packaging-windows.md) for how each is assembled and, more importantly,
+why.
 
 ## Acknowledgments
 
