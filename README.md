@@ -24,8 +24,9 @@
 - Skip non-music segments with SponsorBlock
 - Dynamic theming: the palette follows the artwork of what's playing, plus Material You
 
-Optional **Discord Rich Presence** shows what you're listening to. On **Linux** there is also **MPRIS**, so
-media keys and the desktop panel control playback.
+**On Linux:** media keys and desktop panel integration through **MPRIS**, plus optional **Discord Rich
+Presence** showing what you're listening to. Neither works on Windows yet — Discord's IPC there is a named
+pipe rather than a Unix socket.
 
 ## Installation
 

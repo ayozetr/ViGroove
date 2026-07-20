@@ -84,7 +84,7 @@ compose.desktop {
             packageName = "ViGroove"
             // **La fuente de la versión.** `bundle.ps1` la LEE de aquí (no la repite) y
             // `SettingsScreenDesktop.VERSION_NAME` la refleja — si se toca, hay que tocar esa también.
-            packageVersion = "1.0.1"
+            packageVersion = "1.0.0"
 
             // Módulos del JDK que entran en el runtime. Antes esto era `includeAllModules = true`, que son
             // **173 MB** de los 360 del AppDir: casi la mitad del peso para meter los 68 módulos del JDK.
