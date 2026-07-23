@@ -2,7 +2,7 @@ package app.vigroove.android.models
 
 import android.os.Parcelable
 import androidx.compose.ui.graphics.Color
-import app.vigroove.core.ui.ColorParceler
+import app.vigroove.android.utils.ColorParceler
 import app.vigroove.providers.innertube.Innertube
 import kotlinx.parcelize.Parcelize
 import kotlinx.parcelize.WriteWith

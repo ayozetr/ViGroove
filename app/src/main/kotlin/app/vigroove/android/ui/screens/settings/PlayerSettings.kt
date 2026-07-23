@@ -25,7 +25,7 @@ import app.vigroove.android.service.PlayerService
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.ui.screens.Route
 import app.vigroove.android.utils.rememberEqualizerLauncher
-import app.vigroove.core.ui.utils.isAtLeastAndroid6
+import app.vigroove.core.ui.isAtLeastAndroid6
 
 @OptIn(UnstableApi::class)
 @Route

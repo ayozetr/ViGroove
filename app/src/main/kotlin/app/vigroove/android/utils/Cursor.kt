@@ -16,7 +16,7 @@ import android.provider.MediaStore.Audio.Media.DURATION
 import android.provider.MediaStore.Audio.Media.IS_MUSIC
 import android.provider.MediaStore.Audio.Media._ID
 import androidx.core.net.toUri
-import app.vigroove.core.ui.utils.isAtLeastAndroid10
+import app.vigroove.core.ui.isAtLeastAndroid10
 import kotlin.properties.ReadOnlyProperty
 import kotlin.reflect.KProperty
 

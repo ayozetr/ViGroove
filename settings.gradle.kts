@@ -28,6 +28,12 @@ plugins {
 
 rootProject.name = "vigroove"
 
+// `:app` y `:core:material-compat` son **Android puro** (aplican AGP sin gating interno), así que
+// no se pueden incluir siempre: en un build de escritorio (sin SDK) su configuración fallaría. Se
+// incluyen SOLO cuando se pide Android. El resto de módulos KMP se incluyen siempre y gatean su
+// target Android dentro de su build.gradle.kts, por eso no van aquí.
+val enableAndroid = providers.gradleProperty("vigroove.enableAndroid").orNull.toBoolean()
+
 // ---------------------------------------------------------------------------
 // Módulos JVM puros (Kotlin/ktor) — sirven tanto a Android como a Desktop.
 // ---------------------------------------------------------------------------
@@ -59,5 +65,5 @@ include(":compose:persist")
 include(":compose:preferences")
 include(":compose:reordering")
 include(":compose:routing")
-// include(":core:material-compat")
-// include(":app")
+if (enableAndroid) include(":core:material-compat")
+if (enableAndroid) include(":app")

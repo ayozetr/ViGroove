@@ -20,6 +20,7 @@ android_application = { id = "com.android.application", version.ref = "agp" }
 android_library = { id = "com.android.library", version.ref = "agp" }
 android_lint = { id = "com.android.lint", version.ref = "agp" }
 kotlin_jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin_android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin_multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 compose_multiplatform = { id = "org.jetbrains.compose", version = "1.10.3" }
 androidx_room = { id = "androidx.room", version.ref = "room" }

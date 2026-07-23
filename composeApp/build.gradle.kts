@@ -5,14 +5,14 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val enableAndroid = providers.gradleProperty("vigroove.enableAndroid").orNull.toBoolean()
-if (enableAndroid) pluginManager.apply("com.android.application")
-
+// `composeApp` es **solo escritorio**. La app de Android es el módulo `:app` (el ViTune
+// original), no este. Antes esto aplicaba `com.android.application` y `androidTarget()` bajo el
+// flag `vigroove.enableAndroid`, pero al activar Android eso convertía composeApp en una segunda
+// app Android sin `compileSdk` y rompía la configuración. No hay `androidMain` que perder.
 kotlin {
     jvmToolchain(libs.versions.jvm.get().toInt())
 
     jvm("desktop")
-    if (enableAndroid) androidTarget()
 
     sourceSets {
         commonMain.dependencies {

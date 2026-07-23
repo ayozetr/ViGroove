@@ -54,8 +54,8 @@ import app.vigroove.android.utils.intent
 import app.vigroove.android.utils.isIgnoringBatteryOptimizations
 import app.vigroove.android.utils.smoothScrollToBottom
 import app.vigroove.android.utils.toast
-import app.vigroove.core.ui.utils.isAtLeastAndroid12
-import app.vigroove.core.ui.utils.isAtLeastAndroid6
+import app.vigroove.core.ui.isAtLeastAndroid12
+import app.vigroove.core.ui.isAtLeastAndroid6
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged

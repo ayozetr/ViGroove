@@ -22,6 +22,16 @@ kotlin {
         commonMain.dependencies {
             api(libs.kotlin.datetime)
         }
+        // El código Android (CallValidator, etc.) usa anotaciones de recursos como `@XmlRes`
+        // (androidx.annotation), que en el ViTune original venían transitivas. `core-ktx` las
+        // arrastra. Gateado: `androidMain` solo existe cuando el target Android está activo.
+        if (enableAndroid) {
+            val androidMain by getting {
+                dependencies {
+                    implementation(libs.core.ktx)
+                }
+            }
+        }
     }
 }
 

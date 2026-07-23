@@ -2,6 +2,10 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     alias(libs.plugins.android.application)
+    // AGP 9 con `android.builtInKotlin=false` (ver gradle.properties) ya NO trae Kotlin integrado,
+    // así que el plugin base de Kotlin para Android hay que aplicarlo explícitamente. Sin esto,
+    // `:app` se queda sin la extensión `kotlin { }` (jvmToolchain, compilerOptions).
+    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.serialization)

@@ -37,9 +37,9 @@ import androidx.core.util.Consumer
 import app.vigroove.android.R
 import app.vigroove.android.preferences.AppearancePreferences
 import app.vigroove.compose.persist.findActivityNullable
-import app.vigroove.core.ui.utils.isAtLeastAndroid12
-import app.vigroove.core.ui.utils.isAtLeastAndroid7
-import app.vigroove.core.ui.utils.isAtLeastAndroid8
+import app.vigroove.core.ui.isAtLeastAndroid12
+import app.vigroove.core.ui.isAtLeastAndroid7
+import app.vigroove.core.ui.isAtLeastAndroid8
 
 private fun logError(throwable: Throwable) = Log.e("PipHandler", "An error occurred", throwable)
 

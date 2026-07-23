@@ -49,7 +49,7 @@ import app.vigroove.android.utils.semiBold
 import app.vigroove.core.data.utils.Version
 import app.vigroove.core.data.utils.version
 import app.vigroove.core.ui.LocalAppearance
-import app.vigroove.core.ui.utils.isAtLeastAndroid13
+import app.vigroove.core.ui.isAtLeastAndroid13
 import app.vigroove.core.ui.utils.isCompositionLaunched
 import app.vigroove.providers.github.GitHub
 import app.vigroove.providers.github.models.Release

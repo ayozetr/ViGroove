@@ -8,7 +8,7 @@ import android.content.IntentFilter
 import android.graphics.drawable.Icon
 import android.util.Log
 import androidx.core.content.ContextCompat
-import app.vigroove.core.ui.utils.isAtLeastAndroid6
+import app.vigroove.core.ui.isAtLeastAndroid6
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.fetchAndIncrement

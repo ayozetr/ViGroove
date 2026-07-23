@@ -51,6 +51,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -98,6 +99,7 @@ import app.vigroove.android.utils.toast
 import app.vigroove.compose.persist.LocalPersistMap
 import app.vigroove.compose.persist.PersistMap
 import app.vigroove.compose.preferences.PreferencesHolder
+import app.vigroove.compose.preferences.preferencesStorage
 import app.vigroove.core.ui.Darkness
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
@@ -107,8 +109,8 @@ import app.vigroove.core.ui.appearance
 import app.vigroove.core.ui.rippleConfiguration
 import app.vigroove.core.ui.shimmerTheme
 import app.vigroove.core.ui.utils.activityIntentBundle
-import app.vigroove.core.ui.utils.isAtLeastAndroid12
-import app.vigroove.core.ui.utils.isAtLeastAndroid17
+import app.vigroove.core.ui.isAtLeastAndroid12
+import app.vigroove.core.ui.isAtLeastAndroid17
 import app.vigroove.core.ui.utils.songBundle
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.bodies.BrowseBody
@@ -208,7 +210,7 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             darkness = darkness,
             fontFamily = fontFamily,
             materialAccentColor = Color(monet.getAccentColor(this@MainActivity)),
-            sampleBitmap = sampleBitmap,
+            image = sampleBitmap?.asImageBitmap(),
             applyFontPadding = applyFontPadding,
             thumbnailRoundness = thumbnailRoundness.dp
         )
@@ -600,4 +602,5 @@ object Dependencies {
     }
 }
 
-open class GlobalPreferencesHolder : PreferencesHolder(Dependencies.application, "preferences")
+open class GlobalPreferencesHolder :
+    PreferencesHolder(Dependencies.application.preferencesStorage("preferences"))

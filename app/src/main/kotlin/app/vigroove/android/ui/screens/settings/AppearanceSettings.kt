@@ -25,7 +25,7 @@ import app.vigroove.core.ui.Darkness
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.ThumbnailRoundness
 import app.vigroove.core.ui.googleFontsAvailable
-import app.vigroove.core.ui.utils.isAtLeastAndroid13
+import app.vigroove.core.ui.isAtLeastAndroid13
 
 @Route
 @Composable

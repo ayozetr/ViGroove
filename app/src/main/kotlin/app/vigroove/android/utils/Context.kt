@@ -21,8 +21,8 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.offline.DownloadService.sendAddDownload
 import app.vigroove.android.BuildConfig
-import app.vigroove.core.ui.utils.isAtLeastAndroid11
-import app.vigroove.core.ui.utils.isAtLeastAndroid6
+import app.vigroove.core.ui.isAtLeastAndroid11
+import app.vigroove.core.ui.isAtLeastAndroid6
 
 context(context: Context)
 inline fun <reified T> intent(): Intent = Intent(context, T::class.java)
