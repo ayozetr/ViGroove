@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.RandomAccessFile
 import java.net.StandardProtocolFamily
 import java.net.URI
 import java.net.UnixDomainSocketAddress
@@ -22,13 +23,17 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * **Discord Rich Presence nativa** (sin librerías): se conecta al socket IPC local del cliente de Discord
- * (`$XDG_RUNTIME_DIR/discord-ipc-N`, incl. rutas de Flatpak/Snap) usando `UnixDomainSocketAddress` del JDK,
- * hace el handshake con el [clientId] y publica el tema en reproducción como actividad **"Listening"** con
- * portada (`large_image` = URL de la carátula), título/artista y **barra de progreso** (timestamps).
+ * **Discord Rich Presence nativa** (sin librerías): se conecta al IPC local del cliente de Discord, hace el
+ * handshake con el [clientId] y publica el tema en reproducción como actividad **"Listening"** con portada
+ * (`large_image` = URL de la carátula), título/artista y **barra de progreso** (timestamps).
  *
- * Es tolerante: si Discord no está abierto reintenta cada 15 s; si el socket falla, se reconecta.
- * Protocolo de trama: `[opcode int32 LE][longitud int32 LE][JSON UTF-8]`.
+ * El **protocolo es el mismo en todas las plataformas** (`[opcode int32 LE][longitud int32 LE][JSON UTF-8]`);
+ * lo único que cambia es el transporte, abstraído en [Pipe]:
+ *   · **Linux/Mac:** socket Unix en `$XDG_RUNTIME_DIR/discord-ipc-N` (incl. rutas de Flatpak/Snap).
+ *   · **Windows:** named pipe `\\.\pipe\discord-ipc-N`. NO es otra API de Discord — es el MISMO IPC por otra
+ *     clase de tubería; en Java un named pipe se abre como un fichero (`RandomAccessFile` en modo "rw").
+ *
+ * Es tolerante: si Discord no está abierto reintenta cada 15 s; si la tubería falla, se reconecta.
  */
 object DiscordRpc {
     // Client ID de la aplicación "ViGroove" en el Discord Developer Portal (fijo para todos los usuarios).
@@ -37,7 +42,11 @@ object DiscordRpc {
 
     /** Nombre del art asset de esta app en el Discord Developer Portal. Tiene que existir ALLÍ, no aquí. */
     private const val SMALL_IMAGE_ASSET = "vigroove"
-    @Volatile private var channel: SocketChannel? = null
+
+    private val isWindows =
+        System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
+    @Volatile private var pipe: Pipe? = null
     @Volatile private var running = false
     private val http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(4)).build()
     private val externalCache = ConcurrentHashMap<String, String>() // URL de portada → "mp:external/…" (o "" si falló)
@@ -68,7 +77,7 @@ object DiscordRpc {
         // Mantiene la conexión (reintenta cada 15 s si Discord no está) y publica una vez al (re)conectar.
         scope.launch(Dispatchers.IO) {
             while (isActive && running) {
-                if (channel == null) {
+                if (pipe == null) {
                     if (!runCatching { connect() }.getOrDefault(false)) { delay(15_000); continue }
                     requestSend()
                 }
@@ -81,7 +90,7 @@ object DiscordRpc {
         // reciente (flanco de bajada). Esto arregla que un seek final se perdiera y que Discord descartara ráfagas.
         scope.launch(Dispatchers.IO) {
             while (isActive && running) {
-                if (!pendingSend || channel == null) { delay(150); continue }
+                if (!pendingSend || pipe == null) { delay(150); continue }
                 val since = System.currentTimeMillis() - lastSendAt
                 if (!forceImmediate && since < MIN_SEND_INTERVAL_MS) { delay(MIN_SEND_INTERVAL_MS - since); continue }
                 pendingSend = false
@@ -132,20 +141,22 @@ object DiscordRpc {
         running = false
         pendingSend = false
         forceImmediate = false
-        runCatching { channel?.close() }
-        channel = null
+        pipe?.close()
+        pipe = null
     }
 
     // ---- Conexión ----
     private fun connect(): Boolean {
-        val ch = openSocket() ?: return false
-        send(ch, 0, """{"v":1,"client_id":"$CLIENT_ID"}""") // handshake
-        if (readFrame(ch) == null) { runCatching { ch.close() }; return false } // espera READY
-        channel = ch
+        val p = openPipe() ?: return false
+        send(p, 0, """{"v":1,"client_id":"$CLIENT_ID"}""") // handshake
+        if (readFrame(p) == null) { p.close(); return false } // espera READY
+        pipe = p
         return true
     }
 
-    private fun openSocket(): SocketChannel? {
+    private fun openPipe(): Pipe? = if (isWindows) openWindowsPipe() else openUnixPipe()
+
+    private fun openUnixPipe(): Pipe? {
         val runtime = System.getenv("XDG_RUNTIME_DIR")?.takeIf { it.isNotBlank() } ?: "/run/user/1000"
         val bases = listOf(
             runtime,
@@ -161,14 +172,28 @@ object DiscordRpc {
                     connect(UnixDomainSocketAddress.of(path.toPath()))
                 }
             }.getOrNull()
-            if (ch != null) return ch
+            if (ch != null) return UnixPipe(ch)
+        }
+        return null
+    }
+
+    /**
+     * Windows: los sockets Unix no existen; Discord expone el IPC como named pipes numerados del 0 al 9 (uno
+     * por cliente abierto). `RandomAccessFile(..., "rw")` los abre como si fueran ficheros — es la vía estándar
+     * en la JVM — y si Discord no está, la ruta no existe y el `runCatching` deja probar el siguiente.
+     */
+    private fun openWindowsPipe(): Pipe? {
+        for (i in 0..9) {
+            val raf = runCatching { RandomAccessFile("""\\.\pipe\discord-ipc-$i""", "rw") }.getOrNull()
+                ?: continue
+            return WindowsPipe(raf)
         }
         return null
     }
 
     // ---- Publicación de la actividad ----
     private suspend fun sendActivity(controller: PlayerController) {
-        val ch = channel ?: return
+        val p = pipe ?: return
         // Snapshot COHERENTE de todo el estado en un mismo instante, ANTES de las llamadas HTTP lentas de la
         // portada. Así `item`, `pos` y `dur` pertenecen al mismo tema (sin mezclar el anterior con el nuevo en
         // un cambio de canción) y el ancla temporal queda ligada a ESTA lectura de la posición.
@@ -231,25 +256,65 @@ object DiscordRpc {
             val buttons = ""","buttons":[{"label":"Listen on ViGroove","url":"$GITHUB_URL"}]"""
             """{"cmd":"SET_ACTIVITY","args":{"pid":${pid()},"activity":{"type":2,"details":"$details","state":"$state"$timestamps$assets$buttons}},"nonce":"${UUID.randomUUID()}"}"""
         }
-        if (runCatching { send(ch, 1, json) }.isFailure) { runCatching { ch.close() }; channel = null }
+        if (runCatching { send(p, 1, json) }.isFailure) { p.close(); pipe = null }
     }
 
     // ---- Trama IPC ----
-    private fun send(ch: SocketChannel, opcode: Int, data: String) {
+    // El framing (opcode + longitud en little-endian, luego el JSON) es idéntico en socket Unix y named pipe;
+    // por eso `send`/`readFrame` hablan con [Pipe] y no saben de qué transporte cuelgan.
+    private fun send(pipe: Pipe, opcode: Int, data: String) {
         val bytes = data.toByteArray(Charsets.UTF_8)
-        val buf = ByteBuffer.allocate(8 + bytes.size).order(ByteOrder.LITTLE_ENDIAN)
-        buf.putInt(opcode); buf.putInt(bytes.size); buf.put(bytes); buf.flip()
-        while (buf.hasRemaining()) ch.write(buf)
+        val frame = ByteBuffer.allocate(8 + bytes.size).order(ByteOrder.LITTLE_ENDIAN)
+        frame.putInt(opcode); frame.putInt(bytes.size); frame.put(bytes)
+        pipe.write(frame.array())
     }
 
-    private fun readFrame(ch: SocketChannel): String? = runCatching {
-        val header = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
-        while (header.hasRemaining()) if (ch.read(header) < 0) return@runCatching null
-        header.flip(); header.int /* opcode */; val len = header.int
-        val body = ByteBuffer.allocate(len)
-        while (body.hasRemaining()) if (ch.read(body) < 0) return@runCatching null
-        String(body.array(), Charsets.UTF_8)
+    private fun readFrame(pipe: Pipe): String? = runCatching {
+        val header = ByteArray(8)
+        if (!pipe.readFully(header)) return@runCatching null
+        val bb = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        bb.int /* opcode */; val len = bb.int
+        val body = ByteArray(len)
+        if (!pipe.readFully(body)) return@runCatching null
+        String(body, Charsets.UTF_8)
     }.getOrNull()
+
+    /**
+     * Transporte del IPC de Discord. El framing es común; esto solo abstrae "escribe estos bytes" / "léeme
+     * exactamente estos bytes" para no duplicar `send`/`readFrame` por plataforma.
+     */
+    private interface Pipe {
+        fun write(bytes: ByteArray)
+        /** Lee EXACTAMENTE `buf.size` bytes; `false` si la tubería se cierra antes (EOF). */
+        fun readFully(buf: ByteArray): Boolean
+        fun close()
+    }
+
+    /** Linux/Mac: socket Unix bloqueante. Es el transporte de siempre, ahora tras la interfaz. */
+    private class UnixPipe(private val ch: SocketChannel) : Pipe {
+        override fun write(bytes: ByteArray) {
+            val buf = ByteBuffer.wrap(bytes)
+            while (buf.hasRemaining()) ch.write(buf)
+        }
+        override fun readFully(buf: ByteArray): Boolean {
+            val bb = ByteBuffer.wrap(buf)
+            while (bb.hasRemaining()) if (ch.read(bb) < 0) return false
+            return true
+        }
+        override fun close() { runCatching { ch.close() } }
+    }
+
+    /**
+     * Windows: named pipe abierto como fichero. `RandomAccessFile.write` va directo al descriptor (sin buffer
+     * intermedio, así que no hay que hacer flush) y `readFully(ByteArray)` ya lee exactamente lo pedido o lanza
+     * `EOFException` — que aquí se traduce a `false` para que `readFrame` trate el corte como desconexión.
+     */
+    private class WindowsPipe(private val raf: RandomAccessFile) : Pipe {
+        override fun write(bytes: ByteArray) = raf.write(bytes)
+        override fun readFully(buf: ByteArray): Boolean =
+            runCatching { raf.readFully(buf); true }.getOrDefault(false)
+        override fun close() { runCatching { raf.close() } }
+    }
 
     private fun pid(): Long = ProcessHandle.current().pid()
 
