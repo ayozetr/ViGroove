@@ -73,6 +73,7 @@
     <string name="now_playing">Jetzt spielt</string>
     <string name="enter_playlist_name_prompt">Name der Wiedergabeliste eingeben</string>
     <string name="new_playlist">Neue Wiedergabeliste</string>
+    <string name="import_playlist">Wiedergabeliste importieren</string>
     <string name="add_to_playlist">Zur Wiedergabeliste hinzufügen</string>
     <string name="go_to_album">Zum Album gehen</string>
     <string name="watch_on_youtube">Auf YouTube ansehen</string>
@@ -153,7 +154,7 @@
     <string name="view_album">Album ansehen</string>
     <string name="view_playlist">Wiedergabeliste ansehen</string>
     <string name="search_placeholder">Suchen…</string>
-    <string name="format_version_credits">v%1$s von Huizengek &amp; vfsfitvnm</string>
+    <string name="format_version_credits">v%1$s von ayozetr, Huizengek &amp; vfsfitvnm</string>
     <string name="social">Soziales</string>
     <string name="contact">Kontakt</string>
     <string name="github">GitHub</string>

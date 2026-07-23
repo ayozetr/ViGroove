@@ -73,6 +73,7 @@
     <string name="now_playing">Reproduciendo ahora</string>
     <string name="enter_playlist_name_prompt">Introduce el nombre de la lista de reproducción</string>
     <string name="new_playlist">Nueva lista de reproducción</string>
+    <string name="import_playlist">Importar lista</string>
     <string name="add_to_playlist">Añadir a la lista de reproducción</string>
     <string name="go_to_album">Ir al álbum</string>
     <string name="watch_on_youtube">Ver en YouTube</string>
@@ -153,7 +154,7 @@
     <string name="view_album">Ver álbum</string>
     <string name="view_playlist">Ver lista de reproducción</string>
     <string name="search_placeholder">Introduce un nombre</string>
-    <string name="format_version_credits">v%1$s por Huizengek y vfsfitvnm</string>
+    <string name="format_version_credits">v%1$s por ayozetr, Huizengek y vfsfitvnm</string>
     <string name="social">Social</string>
     <string name="contact">Contacto</string>
     <string name="github">GitHub</string>

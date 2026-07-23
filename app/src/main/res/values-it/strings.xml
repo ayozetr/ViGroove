@@ -82,6 +82,7 @@
 
     <string name="enter_playlist_name_prompt">Inserisci il nome della playlist</string>
     <string name="new_playlist">Nuova playlist</string>
+    <string name="import_playlist">Importa playlist</string>
     <string name="add_to_playlist">Aggiungi alla playlist</string>
 
     <string name="go_to_album">Vai all\'album</string>
@@ -179,7 +180,7 @@
     <string name="view_playlist">Visualizza playlist</string>
 
     <string name="search_placeholder">Inserisci un nome</string>
-    <string name="format_version_credits">v%1$s di Huizengek &amp; vfsfitvnm</string>
+    <string name="format_version_credits">v%1$s di ayozetr, Huizengek &amp; vfsfitvnm</string>
     <string name="social">Social</string>
     <string name="contact">Contatti</string>
     <string name="github">GitHub</string>
