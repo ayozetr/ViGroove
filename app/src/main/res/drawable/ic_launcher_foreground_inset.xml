@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  El foreground original llena todo el lienzo del adaptive-icon, así que la máscara del sistema
+  (círculo/squircle) lo recortaba y se veía "zoomeado". Este inset lo mete un 18% por lado, dejando
+  el logo dentro de la zona segura (~64% central) sin recorte. Se reutiliza en ic_launcher.xml y
+  ic_launcher_round.xml.
+-->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_foreground"
+    android:inset="18%" />
