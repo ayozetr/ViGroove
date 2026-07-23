@@ -240,5 +240,6 @@ dependencies {
     implementation(projects.providers.sponsorblock)
     implementation(projects.providers.translate)
     implementation(projects.core.data)
+    implementation(projects.core.musicimport)
     implementation(projects.core.ui)
 }

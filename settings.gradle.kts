@@ -53,6 +53,8 @@ include(":providers:translate")
 // ---------------------------------------------------------------------------
 include(":core:data")
 include(":core:database")
+// Import de playlists (Spotify/Apple/…): lógica compartida, sin la UI ni el guardado (eso es por plataforma).
+include(":core:musicimport")
 
 // App de escritorio (Compose for Desktop).
 include(":composeApp")

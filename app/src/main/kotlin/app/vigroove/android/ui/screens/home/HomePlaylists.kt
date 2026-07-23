@@ -74,6 +74,7 @@ fun HomePlaylists(
     val (colorPalette) = LocalAppearance.current
 
     var isCreatingANewPlaylist by rememberSaveable { mutableStateOf(false) }
+    var isImportingPlaylist by rememberSaveable { mutableStateOf(false) }
 
     if (isCreatingANewPlaylist) TextFieldDialog(
         hintText = stringResource(R.string.enter_playlist_name_prompt),
@@ -84,6 +85,7 @@ fun HomePlaylists(
             }
         }
     )
+    if (isImportingPlaylist) ImportPlaylistDialog(onDismiss = { isImportingPlaylist = false })
     var items by persistList<PlaylistPreview>("home/playlists")
     var pipedSessions by persist<Map<PipedSession, List<PipedPlaylistPreview>?>>("home/piped")
 
@@ -135,6 +137,11 @@ fun HomePlaylists(
                     SecondaryTextButton(
                         text = stringResource(R.string.new_playlist),
                         onClick = { isCreatingANewPlaylist = true }
+                    )
+
+                    SecondaryTextButton(
+                        text = stringResource(R.string.import_playlist),
+                        onClick = { isImportingPlaylist = true }
                     )
 
                     Spacer(modifier = Modifier.weight(1f))
