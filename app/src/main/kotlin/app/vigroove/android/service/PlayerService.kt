@@ -125,7 +125,7 @@ import app.vigroove.providers.innertube.utils.from
 import app.vigroove.providers.sponsorblock.SponsorBlock
 import app.vigroove.providers.sponsorblock.models.Action
 import app.vigroove.providers.sponsorblock.models.Category
-import app.vigroove.providers.sponsorblock.requests.segments
+import app.vigroove.providers.sponsorblock.requests.segmentsByHash
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -737,7 +737,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     ?.takeIf { it.isNotBlank() } ?: return@collectLatest
 
                 SponsorBlock
-                    .segments(videoId)
+                    // Endpoint por hash de prefijo: no manda el videoID en claro a sponsor.ajay.app.
+                    .segmentsByHash(videoId)
                     ?.onSuccess { segments ->
                         poiTimestamp =
                             segments.find { it.category == Category.PoiHighlight }?.start?.inWholeMilliseconds

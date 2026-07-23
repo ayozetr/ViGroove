@@ -27,8 +27,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -66,8 +68,12 @@ import app.vigroove.android.utils.windowState
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.px
+import app.vigroove.providers.deezer.Deezer
+import app.vigroove.providers.deezer.requests.highResCover
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.UnknownHostException
 import java.nio.channels.UnresolvedAddressException
 
@@ -171,9 +177,23 @@ fun Thumbnail(
         ) {
             var height by remember { mutableIntStateOf(0) }
 
+            // Miniatura que ya trae el tema (YouTube, reescalada). Es el **fallback**.
+            val bundledThumbnail = currentWindow.mediaItem.mediaMetadata.artworkUri
+                ?.thumbnail((Dimensions.thumbnails.player.song - 64.dp).px)
+
+            // Carátula hi-res de Deezer (1000×1000), mejor que la miniatura de YouTube. Se resuelve en
+            // segundo plano; hasta que llega (o si falla / es un tema local) se usa `bundledThumbnail`.
+            var hiResCover by remember(currentWindow.mediaItem.mediaId) { mutableStateOf<String?>(null) }
+            LaunchedEffect(currentWindow.mediaItem.mediaId) {
+                if (currentWindow.mediaItem.isLocal) return@LaunchedEffect
+                val metadata = currentWindow.mediaItem.mediaMetadata
+                hiResCover = withContext(Dispatchers.IO) {
+                    Deezer.highResCover(metadata.artist?.toString(), metadata.title?.toString())
+                }
+            }
+
             AsyncImage(
-                model = currentWindow.mediaItem.mediaMetadata.artworkUri
-                    ?.thumbnail((Dimensions.thumbnails.player.song - 64.dp).px),
+                model = hiResCover ?: bundledThumbnail,
                 placeholder = painterResource(id = R.drawable.ic_launcher_foreground),
                 error = painterResource(id = R.drawable.ic_launcher_foreground),
                 contentDescription = null,

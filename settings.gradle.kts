@@ -39,6 +39,7 @@ val enableAndroid = providers.gradleProperty("vigroove.enableAndroid").orNull.to
 // ---------------------------------------------------------------------------
 include(":ktor-client-brotli")
 include(":providers:common")
+include(":providers:deezer")
 include(":providers:github")
 include(":providers:innertube")
 include(":providers:kugou")
