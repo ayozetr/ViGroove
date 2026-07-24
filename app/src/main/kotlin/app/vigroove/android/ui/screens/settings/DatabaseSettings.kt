@@ -91,8 +91,12 @@ fun DatabaseSettings() = with(DataPreferences) {
         if (uri == null) return@rememberLauncherForActivityResult
 
         query {
-            context.applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
-                HistorySync.export(output)
+            // runCatching: un fallo de IO (almacenamiento lleno, stream cerrado) no debe subir sin capturar
+            // por el executor de queries y tumbar la app.
+            runCatching {
+                context.applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
+                    HistorySync.export(output)
+                }
             }
         }
     }

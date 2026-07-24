@@ -1,7 +1,7 @@
 package app.vigroove.android.sync
 
 import app.vigroove.android.Database
-import app.vigroove.android.internal
+import app.vigroove.android.DatabaseDependency
 import app.vigroove.android.models.Event
 import app.vigroove.android.models.Song
 import kotlinx.serialization.Serializable
@@ -91,19 +91,28 @@ object HistorySync {
         val snapshot = json.decodeFromString(Snapshot.serializer(), text)
         val songById = snapshot.songs.associateBy { it.id }
 
-        // runInTransaction (síncrono, sobre el hilo llamante) para que los contadores sean fiables y las
-        // lecturas de eventExists vean lo ya insertado en esta misma tanda (dedup también intra-snapshot).
-        return Database.internal.runInTransaction(
+        // La transacción y todas las queries van sobre la MISMA instancia de Room (la actual). Si se cogiera
+        // `Database` (el companion, que captura la instancia al inicializarse) tras un "Reload app internals"
+        // que reconstruye la BD, la transacción y los inserts irían en instancias distintas y se perdería la
+        // atomicidad. runInTransaction es síncrono en el hilo llamante → contadores fiables y read-your-writes.
+        val db = DatabaseDependency.instance
+        val dao = db.database
+        return db.runInTransaction(
             Callable {
                 var newSongs = 0
                 var newEvents = 0
                 snapshot.events.forEach { e ->
-                    if (Database.eventExists(e.songId, e.timestamp)) return@forEach
-                    // Inserta primero la canción referenciada (IGNORE si ya existe) para que la FK aguante.
-                    songById[e.songId]?.let { s ->
-                        if (Database.insert(s.toSong()) != -1L) newSongs++
+                    if (dao.eventExists(e.songId, e.timestamp)) return@forEach
+                    val song = songById[e.songId]
+                    if (song != null) {
+                        // Inserta primero la canción referenciada (IGNORE si ya existe) para que la FK aguante.
+                        if (dao.insert(song.toSong()) != -1L) newSongs++
+                    } else if (!dao.songExists(e.songId)) {
+                        // Evento huérfano (su canción no está ni en el snapshot ni en la BD): se salta en vez
+                        // de violar la FK — que con INSERT OR IGNORE NO se suprime — y abortar TODA la fusión.
+                        return@forEach
                     }
-                    Database.insert(e.toEvent())
+                    dao.insert(e.toEvent())
                     newEvents++
                 }
                 MergeResult(

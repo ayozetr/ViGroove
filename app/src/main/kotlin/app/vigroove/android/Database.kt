@@ -328,12 +328,14 @@ interface DatabaseAccessor {
     fun album(id: String): Flow<Album?>
 
     // Álbum al que pertenece una canción (one-shot, para resolver la portada del disco en el player como hace
-    // el escritorio). Puede haber varios mapeos; se coge el primero.
+    // el escritorio). Puede haber varios mapeos; el ORDER BY lo hace determinista (si no, LIMIT 1 devolvía una
+    // fila arbitraria que podía cambiar entre ejecuciones → la portada del player bailaba).
     @Query(
         """
         SELECT Album.* FROM Album
         JOIN SongAlbumMap ON Album.id = SongAlbumMap.albumId
         WHERE SongAlbumMap.songId = :songId
+        ORDER BY SongAlbumMap.position IS NULL, SongAlbumMap.position, Album.id
         LIMIT 1
         """
     )
@@ -716,6 +718,9 @@ interface DatabaseAccessor {
 
     @Query("SELECT EXISTS(SELECT 1 FROM Event WHERE songId = :songId AND timestamp = :timestamp)")
     fun eventExists(songId: String, timestamp: Long): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM Song WHERE id = :songId)")
+    fun songExists(songId: String): Boolean
 
     // ---- Resumen de escucha (el "Wrapped/Recap", nombre pendiente). Todo se calcula sobre la tabla `Event`
     //      por rango de fechas [from, to) — así se acota por año sin tocar el esquema. `playTimeMs`/`playCount`
