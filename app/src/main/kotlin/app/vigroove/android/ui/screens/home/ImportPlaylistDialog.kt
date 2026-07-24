@@ -368,15 +368,21 @@ private fun ColumnScope.ReviewList(
                 // Los repetidos se quitan AQUÍ, no se dejan para que los ignore la base de datos: así lo
                 // que se guarda es exactamente lo que dice el botón, y `position` en `SongPlaylistMap`
                 // queda correlativo en vez de con huecos donde cayó cada duplicado.
-                val chosen = indices.mapNotNull { i -> if (i in duplicates) null else songAt(i) }
-                // `transaction {}` corre en el executor de escritura de Room (fuera del hilo de UI). Crea la
-                // playlist, inserta cada tema emparejado (su MediaItem de YouTube) y lo mapea en orden.
+                // Solo temas con videoId: `asMediaItem` hace `videoId!!`, así que uno nulo (raro, pero posible)
+                // reventaría dentro de la transacción con un NPE.
+                val chosen = indices.mapNotNull { i ->
+                    if (i in duplicates) null else songAt(i)?.takeIf { it.info?.endpoint?.videoId != null }
+                }
+                // `transaction {}` corre en el executor de escritura de Room (fuera del hilo de UI). El
+                // `runCatching` evita que un insert que falle tumbe la app en ese hilo (el diálogo ya se cerró).
                 transaction {
-                    val playlistId = Database.insert(Playlist(name = info.name, thumbnail = info.coverUrl))
-                    chosen.forEachIndexed { position, songItem ->
-                        val mediaItem = songItem.asMediaItem
-                        Database.insert(mediaItem)
-                        Database.insert(SongPlaylistMap(mediaItem.mediaId, playlistId, position))
+                    runCatching {
+                        val playlistId = Database.insert(Playlist(name = info.name, thumbnail = info.coverUrl))
+                        chosen.forEachIndexed { position, songItem ->
+                            val mediaItem = songItem.asMediaItem
+                            Database.insert(mediaItem)
+                            Database.insert(SongPlaylistMap(mediaItem.mediaId, playlistId, position))
+                        }
                     }
                 }
                 onDismiss()

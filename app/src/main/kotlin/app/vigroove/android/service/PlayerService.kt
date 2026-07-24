@@ -475,10 +475,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             }
         }
 
-        // El recuento de escuchas (la base del Wrapped/recap) solo cuenta si el tema sonó **de verdad**:
-        // al menos 20 s, no un skip de paso. El tiempo total de arriba sí cuenta desde 5 s, para no perder
-        // minutos escuchados. 20_000 = umbral pedido (15-20 s); subir/bajar aquí si se quiere más/menos estricto.
-        if (!DataPreferences.pauseHistory && totalPlayTimeMs >= 20_000) {
+        // Se registra el Event desde 5 s (arriba): esta tabla alimenta el **historial** y las
+        // recomendaciones/trending, que NO deben perder las escuchas cortas. El umbral de "escucha real"
+        // (20 s) para el recuento del Grooveback se aplica en las queries `stats*` (filtran `playTime`), no aquí.
+        if (!DataPreferences.pauseHistory) {
             query {
                 runCatching {
                     Database.insert(
@@ -584,8 +584,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         .setTitle(mediaItem.mediaMetadata.title)
                         .setSubtitle(mediaItem.mediaMetadata.artist)
                         // Reescalada: en la cola de Android Auto (y la pantalla de bloqueo) el `artworkUri`
-                        // crudo es la miniatura de ~120 px y se veía borrosa.
-                        .setIconUri(mediaItem.mediaMetadata.artworkUri.thumbnail(512))
+                        // crudo es la miniatura de ~120 px y se veía borrosa. El `?.` es necesario: sin él,
+                        // `Uri?.thumbnail` hace toString() sobre null y produce el URI literal "null".
+                        .setIconUri(mediaItem.mediaMetadata.artworkUri?.thumbnail(512))
                         .build(),
                     (index + startIndex).toLong()
                 )
@@ -680,9 +681,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         runCatching { loudnessEnhancer?.release() }; loudnessEnhancer = null
         runCatching { bassBoost?.release() }; bassBoost = null
         runCatching { reverb?.release() }; reverb = null
-        maybeBassBoost()   // recrea graves (y, si están off, encadena la normalización)
+        maybeBassBoost()   // recrea graves; si están OFF, ya encadena maybeNormalizeVolume() dentro
         maybeReverb()
-        maybeNormalizeVolume()
+        if (PlayerPreferences.bassBoost) maybeNormalizeVolume()  // si están ON, maybeBassBoost no la llamó
     }
 
     private fun maybeNormalizeVolume() {

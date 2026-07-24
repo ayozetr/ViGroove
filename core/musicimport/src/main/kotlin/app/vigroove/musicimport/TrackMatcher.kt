@@ -51,10 +51,15 @@ object TrackMatcher {
 
     /** 15 puntos por cada palabra prohibida que trae el candidato y el tema no pedía. */
     private fun forbiddenPenalty(candTitleSlug: String, trackTitleSlug: String): Double {
+        // Comparación por PALABRA, no por subcadena: con `contains` a secas, "Alive" contenía "live" (y no se
+        // penalizaba un directo real), y "Discover" disparaba "cover" por error. Se rodea de espacios y se busca
+        // " palabra " — vale igual para las entradas de una palabra y las de dos ("bass boost", "sped up").
+        val cand = " $candTitleSlug "
+        val track = " $trackTitleSlug "
         var penalty = 0.0
         for (word in FORBIDDEN_WORDS) {
             val w = slug(word)
-            if (w.isNotEmpty() && candTitleSlug.contains(w) && !trackTitleSlug.contains(w)) penalty += 15.0
+            if (w.isNotEmpty() && cand.contains(" $w ") && !track.contains(" $w ")) penalty += 15.0
         }
         return penalty
     }
@@ -87,12 +92,13 @@ object TrackMatcher {
         if (artistSlug.isEmpty()) return 0.0
         val candTokens = slug("$candArtists $candTitle").split(' ').filter { it.isNotEmpty() }.toSet()
         val primarySlug = slug(ARTIST_SPLIT_RE.split(cleaned).firstOrNull().orEmpty())
-        // Cuentas/marcas que pegan el nombre ("ElAlfaElJefeTV", "DrakeVEVO"): los tokens no cuadran,
-        // pero el artista sin espacios es subcadena. Se exige ≥5 para que nombres cortos no casen por azar.
+        // Cuentas/marcas que pegan el nombre ("ElAlfaElJefeTV", "DrakeVEVO"): los tokens no cuadran, pero el
+        // artista sin espacios va **al principio** del nombre del canal. Se usa `startsWith`, no `contains`:
+        // con `contains`, "adele" (5) casaba dentro de "madeleinepeyroux" y forzaba un 100 al artista erróneo.
         val blob = slug(candArtists).replace(" ", "")
         for (variant in listOf(artistSlug, primarySlug)) {
             val despaced = variant.replace(" ", "")
-            if (despaced.length >= 5 && blob.contains(despaced)) return 100.0
+            if (despaced.length >= 5 && blob.startsWith(despaced)) return 100.0
         }
         return maxOf(
             coverage(artistSlug, candTokens),

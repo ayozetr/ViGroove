@@ -699,24 +699,26 @@ interface DatabaseAccessor {
     @Query("SELECT COALESCE(SUM(playTime), 0) FROM Event WHERE timestamp >= :from AND timestamp < :to")
     fun statsTotalPlayTime(from: Long, to: Long): Flow<Long>
 
-    @Query("SELECT COUNT(*) FROM Event WHERE timestamp >= :from AND timestamp < :to")
-    fun statsPlayCount(from: Long, to: Long): Flow<Int>
+    // `minPlayTime`: solo cuentan como "escucha real" los eventos de ≥20 s (un skip no cuenta). El tiempo
+    // total (arriba) y el desglose por mes NO filtran, para no perder minutos escuchados.
+    @Query("SELECT COUNT(*) FROM Event WHERE timestamp >= :from AND timestamp < :to AND playTime >= :minPlayTime")
+    fun statsPlayCount(from: Long, to: Long, minPlayTime: Long = 20_000): Flow<Int>
 
-    @Query("SELECT COUNT(DISTINCT songId) FROM Event WHERE timestamp >= :from AND timestamp < :to")
-    fun statsDistinctSongs(from: Long, to: Long): Flow<Int>
+    @Query("SELECT COUNT(DISTINCT songId) FROM Event WHERE timestamp >= :from AND timestamp < :to AND playTime >= :minPlayTime")
+    fun statsDistinctSongs(from: Long, to: Long, minPlayTime: Long = 20_000): Flow<Int>
 
     @Query(
         """
         SELECT Song.*, COUNT(*) AS playCount, SUM(Event.playTime) AS playTimeMs
         FROM Event
         JOIN Song ON Song.id = Event.songId
-        WHERE Event.timestamp >= :from AND Event.timestamp < :to
+        WHERE Event.timestamp >= :from AND Event.timestamp < :to AND Event.playTime >= :minPlayTime
         GROUP BY Event.songId
         ORDER BY playCount DESC, playTimeMs DESC
         LIMIT :limit
         """
     )
-    fun statsTopSongs(from: Long, to: Long, limit: Int = 10): Flow<List<StatSong>>
+    fun statsTopSongs(from: Long, to: Long, limit: Int = 10, minPlayTime: Long = 20_000): Flow<List<StatSong>>
 
     @Query(
         """
@@ -724,13 +726,13 @@ interface DatabaseAccessor {
         FROM Event
         JOIN SongArtistMap ON SongArtistMap.songId = Event.songId
         JOIN Artist ON Artist.id = SongArtistMap.artistId
-        WHERE Event.timestamp >= :from AND Event.timestamp < :to
+        WHERE Event.timestamp >= :from AND Event.timestamp < :to AND Event.playTime >= :minPlayTime
         GROUP BY Artist.id
         ORDER BY playTimeMs DESC, playCount DESC
         LIMIT :limit
         """
     )
-    fun statsTopArtists(from: Long, to: Long, limit: Int = 10): Flow<List<StatArtist>>
+    fun statsTopArtists(from: Long, to: Long, limit: Int = 10, minPlayTime: Long = 20_000): Flow<List<StatArtist>>
 
     @Query(
         """
@@ -738,13 +740,13 @@ interface DatabaseAccessor {
         FROM Event
         JOIN SongAlbumMap ON SongAlbumMap.songId = Event.songId
         JOIN Album ON Album.id = SongAlbumMap.albumId
-        WHERE Event.timestamp >= :from AND Event.timestamp < :to
+        WHERE Event.timestamp >= :from AND Event.timestamp < :to AND Event.playTime >= :minPlayTime
         GROUP BY Album.id
         ORDER BY playTimeMs DESC, playCount DESC
         LIMIT :limit
         """
     )
-    fun statsTopAlbums(from: Long, to: Long, limit: Int = 10): Flow<List<StatAlbum>>
+    fun statsTopAlbums(from: Long, to: Long, limit: Int = 10, minPlayTime: Long = 20_000): Flow<List<StatAlbum>>
 
     // Tiempo por mes (el `strftime` local respeta la zona horaria del dispositivo). Se agrupa en estaciones
     // en la capa de UI para la tendencia por temporada.
