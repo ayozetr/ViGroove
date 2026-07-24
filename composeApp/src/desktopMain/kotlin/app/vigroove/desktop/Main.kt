@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -49,6 +50,7 @@ import app.vigroove.nav.Navigator
 import app.vigroove.player.LocalPlayerController
 import app.vigroove.player.VlcjPlayerController
 import com.valentinilk.shimmer.LocalShimmerTheme
+import org.jetbrains.skia.Image as SkiaImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,6 +79,17 @@ private fun ui() = application {
     // Configura el disk cache de Coil (portadas) en ruta conocida, para poder medirlo/borrarlo desde Ajustes.
     remember { app.vigroove.desktop.data.CacheManager.configureImageLoader() }
     val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+
+    // Icono de la ventana: sin esto el gestor de ventanas muestra el logo por defecto de Java/Compose en la
+    // barra de título y el panel. Se carga `vigroove.png` (el mismo del empaquetado) del classpath; si algo
+    // fallara, se queda a null y no rompe el arranque.
+    val appIcon = remember {
+        runCatching {
+            Thread.currentThread().contextClassLoader
+                ?.getResourceAsStream("vigroove.png")
+                ?.use { BitmapPainter(SkiaImage.makeFromEncoded(it.readBytes()).toComposeImageBitmap()) }
+        }.getOrNull()
+    }
 
     // Construir el reproductor es lo ÚNICO que puede tumbar la app antes de pintar nada: si falta libVLC,
     // `AudioPlayerComponent()` lanza `UnsatisfiedLinkError` dentro del `init` y el proceso muere **sin
@@ -134,6 +147,7 @@ private fun ui() = application {
     Window(
         onCloseRequest = { app.vigroove.player.MprisService.stop(); controller.release(); exitApplication() },
         title = "ViGroove",
+        icon = appIcon,
         // Espacio = play/pausa global. Va en `onPreviewKeyEvent` (fase descendente) para adelantarse al
         // botón "siguiente" enfocado, que si no captura el Espacio como click. Se ignora en la búsqueda,
         // donde el Espacio debe poder escribirse en el campo de texto.
