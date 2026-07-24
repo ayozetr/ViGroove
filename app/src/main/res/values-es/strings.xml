@@ -285,6 +285,15 @@
     <string name="restore">Restaurar copia de seguridad</string>
     <string name="restore_warning">Los datos existentes se sobrescribirán.\nViGroove se cerrará automáticamente después de restaurar la base de datos.</string>
     <string name="restore_description">Importar la base de datos desde el almacenamiento externo</string>
+    <string name="history_sync">Sincronización de historial</string>
+    <string name="history_sync_description">Fusiona tu historial de reproducción entre dispositivos. Exporta un fichero aquí y fúndelo en otro dispositivo — nunca se sobrescribe nada.</string>
+    <string name="history_export">Exportar historial</string>
+    <string name="history_export_description">Guarda una copia fusionable de tu historial de reproducción</string>
+    <string name="history_merge">Fusionar historial</string>
+    <string name="history_merge_description">Importa el historial de otro dispositivo (solo añade lo que falta)</string>
+    <string name="history_merge_done">Fusionadas %1$d escuchas nuevas</string>
+    <string name="history_merge_up_to_date">El historial ya está al día</string>
+    <string name="history_merge_failed">No se pudo leer ese fichero de historial</string>
     <string name="other">Otros</string>
     <string name="android_auto">Android Auto</string>
     <string name="android_auto_description">Habilitar soporte para Android Auto</string>

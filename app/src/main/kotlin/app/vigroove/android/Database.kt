@@ -694,6 +694,17 @@ interface DatabaseAccessor {
     @Query("DELETE FROM Event WHERE songId = :songId")
     fun clearEventsFor(songId: String)
 
+    // ---- Sync entre dispositivos: el historial es un conjunto de Events append-only. `allEventsForSync`
+    //      vuelca todos los eventos con su Song (necesaria para respetar la FK al fusionar en otro
+    //      dispositivo); `eventExists` deja fusionar solo los que faltan, dedup por (songId, timestamp)
+    //      sin tocar el esquema (nada de índice único → nada de migración). Ver HistorySync.
+    @Transaction
+    @Query("SELECT * FROM Event ORDER BY timestamp ASC")
+    fun allEventsForSync(): List<EventWithSong>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM Event WHERE songId = :songId AND timestamp = :timestamp)")
+    fun eventExists(songId: String, timestamp: Long): Boolean
+
     // ---- Resumen de escucha (el "Wrapped/Recap", nombre pendiente). Todo se calcula sobre la tabla `Event`
     //      por rango de fechas [from, to) — así se acota por año sin tocar el esquema. `playTimeMs`/`playCount`
     //      son columnas agregadas que se mapean a los data class Stat* (@Embedded entidad + esos dos campos).

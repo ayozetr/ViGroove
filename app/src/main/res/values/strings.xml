@@ -279,6 +279,15 @@
     <string name="restore">Restore</string>
     <string name="restore_warning">Existing data will be overwritten.\nViGroove will automatically close itself after restoring the database.</string>
     <string name="restore_description">Import the database from the external storage</string>
+    <string name="history_sync">History sync</string>
+    <string name="history_sync_description">Merge your listening history across devices. Export a file here, then merge it on another device — nothing is ever overwritten.</string>
+    <string name="history_export">Export history</string>
+    <string name="history_export_description">Save a mergeable copy of your listening history</string>
+    <string name="history_merge">Merge history</string>
+    <string name="history_merge_description">Import listening history from another device (only adds what is missing)</string>
+    <string name="history_merge_done">Merged %1$d new plays</string>
+    <string name="history_merge_up_to_date">History already up to date</string>
+    <string name="history_merge_failed">Could not read that history file</string>
     <string name="other">Other</string>
     <string name="android_auto">Android Auto</string>
     <string name="android_auto_description">Enable Android Auto support</string>

@@ -2,6 +2,8 @@ package app.vigroove.android.ui.screens.settings
 
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -18,6 +20,7 @@ import app.vigroove.android.internal
 import app.vigroove.android.preferences.DataPreferences
 import app.vigroove.android.query
 import app.vigroove.android.service.PlayerService
+import app.vigroove.android.sync.HistorySync
 import app.vigroove.android.transaction
 import app.vigroove.android.ui.screens.Route
 import app.vigroove.android.utils.intent
@@ -77,6 +80,40 @@ fun DatabaseSettings() = with(DataPreferences) {
             }
 
             exitProcess(0)
+        }
+    }
+
+    // Sync de historial: export/merge fusionable (unión de Events, dedup por songId+timestamp). A diferencia
+    // del restore de arriba —que sobrescribe la BD entera— esto solo añade lo que falta y no borra nada.
+    val exportHistoryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(mimeType = "application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+
+        query {
+            context.applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
+                HistorySync.export(output)
+            }
+        }
+    }
+
+    val mergeHistoryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+
+        query {
+            val message = runCatching {
+                context.applicationContext.contentResolver.openInputStream(uri)?.use { input ->
+                    HistorySync.merge(input)
+                }
+            }.getOrNull()?.let { result ->
+                if (result.newEvents > 0)
+                    context.getString(R.string.history_merge_done, result.newEvents)
+                else context.getString(R.string.history_merge_up_to_date)
+            } ?: context.getString(R.string.history_merge_failed)
+
+            Handler(Looper.getMainLooper()).post { context.toast(message) }
         }
     }
 
@@ -173,6 +210,40 @@ fun DatabaseSettings() = with(DataPreferences) {
                                 "application/x-sqlite3",
                                 "application/octet-stream"
                             )
+                        )
+                    } catch (_: ActivityNotFoundException) {
+                        context.toast(errorMsg)
+                    }
+                }
+            )
+        }
+        SettingsGroup(
+            title = stringResource(R.string.history_sync),
+            description = stringResource(R.string.history_sync_description)
+        ) {
+            val errorMsg = stringResource(R.string.no_file_chooser_installed)
+
+            SettingsEntry(
+                title = stringResource(R.string.history_export),
+                text = stringResource(R.string.history_export_description),
+                onClick = {
+                    val dateFormat = SimpleDateFormat("yyyyMMddHHmmss", Locale.getDefault())
+
+                    try {
+                        exportHistoryLauncher.launch("ViGroove_history_${dateFormat.format(Date())}.json")
+                    } catch (_: ActivityNotFoundException) {
+                        context.toast(errorMsg)
+                    }
+                }
+            )
+
+            SettingsEntry(
+                title = stringResource(R.string.history_merge),
+                text = stringResource(R.string.history_merge_description),
+                onClick = {
+                    try {
+                        mergeHistoryLauncher.launch(
+                            arrayOf("application/json", "application/octet-stream")
                         )
                     } catch (_: ActivityNotFoundException) {
                         context.toast(errorMsg)
