@@ -309,12 +309,16 @@ object MusicImport {
     private fun deezerJson(url: String): JsonElement {
         // Solo se siguen URLs de la propia API (el campo `next` viene de la respuesta).
         if (!url.startsWith("https://api.deezer.com/")) throw MusicImportException("Unexpected Deezer URL.")
+        // Se reserva un "slot" temporal bajo el lock (solo aritmética) y se duerme FUERA de él. Así el gate
+        // no queda bloqueado mientras un hilo espera su turno: el espaciado entre peticiones sigue siendo
+        // DEEZER_MIN_INTERVAL_MS, pero varios hilos pueden estar esperando su slot a la vez.
+        val slot: Long
         synchronized(deezerGate) {
-            val now = System.currentTimeMillis()
-            val wait = deezerNextAt - now
-            if (wait > 0) Thread.sleep(wait)
-            deezerNextAt = System.currentTimeMillis() + DEEZER_MIN_INTERVAL_MS
+            slot = maxOf(System.currentTimeMillis(), deezerNextAt)
+            deezerNextAt = slot + DEEZER_MIN_INTERVAL_MS
         }
+        val wait = slot - System.currentTimeMillis()
+        if (wait > 0) Thread.sleep(wait)
         return getJson(url)
     }
 
