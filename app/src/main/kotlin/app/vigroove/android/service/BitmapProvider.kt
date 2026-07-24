@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
+import app.vigroove.android.Database
 import app.vigroove.android.utils.CoverArt
 import coil3.imageLoader
 import coil3.request.Disposable
@@ -72,6 +73,7 @@ class BitmapProvider(
         uri: Uri?,
         artist: String? = null,
         title: String? = null,
+        mediaId: String? = null,
         onDone: (Bitmap) -> Unit = { }
     ) {
         if (lastUri == uri) {
@@ -89,14 +91,18 @@ class BitmapProvider(
 
         currentTask?.dispose()
         // Se resuelve la mejor portada con CoverArt (mismo orden que el player): la propia del tema si es
-        // reescalable, y Deezer solo si es una miniatura cruda no reescalable. Solo se consulta a Deezer si
-        // la portada es remota (http/https); las locales (content/file) se quedan con la suya.
+        // reescalable, luego la del álbum del tema (como el escritorio), y Deezer por artista+título como
+        // último recurso. El álbum se busca en la BD dentro de esta corrutina de IO (no en el hilo UI).
+        // Solo se consulta a Deezer si la portada es remota (http/https); las locales se quedan con la suya.
         scope.launch {
+            val album = mediaId?.let { runCatching { Database.albumOfSong(it) }.getOrNull() }
             val resolved = CoverArt.resolve(
                 artworkUri = uri.toString(),
                 artist = artist,
                 title = title,
                 size = getBitmapSize(),
+                albumTitle = album?.title,
+                albumArtist = album?.authorsText ?: artist,
                 allowRemoteLookup = uri.scheme?.startsWith("http") == true
             )
             val data = resolved?.toUri() ?: uri

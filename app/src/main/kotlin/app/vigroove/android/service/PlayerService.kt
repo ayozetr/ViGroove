@@ -1040,7 +1040,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         bitmapProvider.load(
             uri = mediaMetadata.artworkUri,
             artist = mediaMetadata.artist?.toString(),
-            title = mediaMetadata.title?.toString()
+            title = mediaMetadata.title?.toString(),
+            mediaId = player.currentMediaItem?.mediaId
         ) {
             maybeShowSongCoverInLockScreen()
             updateNotification()
