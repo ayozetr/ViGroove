@@ -36,21 +36,22 @@ object QueuePersistence {
                     .append(field(it.albumId)).append('\t')
                     .append(field(it.artistId)).append('\n')
             }
-            // Escritura atómica: se escribe a un `.tmp` y se renombra encima. Si el proceso muere a mitad
-            // (p. ej. el shutdown hook de apagar el equipo), el `queue.tsv` anterior queda intacto en vez
-            // de truncado a medias y sin poder restaurar la cola.
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(sb.toString())
-            runCatching {
-                Files.move(
-                    tmp.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING
-                )
-            }.onFailure {
-                // Algunos sistemas de ficheros no soportan ATOMIC_MOVE con REPLACE: move normal.
-                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            // Escritura atómica: se escribe a un `.tmp` ÚNICO y se renombra encima. Si el proceso muere a
+            // mitad (p. ej. el shutdown hook de apagar el equipo), el `queue.tsv` anterior queda intacto en
+            // vez de truncado. El tmp es único por llamada (createTempFile) porque `save` se llama desde
+            // varios hilos (el colector de la cola, pause(), release()/shutdown-hook): con un nombre fijo,
+            // dos guardados solapados escribían el MISMO fichero y el segundo move petaba o dejaba basura.
+            val tmp = Files.createTempFile(file.parentFile.toPath(), "queue", ".tmp")
+            try {
+                Files.writeString(tmp, sb.toString())
+                runCatching {
+                    Files.move(tmp, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                }.onFailure {
+                    // Algunos sistemas de ficheros no soportan ATOMIC_MOVE con REPLACE: move normal.
+                    Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                Files.deleteIfExists(tmp) // si el move tuvo éxito ya no existe; si falló, no dejamos huérfano
             }
         }
     }
