@@ -1,6 +1,8 @@
 package app.vigroove.player
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import app.vigroove.core.data.AppDirs
 
 /** Cola restaurada desde disco: temas + índice actual + posición (ms) del tema. */
@@ -34,7 +36,22 @@ object QueuePersistence {
                     .append(field(it.albumId)).append('\t')
                     .append(field(it.artistId)).append('\n')
             }
-            file.writeText(sb.toString())
+            // Escritura atómica: se escribe a un `.tmp` y se renombra encima. Si el proceso muere a mitad
+            // (p. ej. el shutdown hook de apagar el equipo), el `queue.tsv` anterior queda intacto en vez
+            // de truncado a medias y sin poder restaurar la cola.
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(sb.toString())
+            runCatching {
+                Files.move(
+                    tmp.toPath(),
+                    file.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+            }.onFailure {
+                // Algunos sistemas de ficheros no soportan ATOMIC_MOVE con REPLACE: move normal.
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
         }
     }
 
