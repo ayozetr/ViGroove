@@ -11,7 +11,7 @@ import java.text.Normalizer
 internal object Matching {
     // Marcadores que delatan un recopilatorio, karaoke, remix o directo — evitamos su carátula si hay algo mejor.
     private val badMarkers = listOf(
-        "exitos", "grandes exitos", "greatest hits", " hits", "best of", "lo mejor", "ultimate",
+        "exitos", "greatest hits", "hits", "best of", "lo mejor", "ultimate",
         "coleccion", "collection", "favoritas", "karaoke", "tribute", "popularizado", "made popular",
         "originally performed", "ameritz", "party tyme", "remix", "en vivo", "live at", "instrumental"
     )
@@ -23,9 +23,19 @@ internal object Matching {
         return n.replace("[^a-z0-9 ]".toRegex(), " ").replace("\\s+".toRegex(), " ").trim()
     }
 
-    fun hasBadMarker(text: String?): Boolean {
-        val n = normalize(text)
-        return badMarkers.any { n.contains(it.trim()) }
+    // Coincidencia por PALABRA (no subcadena): " hits " no matchea "hitsville", ni "ultimate" a "penultimate".
+    private fun containsWord(haystack: String, word: String): Boolean =
+        " $haystack ".contains(" ${word.trim()} ")
+
+    /**
+     * ¿El candidato tiene un marcador de recopilatorio/karaoke/remix que el usuario **NO** pidió? Se compara
+     * contra la query: si el propio título buscado es "Greatest Hits" o "Instrumental", ese álbum es legítimo
+     * y no se descarta. Así se evita el falso positivo que dejaba sin portada a discos reales de ese nombre.
+     */
+    fun hasUnwantedMarker(candidate: String?, query: String?): Boolean {
+        val c = normalize(candidate)
+        val q = normalize(query)
+        return badMarkers.any { m -> containsWord(c, m) && !containsWord(q, m) }
     }
 
     /** El artista pedido y el del resultado coinciden si uno contiene al otro (tolera multi-artista/feat). */

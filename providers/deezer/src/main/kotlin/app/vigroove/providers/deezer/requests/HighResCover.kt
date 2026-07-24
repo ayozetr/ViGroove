@@ -5,8 +5,14 @@ import app.vigroove.providers.utils.runCatchingCancellable
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+
+// Caché en memoria por (artista|título): evita repetir la búsqueda al navegar A→B→A y protege del rate-limit
+// de la API keyless (que al superar cuota devuelve HTTP 200 con `{"error":...}` → resultado vacío silencioso).
+// "" = ya se buscó y no había nada (para no reintentar en bucle).
+private val coverCache = ConcurrentHashMap<String, String>()
 
 /**
  * Carátula en alta resolución (`cover_xl`, 1000×1000) para artista+título, buscando en Deezer.
@@ -20,8 +26,9 @@ suspend fun Deezer.highResCover(artist: String?, title: String?): String? {
     val cleanTitle = title?.trim().orEmpty()
     if (cleanTitle.isBlank()) return null
     val query = "${artist?.trim().orEmpty()} $cleanTitle".trim()
+    coverCache[query]?.let { return it.ifEmpty { null } }
 
-    return runCatchingCancellable {
+    val cover = runCatchingCancellable {
         httpClient.get("/search") {
             parameter("limit", 15)
             parameter("q", query)
@@ -29,10 +36,19 @@ suspend fun Deezer.highResCover(artist: String?, title: String?): String? {
             .asSequence()
             .filter { it.album?.coverXl?.isNotBlank() == true }
             .filter { Matching.artistMatches(artist, it.artist?.name) }
-            .filterNot { Matching.hasBadMarker(it.album?.title) || Matching.hasBadMarker(it.title) }
+            .filterNot {
+                Matching.hasUnwantedMarker(it.album?.title, cleanTitle) ||
+                    Matching.hasUnwantedMarker(it.title, cleanTitle)
+            }
+            // Umbral mínimo de parecido de título: sin esto, si nada matcheaba, se cogía el primer álbum del
+            // artista (score 0) — un tema no relacionado. Coherente con el >= 0.75 de albumCover.
+            .filter { Matching.titleScore(cleanTitle, it.title) >= 0.5 }
             .maxByOrNull { Matching.titleScore(cleanTitle, it.title) }
             ?.album?.coverXl
     }?.getOrNull()
+
+    coverCache[query] = cover.orEmpty()
+    return cover
 }
 
 @Serializable

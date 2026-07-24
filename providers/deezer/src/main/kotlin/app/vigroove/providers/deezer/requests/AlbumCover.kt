@@ -5,8 +5,13 @@ import app.vigroove.providers.utils.runCatchingCancellable
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+
+// Caché por (artista|álbum): evita re-descargas al cambiar de rango en el Grooveback o volver a la misma
+// portada. "" = ya se buscó y no había nada.
+private val albumCoverCache = ConcurrentHashMap<String, String>()
 
 /**
  * Carátula de un álbum (`cover_xl`, 1000×1000) buscando por artista+título en Deezer (`/search/album`).
@@ -20,15 +25,16 @@ suspend fun Deezer.albumCover(artist: String?, title: String?): String? {
     val cleanTitle = title?.trim().orEmpty()
     if (cleanTitle.isBlank()) return null
     val query = "${artist?.trim().orEmpty()} $cleanTitle".trim()
+    albumCoverCache[query]?.let { return it.ifEmpty { null } }
 
-    return runCatchingCancellable {
+    val cover = runCatchingCancellable {
         httpClient.get("/search/album") {
             parameter("limit", 15)
             parameter("q", query)
         }.body<AlbumSearch>().data
             .asSequence()
             .filter { it.coverXl?.isNotBlank() == true }
-            .filterNot { Matching.hasBadMarker(it.title) }
+            .filterNot { Matching.hasUnwantedMarker(it.title, cleanTitle) }
             .filter { Matching.titleScore(cleanTitle, it.title) >= 0.75 }
             .maxByOrNull {
                 Matching.titleScore(cleanTitle, it.title) +
@@ -36,6 +42,9 @@ suspend fun Deezer.albumCover(artist: String?, title: String?): String? {
             }
             ?.coverXl
     }?.getOrNull()
+
+    albumCoverCache[query] = cover.orEmpty()
+    return cover
 }
 
 @Serializable
