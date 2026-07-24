@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="stats_title">Summary</string>
+    <string name="stats_empty">Not enough listening yet this year</string>
+    <string name="stats_listened">listened</string>
+    <string name="stats_plays">plays</string>
+    <string name="stats_unique_songs">songs</string>
+    <string name="stats_top_songs">Top songs</string>
+    <string name="stats_top_artists">Top artists</string>
+    <string name="stats_top_albums">Top albums</string>
     <string name="format_minutes">%1$dm</string>
     <string name="format_hours">%1$dh</string>
     <string name="format_days">%1$dd</string>

@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="stats_title">Resumen</string>
+    <string name="stats_empty">Aún no hay suficientes escuchas este año</string>
+    <string name="stats_listened">escuchado</string>
+    <string name="stats_plays">reproducciones</string>
+    <string name="stats_unique_songs">canciones</string>
+    <string name="stats_top_songs">Canciones más escuchadas</string>
+    <string name="stats_top_artists">Artistas más escuchados</string>
+    <string name="stats_top_albums">Álbumes más escuchados</string>
     <string name="auto_open_player">Abrir reproductor</string>
     <string name="auto_open_player_description">Expandir el reproductor automáticamente al tocar una canción</string>
     <string name="pause_minimum_volume">Pausar con el volumen al mínimo</string>

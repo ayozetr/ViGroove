@@ -82,6 +82,7 @@ fun SettingsScreen() {
                     tab(4, R.string.sync, R.drawable.sync, canHide = false)
                     tab(5, R.string.other, R.drawable.shapes, canHide = false)
                     tab(6, R.string.about, R.drawable.information, canHide = false)
+                    tab(7, R.string.stats_title, R.drawable.trending, canHide = false)
                 }
             ) { currentTabIndex ->
                 saveableStateHolder.SaveableStateProvider(currentTabIndex) {
@@ -93,6 +94,7 @@ fun SettingsScreen() {
                         4 -> SyncSettings()
                         5 -> OtherSettings()
                         6 -> About()
+                        7 -> StatsScreen()
                     }
                 }
             }

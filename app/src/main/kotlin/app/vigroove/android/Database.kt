@@ -43,6 +43,9 @@ import app.vigroove.android.DatabaseInitializer.From23To24Migration
 import app.vigroove.android.DatabaseInitializer.From8To9Migration
 import app.vigroove.android.models.Album
 import app.vigroove.android.models.Artist
+import app.vigroove.android.models.StatAlbum
+import app.vigroove.android.models.StatArtist
+import app.vigroove.android.models.StatSong
 import app.vigroove.android.models.Event
 import app.vigroove.android.models.EventWithSong
 import app.vigroove.android.models.Format
@@ -687,6 +690,60 @@ interface DatabaseAccessor {
 
     @Query("DELETE FROM Event WHERE songId = :songId")
     fun clearEventsFor(songId: String)
+
+    // ---- Resumen de escucha (el "Wrapped/Recap", nombre pendiente). Todo se calcula sobre la tabla `Event`
+    //      por rango de fechas [from, to) — así se acota por año sin tocar el esquema. `playTimeMs`/`playCount`
+    //      son columnas agregadas que se mapean a los data class Stat* (@Embedded entidad + esos dos campos).
+
+    @Query("SELECT COALESCE(SUM(playTime), 0) FROM Event WHERE timestamp >= :from AND timestamp < :to")
+    fun statsTotalPlayTime(from: Long, to: Long): Flow<Long>
+
+    @Query("SELECT COUNT(*) FROM Event WHERE timestamp >= :from AND timestamp < :to")
+    fun statsPlayCount(from: Long, to: Long): Flow<Int>
+
+    @Query("SELECT COUNT(DISTINCT songId) FROM Event WHERE timestamp >= :from AND timestamp < :to")
+    fun statsDistinctSongs(from: Long, to: Long): Flow<Int>
+
+    @Query(
+        """
+        SELECT Song.*, COUNT(*) AS playCount, SUM(Event.playTime) AS playTimeMs
+        FROM Event
+        JOIN Song ON Song.id = Event.songId
+        WHERE Event.timestamp >= :from AND Event.timestamp < :to
+        GROUP BY Event.songId
+        ORDER BY playCount DESC, playTimeMs DESC
+        LIMIT :limit
+        """
+    )
+    fun statsTopSongs(from: Long, to: Long, limit: Int = 10): Flow<List<StatSong>>
+
+    @Query(
+        """
+        SELECT Artist.*, COUNT(*) AS playCount, SUM(Event.playTime) AS playTimeMs
+        FROM Event
+        JOIN SongArtistMap ON SongArtistMap.songId = Event.songId
+        JOIN Artist ON Artist.id = SongArtistMap.artistId
+        WHERE Event.timestamp >= :from AND Event.timestamp < :to
+        GROUP BY Artist.id
+        ORDER BY playTimeMs DESC, playCount DESC
+        LIMIT :limit
+        """
+    )
+    fun statsTopArtists(from: Long, to: Long, limit: Int = 10): Flow<List<StatArtist>>
+
+    @Query(
+        """
+        SELECT Album.*, COUNT(*) AS playCount, SUM(Event.playTime) AS playTimeMs
+        FROM Event
+        JOIN SongAlbumMap ON SongAlbumMap.songId = Event.songId
+        JOIN Album ON Album.id = SongAlbumMap.albumId
+        WHERE Event.timestamp >= :from AND Event.timestamp < :to
+        GROUP BY Album.id
+        ORDER BY playTimeMs DESC, playCount DESC
+        LIMIT :limit
+        """
+    )
+    fun statsTopAlbums(from: Long, to: Long, limit: Int = 10): Flow<List<StatAlbum>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     @Throws(SQLException::class)
