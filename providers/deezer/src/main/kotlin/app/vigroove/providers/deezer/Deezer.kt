@@ -2,6 +2,7 @@ package app.vigroove.providers.deezer
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.accept
@@ -23,6 +24,14 @@ object Deezer {
                         ignoreUnknownKeys = true
                     }
                 )
+            }
+
+            // Timeouts explícitos: una respuesta lenta de Deezer no debe dejar colgada la resolución de la
+            // portada (que corre en la carga de la notificación/player) indefinidamente.
+            install(HttpTimeout) {
+                connectTimeoutMillis = 5_000
+                requestTimeoutMillis = 15_000
+                socketTimeoutMillis = 10_000
             }
 
             defaultRequest {

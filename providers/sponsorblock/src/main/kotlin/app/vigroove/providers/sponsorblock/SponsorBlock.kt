@@ -2,6 +2,7 @@ package app.vigroove.providers.sponsorblock
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.accept
@@ -19,6 +20,14 @@ object SponsorBlock {
                         ignoreUnknownKeys = true
                     }
                 )
+            }
+
+            // Timeouts explícitos: SponsorBlock se consulta al empezar cada tema; una respuesta lenta no
+            // debe retrasar/colgar la reproducción.
+            install(HttpTimeout) {
+                connectTimeoutMillis = 5_000
+                requestTimeoutMillis = 15_000
+                socketTimeoutMillis = 10_000
             }
 
             defaultRequest {
