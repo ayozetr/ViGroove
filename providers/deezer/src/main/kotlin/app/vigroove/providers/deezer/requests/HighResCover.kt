@@ -9,11 +9,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Carátula en alta resolución (`cover_xl`, 1000×1000) para artista+título, buscando en Deezer con `limit=1`.
+ * Carátula en alta resolución (`cover_xl`, 1000×1000) para artista+título, buscando en Deezer.
  *
- * Devuelve `null` si no hay título, si Deezer no encuentra nada o si la petición falla — el llamador debe
- * **quedarse entonces con la miniatura que ya tenga** (p. ej. la de YouTube). Con `limit=1` puede devolver
- * otra edición del disco, así que es una mejora "best effort", no una fuente de verdad.
+ * NO coge el primer resultado a ciegas: eso metía la carátula de un recopilatorio ajeno (p. ej. "Linda Eh"
+ * de Grupo Manía salía con la portada de un disco de Elvis Crespo). En su lugar pide varios resultados y se
+ * queda con el mejor que (1) sea del **mismo artista**, (2) NO sea recopilatorio/karaoke/remix/directo y
+ * (3) tenga el título más parecido. Si nada cuadra devuelve `null` y el llamador conserva su portada.
  */
 suspend fun Deezer.highResCover(artist: String?, title: String?): String? {
     val cleanTitle = title?.trim().orEmpty()
@@ -22,23 +23,34 @@ suspend fun Deezer.highResCover(artist: String?, title: String?): String? {
 
     return runCatchingCancellable {
         httpClient.get("/search") {
-            parameter("limit", 1)
+            parameter("limit", 15)
             parameter("q", query)
-        }.body<SearchResponse>()
-            .data.firstOrNull()
+        }.body<CoverSearch>().data
+            .asSequence()
+            .filter { it.album?.coverXl?.isNotBlank() == true }
+            .filter { Matching.artistMatches(artist, it.artist?.name) }
+            .filterNot { Matching.hasBadMarker(it.album?.title) || Matching.hasBadMarker(it.title) }
+            .maxByOrNull { Matching.titleScore(cleanTitle, it.title) }
             ?.album?.coverXl
-            ?.takeIf { it.isNotBlank() }
     }?.getOrNull()
 }
 
 @Serializable
-private data class SearchResponse(val data: List<Track> = emptyList())
+private data class CoverSearch(val data: List<CoverTrack> = emptyList())
 
 @Serializable
-private data class Track(val album: Album? = null)
+private data class CoverTrack(
+    val title: String? = null,
+    val artist: CoverArtist? = null,
+    val album: CoverAlbum? = null
+)
 
 @Serializable
-private data class Album(
+private data class CoverArtist(val name: String? = null)
+
+@Serializable
+private data class CoverAlbum(
+    val title: String? = null,
     @SerialName("cover_xl")
     val coverXl: String? = null
 )
