@@ -74,10 +74,18 @@ fun StatsScreen() {
     val topAlbums by remember(range) { Database.statsTopAlbums(from, to, 10) }.collectAsState(emptyList())
     val byMonth by remember(range) { Database.statsPlayTimeByMonth(from, to) }.collectAsState(emptyList())
     val byDevice by remember(range) { Database.statsByDevice(from, to) }.collectAsState(emptyList())
+    // Keys estables por ids: los Flows de Room re-emiten al sumar reproducciones (cambia playCount/playTimeMs),
+    // dando una lista nueva aunque los temas sean los mismos. Si los efectos se keyaran a la lista entera, se
+    // relanzarían y RESETEARÍAN las imágenes (parpadeo) en cada play con la pantalla abierta. Keyando a los ids
+    // solo se relanzan cuando cambian los temas/orden del top, no al sumar plays.
+    val topSongIds = topSongs.map { it.song.id }
+    val topArtistIds = topArtists.map { it.artist.id }
+    val topAlbumIds = topAlbums.map { it.album.id }
+
     // Géneros: YouTube no los da, así que se infieren por Deezer para las top canciones (2 peticiones/tema,
     // cacheadas). Aproximado y en segundo plano; hasta que resuelve algo, la sección no aparece.
-    var genres by remember(topSongs) { mutableStateOf<List<Pair<String, Long>>>(emptyList()) }
-    LaunchedEffect(topSongs) {
+    var genres by remember(topSongIds) { mutableStateOf<List<Pair<String, Long>>>(emptyList()) }
+    LaunchedEffect(topSongIds) {
         if (topSongs.isEmpty()) { genres = emptyList(); return@LaunchedEffect }
         val acc = linkedMapOf<String, Long>()
         topSongs.forEach { s ->
@@ -89,8 +97,8 @@ fun StatsScreen() {
 
     // Fotos de artista: YouTube no siempre las trae (los importados quedan sin `thumbnailUrl` → círculo
     // vacío), así que se buscan en Deezer por nombre para los que falten. Se publican según van llegando.
-    var artistImages by remember(topArtists) { mutableStateOf<Map<String, String>>(emptyMap()) }
-    LaunchedEffect(topArtists) {
+    var artistImages by remember(topArtistIds) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(topArtistIds) {
         if (topArtists.isEmpty()) { artistImages = emptyMap(); return@LaunchedEffect }
         val acc = mutableMapOf<String, String>()
         topArtists.forEach { a ->
@@ -102,8 +110,8 @@ fun StatsScreen() {
     }
 
     // Carátulas de álbum: mismo caso, se buscan en Deezer por artista+título del álbum para los que falten.
-    var albumImages by remember(topAlbums) { mutableStateOf<Map<String, String>>(emptyMap()) }
-    LaunchedEffect(topAlbums) {
+    var albumImages by remember(topAlbumIds) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(topAlbumIds) {
         if (topAlbums.isEmpty()) { albumImages = emptyMap(); return@LaunchedEffect }
         val acc = mutableMapOf<String, String>()
         topAlbums.forEach { a ->
