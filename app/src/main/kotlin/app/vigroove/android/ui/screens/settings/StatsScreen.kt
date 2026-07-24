@@ -61,6 +61,7 @@ fun StatsScreen() {
     val topArtists by remember(range) { Database.statsTopArtists(from, to, 10) }.collectAsState(emptyList())
     val topAlbums by remember(range) { Database.statsTopAlbums(from, to, 10) }.collectAsState(emptyList())
     val byMonth by remember(range) { Database.statsPlayTimeByMonth(from, to) }.collectAsState(emptyList())
+    val byDevice by remember(range) { Database.statsByDevice(from, to) }.collectAsState(emptyList())
     // Tiempo por estación (hemisferio norte). El invierno junta dic + ene + feb del año en curso.
     val seasons = remember(byMonth) {
         val m = byMonth.associate { it.month to it.playTimeMs }
@@ -142,7 +143,17 @@ fun StatsScreen() {
                 item(key = "seasons") {
                     val max = seasons.maxOf { it.second }.coerceAtLeast(1L)
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        seasons.forEach { (nameRes, ms) -> SeasonBar(stringResource(nameRes), ms, max) }
+                        seasons.forEach { (nameRes, ms) -> MeterBar(stringResource(nameRes), ms, max) }
+                    }
+                }
+            }
+
+            if (byDevice.isNotEmpty()) {
+                item(key = "devices_h") { SectionTitle(stringResource(R.string.stats_by_device)) }
+                item(key = "devices") {
+                    val max = byDevice.maxOf { it.playTimeMs }.coerceAtLeast(1L)
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        byDevice.forEach { d -> MeterBar(d.device, d.playTimeMs, max) }
                     }
                 }
             }
@@ -210,7 +221,7 @@ private fun StatRow(
 }
 
 @Composable
-private fun SeasonBar(name: String, ms: Long, max: Long) {
+private fun MeterBar(name: String, ms: Long, max: Long) {
     val (colorPalette, typography) = LocalAppearance.current
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(modifier = Modifier.fillMaxWidth()) {

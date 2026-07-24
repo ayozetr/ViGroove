@@ -21,5 +21,8 @@ data class Event(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     @ColumnInfo(index = true) val songId: String,
     val timestamp: Long,
-    val playTime: Long
+    val playTime: Long,
+    // Dónde se reprodujo (para el Grooveback: % de uso por dispositivo, y tiempo en el coche). Nullable con
+    // default null → la auto-migración a v31 la añade sola; los eventos viejos quedan con `device = null`.
+    val device: String? = null
 )

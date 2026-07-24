@@ -217,6 +217,10 @@ dependencies {
     implementation(libs.workmanager)
     implementation(libs.workmanager.ktx)
 
+    // Detectar cuándo se reproduce por Android Auto (CarConnection), para el desglose por dispositivo del
+    // Grooveback (tiempo en el coche).
+    implementation("androidx.car.app:app:1.4.0")
+
     implementation(libs.credentials)
     implementation(libs.credentials.play)
 

@@ -34,6 +34,7 @@
     <string name="stats_top_artists">Top artists</string>
     <string name="stats_top_albums">Top albums</string>
     <string name="stats_by_season">By season</string>
+    <string name="stats_by_device">By device</string>
     <string name="season_winter">Winter</string>
     <string name="season_spring">Spring</string>
     <string name="season_summer">Summer</string>

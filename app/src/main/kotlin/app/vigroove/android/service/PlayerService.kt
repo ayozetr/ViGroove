@@ -1,6 +1,9 @@
 package app.vigroove.android.service
 
 import android.app.PendingIntent
+import android.os.Build
+import androidx.car.app.connection.CarConnection
+import androidx.lifecycle.Observer
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -296,6 +299,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             context = this
         )
 
+        // Empieza a seguir el estado de Android Auto (para etiquetar dónde suena cada evento de escucha).
+        carConnection.type.observeForever(carObserver)
+
         cache = createCache(this)
         player = ExoPlayer.Builder(this, createRendersFactory(), createMediaSourceFactory())
             .setHandleAudioBecomingNoisy(true)
@@ -423,7 +429,19 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) =
         maybeSavePlayerQueue()
 
+    // ---- Android Auto: etiqueta dónde suena cada evento (para el desglose por dispositivo del Grooveback) ----
+    private val carConnection by lazy { CarConnection(this) }
+    @Volatile private var isAndroidAuto = false
+    private val carObserver = Observer<Int> { type ->
+        isAndroidAuto = type == CarConnection.CONNECTION_TYPE_PROJECTION
+    }
+
+    /** Dónde suena esto ahora mismo: "Android Auto" en el coche, o "Android · <modelo>" en el teléfono. */
+    private fun currentDevice(): String =
+        if (isAndroidAuto) "Android Auto" else "Android · ${Build.MODEL}"
+
     override fun onDestroy() {
+        runCatching { carConnection.type.removeObserver(carObserver) }
         runCatching {
             maybeSavePlayerQueue()
 
@@ -485,7 +503,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         Event(
                             songId = mediaItem.mediaId,
                             timestamp = System.currentTimeMillis(),
-                            playTime = totalPlayTimeMs
+                            playTime = totalPlayTimeMs,
+                            device = currentDevice()
                         )
                     )
                 }

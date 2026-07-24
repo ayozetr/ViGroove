@@ -30,3 +30,10 @@ data class MonthStat(
     val month: Int,
     val playTimeMs: Long
 )
+
+/** Tiempo y reproducciones por dispositivo (Android · modelo, "Android Auto"…), para el % de uso por sitio. */
+data class DeviceStat(
+    val device: String,
+    val playTimeMs: Long,
+    val playCount: Int
+)

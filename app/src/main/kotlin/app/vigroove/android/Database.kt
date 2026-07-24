@@ -43,6 +43,7 @@ import app.vigroove.android.DatabaseInitializer.From23To24Migration
 import app.vigroove.android.DatabaseInitializer.From8To9Migration
 import app.vigroove.android.models.Album
 import app.vigroove.android.models.Artist
+import app.vigroove.android.models.DeviceStat
 import app.vigroove.android.models.MonthStat
 import app.vigroove.android.models.StatAlbum
 import app.vigroove.android.models.StatArtist
@@ -761,6 +762,19 @@ interface DatabaseAccessor {
     )
     fun statsPlayTimeByMonth(from: Long, to: Long): Flow<List<MonthStat>>
 
+    // % de uso por dispositivo (incl. "Android Auto"). Solo eventos con `device` (los de antes de la v31 son
+    // null y se excluyen). No filtra por 20 s: aquí interesa el tiempo, no el recuento de escuchas "reales".
+    @Query(
+        """
+        SELECT device, SUM(playTime) AS playTimeMs, COUNT(*) AS playCount
+        FROM Event
+        WHERE timestamp >= :from AND timestamp < :to AND device IS NOT NULL
+        GROUP BY device
+        ORDER BY playTimeMs DESC
+        """
+    )
+    fun statsByDevice(from: Long, to: Long): Flow<List<DeviceStat>>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     @Throws(SQLException::class)
     fun insert(event: Event)
@@ -897,7 +911,7 @@ interface DatabaseAccessor {
         PipedSession::class
     ],
     views = [SortedSongPlaylistMap::class],
-    version = 30,
+    version = 31,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -924,7 +938,8 @@ interface DatabaseAccessor {
         AutoMigration(from = 26, to = 27),
         AutoMigration(from = 27, to = 28),
         AutoMigration(from = 28, to = 29),
-        AutoMigration(from = 29, to = 30)
+        AutoMigration(from = 29, to = 30),
+        AutoMigration(from = 30, to = 31)
     ]
 )
 @TypeConverters(Converters::class)

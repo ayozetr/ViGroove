@@ -34,6 +34,7 @@
     <string name="stats_top_artists">Artistas más escuchados</string>
     <string name="stats_top_albums">Álbumes más escuchados</string>
     <string name="stats_by_season">Por temporada</string>
+    <string name="stats_by_device">Por dispositivo</string>
     <string name="season_winter">Invierno</string>
     <string name="season_spring">Primavera</string>
     <string name="season_summer">Verano</string>
