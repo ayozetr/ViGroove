@@ -375,13 +375,25 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                 YtDlp.path, "-f", "bestaudio", "-g", "--no-warnings",
                 "https://www.youtube.com/watch?v=$videoId"
             ).redirectErrorStream(true).start()
-            // La URL es la 1ª línea; el resto (avisos de yt-dlp) se consume para no bloquear su escritura.
-            val lines = process.inputStream.bufferedReader().readLines()
-            if (!process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
-                process.destroyForcibly()
+            val proc = process!!
+            // La URL es la 1ª línea; el resto (avisos de yt-dlp) se consume para no bloquear su escritura. La
+            // lectura va en un future para poder ACOTARLA en el tiempo: `readLines()` bloquea hasta que yt-dlp
+            // cierra la salida, y si se colgara con la salida abierta (un stall de red que mantiene viva la
+            // conexión) el `waitFor` de abajo ni siquiera llegaría a ejecutarse — el hilo quedaría colgado para
+            // siempre. Con el future, a los 30 s se mata el proceso y se devuelve null.
+            val lines = try {
+                java.util.concurrent.CompletableFuture
+                    .supplyAsync { proc.inputStream.bufferedReader().readLines() }
+                    .get(30, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (e: java.util.concurrent.TimeoutException) {
+                proc.destroyForcibly()
                 return null
             }
-            if (process.exitValue() != 0) return null
+            if (!proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                proc.destroyForcibly()
+                return null
+            }
+            if (proc.exitValue() != 0) return null
             lines.firstOrNull { it.startsWith("http") }?.trim()?.takeIf { it.isNotBlank() }
         } catch (e: Exception) {
             // Incluye el IOException de "yt-dlp no está instalado"; el mensaje al usuario lo pone quien llama.

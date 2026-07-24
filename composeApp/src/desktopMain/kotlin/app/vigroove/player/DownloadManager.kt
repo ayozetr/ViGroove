@@ -115,8 +115,22 @@ object DownloadManager {
             YtDlp.path, "-f", "bestaudio", "--no-warnings", "--no-playlist", "--no-part",
             "-o", out, "https://www.youtube.com/watch?v=$videoId"
         ).redirectErrorStream(true).start()
-        process.inputStream.bufferedReader().forEachLine { /* progreso; ignorado en v1 */ }
-        val ok = process.waitFor() == 0
+        // Se drena la salida en un future (no bloquea aquí) y `waitFor` lleva un límite. Sin esto, una
+        // descarga colgada —yt-dlp que no cierra la salida— retenía su permiso del limitador para siempre y,
+        // con tres así, bloqueaba TODAS las descargas siguientes hasta reiniciar. El límite es muy holgado
+        // (10 min) para no cortar una descarga lenta legítima; drenar en paralelo evita que yt-dlp se atasque
+        // si llena el buffer de salida.
+        val drain = java.util.concurrent.CompletableFuture.runAsync {
+            runCatching { process.inputStream.bufferedReader().forEachLine { /* progreso; ignorado */ } }
+        }
+        val finished = process.waitFor(10, java.util.concurrent.TimeUnit.MINUTES)
+        if (!finished) {
+            process.destroyForcibly()
+            drain.cancel(true)
+            cleanupPartials(videoId)
+            return false
+        }
+        val ok = process.exitValue() == 0
         if (!ok) cleanupPartials(videoId) // que un intento fallido no deje basura que bloquee reintentar
         return ok
     }

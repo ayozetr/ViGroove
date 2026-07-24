@@ -6,6 +6,9 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -48,6 +51,7 @@ object DiscordRpc {
 
     @Volatile private var pipe: Pipe? = null
     @Volatile private var running = false
+    @Volatile private var jobScope: CoroutineScope? = null
     private val http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(4)).build()
     private val externalCache = ConcurrentHashMap<String, String>() // URL de portada → "mp:external/…" (o "" si falló)
     @Volatile private var coverItemId: String? = null              // id del tema cuya portada ya está resuelta
@@ -72,10 +76,16 @@ object DiscordRpc {
 
     @OptIn(FlowPreview::class)
     fun start(controller: PlayerController, scope: CoroutineScope) {
+        // Cancela cualquier instancia previa antes de arrancar otra: al encender/apagar Discord rápido en
+        // Ajustes, las coroutines viejas (dormidas en `delay`) despertaban con `running` de nuevo en true y NO
+        // salían → quedaban duplicadas, y el bucle de conexión pisaba `pipe` sin cerrar el anterior (fuga).
+        stop()
         running = true
+        val js = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+        jobScope = js
 
         // Mantiene la conexión (reintenta cada 15 s si Discord no está) y publica una vez al (re)conectar.
-        scope.launch(Dispatchers.IO) {
+        js.launch(Dispatchers.IO) {
             while (isActive && running) {
                 if (pipe == null) {
                     if (!runCatching { connect() }.getOrDefault(false)) { delay(15_000); continue }
@@ -88,7 +98,7 @@ object DiscordRpc {
         // PROGRAMADOR ÚNICO de envíos. Todos los disparadores (cambio de tema, play/pausa, seek, heartbeat) solo
         // marcan `pendingSend`; aquí se envía a lo sumo uno cada MIN_SEND_INTERVAL_MS y SIEMPRE con el estado más
         // reciente (flanco de bajada). Esto arregla que un seek final se perdiera y que Discord descartara ráfagas.
-        scope.launch(Dispatchers.IO) {
+        js.launch(Dispatchers.IO) {
             while (isActive && running) {
                 if (!pendingSend || pipe == null) { delay(150); continue }
                 val since = System.currentTimeMillis() - lastSendAt
@@ -103,7 +113,7 @@ object DiscordRpc {
         // Heartbeat de seguridad (30 s): el ancla de la barra es absoluta, así que Discord la mantiene sincronizada
         // sola mientras suena; esto solo re-ancla de vez en cuando por si hubo deriva (un stall de red) o se perdió
         // un frame. Espaciado para no robar "vía libre" a los seeks. En PAUSA no marca nada (la tarjeta está oculta).
-        scope.launch(Dispatchers.IO) {
+        js.launch(Dispatchers.IO) {
             while (isActive && running) {
                 delay(30_000)
                 if (controller.isPlaying.value) requestSend()
@@ -113,7 +123,7 @@ object DiscordRpc {
         // Cambios de tema/estado (play/pausa)/duración. `debounce`: al cambiar de canción llegan varias señales
         // seguidas y la posición tarda un instante en asentarse en 0; esperamos a la última para pedir el envío
         // ya con datos coherentes del tema nuevo, evitando el "pico" de barra llena en la transición.
-        scope.launch(Dispatchers.IO) {
+        js.launch(Dispatchers.IO) {
             combine(controller.currentItem, controller.isPlaying, controller.durationMs) { item, playing, _ ->
                 item to playing
             }.debounce(300).collect { requestSend(immediate = true) }
@@ -122,7 +132,7 @@ object DiscordRpc {
         // Detecta SEEK (el usuario arrastra la barra). La posición no va en el `combine` de arriba porque cambia
         // sin parar durante la reproducción normal; comparamos la posición nueva con la ESPERADA según el tiempo
         // real transcurrido: un avance normal coincide, un salto grande = seek → pide reanclar la barra.
-        scope.launch(Dispatchers.IO) {
+        js.launch(Dispatchers.IO) {
             var lastPos = -1L
             var lastWall = 0L
             controller.positionMs.collect { pos ->
@@ -141,6 +151,8 @@ object DiscordRpc {
         running = false
         pendingSend = false
         forceImmediate = false
+        jobScope?.cancel()
+        jobScope = null
         pipe?.close()
         pipe = null
     }
@@ -149,7 +161,19 @@ object DiscordRpc {
     private fun connect(): Boolean {
         val p = openPipe() ?: return false
         send(p, 0, """{"v":1,"client_id":"$CLIENT_ID"}""") // handshake
-        if (readFrame(p) == null) { p.close(); return false } // espera READY
+        // Espera READY CON LÍMITE: si algo aceptó la conexión pero no responde (un `discord-ipc-N` viejo, un
+        // proceso ajeno ocupando esa ruta, un Discord medio muerto), `readFrame` —lectura bloqueante del
+        // pipe— colgaría este hilo para siempre. Se lee en un future y, si no llega en 5 s, se cierra el pipe
+        // (lo que desbloquea la lectura) y se reintentará más tarde.
+        val frame = try {
+            java.util.concurrent.CompletableFuture
+                .supplyAsync { readFrame(p) }
+                .get(5, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            p.close()
+            return false
+        }
+        if (frame == null) { p.close(); return false }
         pipe = p
         return true
     }
