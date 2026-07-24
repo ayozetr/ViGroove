@@ -70,7 +70,9 @@ import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.px
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.UnknownHostException
 import java.nio.channels.UnresolvedAddressException
 
@@ -186,11 +188,18 @@ fun Thumbnail(
             var cover by remember(currentWindow.mediaItem.mediaId) { mutableStateOf(bundledThumbnail) }
             LaunchedEffect(currentWindow.mediaItem.mediaId) {
                 val metadata = currentWindow.mediaItem.mediaMetadata
+                // Álbum del tema (de la BD): su portada manda, como en el escritorio (p. ej. "Linda Eh" →
+                // portada de "Esta De Moda"). Si el tema no está mapeado a un álbum, se usa la de la metadata.
+                val album = withContext(Dispatchers.IO) {
+                    Database.albumOfSong(currentWindow.mediaItem.mediaId)
+                }
                 cover = CoverArt.resolve(
                     artworkUri = metadata.artworkUri?.toString(),
                     artist = metadata.artist?.toString(),
                     title = metadata.title?.toString(),
                     size = coverSize,
+                    albumTitle = album?.title ?: metadata.albumTitle?.toString(),
+                    albumArtist = album?.authorsText ?: metadata.artist?.toString(),
                     allowRemoteLookup = !currentWindow.mediaItem.isLocal
                 )
             }

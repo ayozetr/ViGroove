@@ -1,6 +1,7 @@
 package app.vigroove.android.utils
 
 import app.vigroove.providers.deezer.Deezer
+import app.vigroove.providers.deezer.requests.albumCover
 import app.vigroove.providers.deezer.requests.highResCover
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,13 +11,15 @@ import kotlinx.coroutines.withContext
  * (`CoverArt.forItem`):
  *
  * 1. **Portada propia reescalable** (YouTube Music, hosts `lh3`/`yt3`): se pide en grande y **gana**.
- *    Es la carátula de SU disco, así que nunca se equivoca de álbum.
- * 2. **Deezer** ([highResCover]) SOLO como último recurso, cuando la portada propia NO es reescalable
- *    (miniatura cruda de `i.ytimg`, ~120px). Deezer busca por artista+título con `limit=1` y puede
- *    devolver otra edición o un recopilatorio con carátula ajena, así que jamás debe pisar la opción 1.
+ *    Es la carátula de SU disco, así que nunca se equivoca de álbum. (En el escritorio esto es lo que hace
+ *    que "Linda Eh" muestre la portada de "Esta De Moda": su portada propia YA es la del álbum.)
+ * 2. **Portada del ÁLBUM del tema en Deezer** ([albumCover]) si se conoce el álbum: da la carátula del disco,
+ *    igual que el escritorio. En el móvil la portada propia suele ser una miniatura cruda de `i.ytimg` (no
+ *    reescalable) distinta de la del disco, así que se resuelve el álbum aparte.
+ * 3. **Deezer por artista+título** ([highResCover]) como último recurso si no se conoce el álbum o no da nada.
  *
- * Antes Android llamaba a Deezer **siempre** y lo prefería sobre la portada propia; por eso salía la
- * carátula de un recopilatorio de Elvis Crespo en "Linda Eh" de Grupo Manía, que ya tenía buena portada.
+ * Antes Android llamaba a Deezer con `limit=1` y cogía el primer hit —a menudo un recopilatorio con carátula
+ * ajena—, por eso salía la de un disco de Elvis Crespo en "Linda Eh" de Grupo Manía.
  */
 object CoverArt {
     suspend fun resolve(
@@ -24,6 +27,8 @@ object CoverArt {
         artist: String?,
         title: String?,
         size: Int,
+        albumTitle: String? = null,
+        albumArtist: String? = null,
         allowRemoteLookup: Boolean = true
     ): String? {
         // thumbnail() solo reescribe los hosts de YouTube Music; si cambia la URL es que se puede pedir
@@ -34,7 +39,12 @@ object CoverArt {
         if (!allowRemoteLookup) return rescaled
 
         val deezer = withContext(Dispatchers.IO) {
-            runCatching { Deezer.highResCover(artist, title) }.getOrNull()
+            // Primero la portada del álbum del tema (como el escritorio); si no se conoce el álbum o Deezer
+            // no la encuentra, se cae a la búsqueda por artista+título.
+            (if (!albumTitle.isNullOrBlank())
+                runCatching { Deezer.albumCover(albumArtist ?: artist, albumTitle) }.getOrNull()
+            else null)
+                ?: runCatching { Deezer.highResCover(artist, title) }.getOrNull()
         }
         return deezer ?: rescaled
     }

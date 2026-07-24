@@ -327,6 +327,18 @@ interface DatabaseAccessor {
     @Query("SELECT * FROM Album WHERE id = :id")
     fun album(id: String): Flow<Album?>
 
+    // Álbum al que pertenece una canción (one-shot, para resolver la portada del disco en el player como hace
+    // el escritorio). Puede haber varios mapeos; se coge el primero.
+    @Query(
+        """
+        SELECT Album.* FROM Album
+        JOIN SongAlbumMap ON Album.id = SongAlbumMap.albumId
+        WHERE SongAlbumMap.songId = :songId
+        LIMIT 1
+        """
+    )
+    fun albumOfSong(songId: String): Album?
+
     @Transaction
     @Query(
         """
