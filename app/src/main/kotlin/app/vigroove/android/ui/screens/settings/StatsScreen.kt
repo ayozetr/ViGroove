@@ -37,8 +37,8 @@ import java.time.Year
 import java.time.ZoneId
 
 /**
- * Resumen de escucha del año (el "Wrapped/Recap", nombre pendiente): tiempo total, top canciones, artistas y
- * álbumes. Todo sale de la tabla `Event` acotada al año en curso — sin datos nuevos ni cambios de esquema.
+ * **Grooveback** — el resumen de escucha del año: tiempo total, top canciones, artistas y álbumes. Todo sale
+ * de la tabla `Event` acotada al año en curso — sin datos nuevos ni cambios de esquema.
  */
 @Composable
 fun StatsScreen() {
@@ -68,7 +68,6 @@ fun StatsScreen() {
     ) {
         item(key = "header") {
             Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp)) {
-                // Título provisional: el usuario decidirá el nombre propio (ni "Wrapped" ni "Recap").
                 BasicText(text = stringResource(R.string.stats_title), style = typography.l.semiBold.center)
                 BasicText(text = year.toString(), style = typography.s.secondary.center)
             }

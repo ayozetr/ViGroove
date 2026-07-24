@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="stats_title">Summary</string>
+    <string name="stats_title">Grooveback</string>
     <string name="stats_empty">Not enough listening yet this year</string>
     <string name="stats_listened">listened</string>
     <string name="stats_plays">plays</string>

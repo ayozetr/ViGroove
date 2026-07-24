@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="stats_title">Resumen</string>
+    <string name="stats_title">Grooveback</string>
     <string name="stats_empty">Aún no hay suficientes escuchas este año</string>
     <string name="stats_listened">escuchado</string>
     <string name="stats_plays">reproducciones</string>
