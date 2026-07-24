@@ -39,6 +39,7 @@ import app.vigroove.android.utils.thumbnail
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.roundedShape
 import app.vigroove.providers.deezer.Deezer
+import app.vigroove.providers.deezer.requests.albumCover
 import app.vigroove.providers.deezer.requests.artistImage
 import app.vigroove.providers.deezer.requests.genreOf
 import coil3.compose.AsyncImage
@@ -97,6 +98,21 @@ fun StatsScreen() {
             val img = withContext(Dispatchers.IO) { Deezer.artistImage(a.artist.name) } ?: return@forEach
             acc[a.artist.id] = img
             artistImages = acc.toMap()
+        }
+    }
+
+    // Carátulas de álbum: mismo caso, se buscan en Deezer por artista+título del álbum para los que falten.
+    var albumImages by remember(topAlbums) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(topAlbums) {
+        if (topAlbums.isEmpty()) { albumImages = emptyMap(); return@LaunchedEffect }
+        val acc = mutableMapOf<String, String>()
+        topAlbums.forEach { a ->
+            if (!a.album.thumbnailUrl.isNullOrBlank()) return@forEach // ya tiene la suya
+            val img = withContext(Dispatchers.IO) {
+                Deezer.albumCover(a.album.authorsText, a.album.title)
+            } ?: return@forEach
+            acc[a.album.id] = img
+            albumImages = acc.toMap()
         }
     }
 
@@ -207,7 +223,7 @@ fun StatsScreen() {
             itemsIndexed(topAlbums, key = { _, a -> "album_${a.album.id}" }) { i, a ->
                 StatRow(
                     rank = i + 1,
-                    artworkUri = a.album.thumbnailUrl?.thumbnail(128),
+                    artworkUri = a.album.thumbnailUrl?.thumbnail(128) ?: albumImages[a.album.id],
                     title = a.album.title.orEmpty(),
                     subtitle = a.album.authorsText.orEmpty(),
                     trailing = "×${a.playCount}"
