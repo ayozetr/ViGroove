@@ -1037,7 +1037,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         val mediaMetadata = player.mediaMetadata
 
-        bitmapProvider.load(mediaMetadata.artworkUri) {
+        bitmapProvider.load(
+            uri = mediaMetadata.artworkUri,
+            artist = mediaMetadata.artist?.toString(),
+            title = mediaMetadata.title?.toString()
+        ) {
             maybeShowSongCoverInLockScreen()
             updateNotification()
         }
