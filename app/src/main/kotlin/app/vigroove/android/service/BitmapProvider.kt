@@ -7,9 +7,7 @@ import android.net.Uri
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
-import app.vigroove.android.utils.thumbnail
-import app.vigroove.providers.deezer.Deezer
-import app.vigroove.providers.deezer.requests.highResCover
+import app.vigroove.android.utils.CoverArt
 import coil3.imageLoader
 import coil3.request.Disposable
 import coil3.request.ImageRequest
@@ -90,15 +88,19 @@ class BitmapProvider(
         }
 
         currentTask?.dispose()
-        // Se resuelve la carátula hi-res de Deezer (si hay artista/título) antes de cargar; si Deezer no
-        // devuelve nada o falla, se usa la miniatura de YouTube reescalada — el comportamiento de siempre.
+        // Se resuelve la mejor portada con CoverArt (mismo orden que el player): la propia del tema si es
+        // reescalable, y Deezer solo si es una miniatura cruda no reescalable. Solo se consulta a Deezer si
+        // la portada es remota (http/https); las locales (content/file) se quedan con la suya.
         scope.launch {
-            val hiRes = if (!artist.isNullOrBlank() || !title.isNullOrBlank())
-                runCatching { Deezer.highResCover(artist, title) }.getOrNull()?.toUri()
-            else null
-            // El `cover_xl` de Deezer ya es 1000×1000 (no reescalable); la de YouTube sí se pide en grande.
-            val data = hiRes ?: uri.thumbnail(getBitmapSize())
-            if (lastUri != uri) return@launch // el tema cambió mientras resolvíamos Deezer
+            val resolved = CoverArt.resolve(
+                artworkUri = uri.toString(),
+                artist = artist,
+                title = title,
+                size = getBitmapSize(),
+                allowRemoteLookup = uri.scheme?.startsWith("http") == true
+            )
+            val data = resolved?.toUri() ?: uri
+            if (lastUri != uri) return@launch // el tema cambió mientras resolvíamos la portada
             currentTask = context.applicationContext.imageLoader.enqueue(
                 ImageRequest.Builder(context.applicationContext)
                     .data(data)

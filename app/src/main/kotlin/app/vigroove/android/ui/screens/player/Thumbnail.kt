@@ -60,6 +60,7 @@ import app.vigroove.android.service.UnplayableException
 import app.vigroove.android.service.VideoIdMismatchException
 import app.vigroove.android.service.isLocal
 import app.vigroove.android.ui.modifiers.onSwipe
+import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.forceSeekToNext
 import app.vigroove.android.utils.forceSeekToPrevious
 import app.vigroove.android.utils.isInPip
@@ -68,12 +69,8 @@ import app.vigroove.android.utils.windowState
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.px
-import app.vigroove.providers.deezer.Deezer
-import app.vigroove.providers.deezer.requests.highResCover
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.net.UnknownHostException
 import java.nio.channels.UnresolvedAddressException
 
@@ -177,23 +174,29 @@ fun Thumbnail(
         ) {
             var height by remember { mutableIntStateOf(0) }
 
-            // Miniatura que ya trae el tema (YouTube, reescalada). Es el **fallback**.
+            // Miniatura que ya trae el tema (YouTube, reescalada). Es el punto de partida y el fallback.
+            // `.px` es @Composable, así que el tamaño se calcula aquí (no dentro del LaunchedEffect).
+            val coverSize = (Dimensions.thumbnails.player.song - 64.dp).px
             val bundledThumbnail = currentWindow.mediaItem.mediaMetadata.artworkUri
-                ?.thumbnail((Dimensions.thumbnails.player.song - 64.dp).px)
+                ?.toString()?.thumbnail(coverSize)
 
-            // Carátula hi-res de Deezer (1000×1000), mejor que la miniatura de YouTube. Se resuelve en
-            // segundo plano; hasta que llega (o si falla / es un tema local) se usa `bundledThumbnail`.
-            var hiResCover by remember(currentWindow.mediaItem.mediaId) { mutableStateOf<String?>(null) }
+            // Se resuelve la mejor portada con CoverArt: si la propia del tema es reescalable (YouTube
+            // Music) esa gana; Deezer (1000×1000) solo entra si la propia es una miniatura cruda no
+            // reescalable — así no se pisa la carátula correcta con la de un recopilatorio ajeno.
+            var cover by remember(currentWindow.mediaItem.mediaId) { mutableStateOf(bundledThumbnail) }
             LaunchedEffect(currentWindow.mediaItem.mediaId) {
-                if (currentWindow.mediaItem.isLocal) return@LaunchedEffect
                 val metadata = currentWindow.mediaItem.mediaMetadata
-                hiResCover = withContext(Dispatchers.IO) {
-                    Deezer.highResCover(metadata.artist?.toString(), metadata.title?.toString())
-                }
+                cover = CoverArt.resolve(
+                    artworkUri = metadata.artworkUri?.toString(),
+                    artist = metadata.artist?.toString(),
+                    title = metadata.title?.toString(),
+                    size = coverSize,
+                    allowRemoteLookup = !currentWindow.mediaItem.isLocal
+                )
             }
 
             AsyncImage(
-                model = hiResCover ?: bundledThumbnail,
+                model = cover,
                 placeholder = painterResource(id = R.drawable.ic_launcher_foreground),
                 error = painterResource(id = R.drawable.ic_launcher_foreground),
                 contentDescription = null,
