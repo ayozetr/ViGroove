@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="auto_open_player">Abrir reproductor</string>
+    <string name="auto_open_player_description">Expandir el reproductor automáticamente al tocar una canción</string>
+    <string name="pause_minimum_volume">Pausar con el volumen al mínimo</string>
+    <string name="pause_minimum_volume_description">Pausa el reproductor cuando pones el volumen del dispositivo a cero</string>
+    <string name="please_wait">Espera, esto puede tardar un poco</string>
+    <string name="upgrade_yt_dlp">Actualizar yt-dlp</string>
+    <string name="yt_dlp_fail">No se pudo actualizar yt-dlp</string>
+    <string name="yt_dlp_success">yt-dlp actualizado correctamente</string>
     <string name="format_minutes">%1$dm</string>
     <string name="format_hours">%1$dh</string>
     <string name="format_days">%1$dd</string>

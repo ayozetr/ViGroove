@@ -580,7 +580,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         .setMediaId(mediaItem.mediaId)
                         .setTitle(mediaItem.mediaMetadata.title)
                         .setSubtitle(mediaItem.mediaMetadata.artist)
-                        .setIconUri(mediaItem.mediaMetadata.artworkUri)
+                        // Reescalada: en la cola de Android Auto (y la pantalla de bloqueo) el `artworkUri`
+                        // crudo es la miniatura de ~120 px y se veía borrosa.
+                        .setIconUri(mediaItem.mediaMetadata.artworkUri.thumbnail(512))
                         .build(),
                     (index + startIndex).toLong()
                 )

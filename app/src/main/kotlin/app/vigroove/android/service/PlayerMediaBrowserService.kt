@@ -25,6 +25,7 @@ import app.vigroove.android.utils.forcePlayAtIndex
 import app.vigroove.android.utils.forceSeekToNext
 import app.vigroove.android.utils.forceSeekToPrevious
 import app.vigroove.android.utils.intent
+import app.vigroove.android.utils.thumbnail
 import app.vigroove.core.data.utils.CallValidator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -221,7 +222,9 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId((MediaId.SONGS / id).id)
                 .setTitle(title)
                 .setSubtitle(artistsText)
-                .setIconUri(thumbnailUrl?.toUri())
+                // Reescalada a 512: el `thumbnailUrl` crudo es la miniatura de búsqueda (~120 px) y en la
+                // pantalla del coche se veía borrosa. `thumbnail()` la pide grande a los hosts de YouTube.
+                .setIconUri(thumbnailUrl.thumbnail(512)?.toUri())
                 .build(),
             BrowserMediaItem.FLAG_PLAYABLE
         )
