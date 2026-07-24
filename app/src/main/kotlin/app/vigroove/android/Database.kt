@@ -44,6 +44,7 @@ import app.vigroove.android.DatabaseInitializer.From8To9Migration
 import app.vigroove.android.models.Album
 import app.vigroove.android.models.Artist
 import app.vigroove.android.models.DeviceStat
+import app.vigroove.android.models.HourStat
 import app.vigroove.android.models.MonthStat
 import app.vigroove.android.models.StatAlbum
 import app.vigroove.android.models.StatArtist
@@ -774,6 +775,29 @@ interface DatabaseAccessor {
         """
     )
     fun statsByDevice(from: Long, to: Long): Flow<List<DeviceStat>>
+
+    // Tiempo por hora local del día (0-23), para la franja horaria favorita.
+    @Query(
+        """
+        SELECT CAST(strftime('%H', timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) AS hour,
+               SUM(playTime) AS playTimeMs
+        FROM Event
+        WHERE timestamp >= :from AND timestamp < :to
+        GROUP BY hour
+        """
+    )
+    fun statsPlayTimeByHour(from: Long, to: Long): Flow<List<HourStat>>
+
+    // Días locales distintos con alguna escucha ("YYYY-MM-DD", ordenados), para calcular la racha más larga.
+    @Query(
+        """
+        SELECT DISTINCT strftime('%Y-%m-%d', timestamp / 1000, 'unixepoch', 'localtime') AS day
+        FROM Event
+        WHERE timestamp >= :from AND timestamp < :to
+        ORDER BY day
+        """
+    )
+    fun statsDistinctDays(from: Long, to: Long): Flow<List<String>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     @Throws(SQLException::class)

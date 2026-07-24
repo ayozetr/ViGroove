@@ -35,6 +35,13 @@
     <string name="stats_top_albums">Álbumes más escuchados</string>
     <string name="stats_by_season">Por temporada</string>
     <string name="stats_by_device">Por dispositivo</string>
+    <string name="stats_top_genres">Géneros más escuchados</string>
+    <string name="stats_by_time">Por franja horaria</string>
+    <string name="slot_late_night">Madrugada</string>
+    <string name="slot_morning">Mañana</string>
+    <string name="slot_afternoon">Tarde</string>
+    <string name="slot_evening">Noche</string>
+    <string name="stats_streak">Racha más larga: %1$d días</string>
     <string name="season_winter">Invierno</string>
     <string name="season_spring">Primavera</string>
     <string name="season_summer">Verano</string>

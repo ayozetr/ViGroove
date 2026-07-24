@@ -37,3 +37,9 @@ data class DeviceStat(
     val playTimeMs: Long,
     val playCount: Int
 )
+
+/** Tiempo escuchado por hora del día (0-23). Se pliega en franjas (madrugada/mañana/tarde/noche) en la UI. */
+data class HourStat(
+    val hour: Int,
+    val playTimeMs: Long
+)

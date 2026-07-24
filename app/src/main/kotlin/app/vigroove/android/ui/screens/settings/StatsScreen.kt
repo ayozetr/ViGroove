@@ -15,9 +15,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,7 +35,11 @@ import app.vigroove.android.utils.semiBold
 import app.vigroove.android.utils.thumbnail
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.roundedShape
+import app.vigroove.providers.deezer.Deezer
+import app.vigroove.providers.deezer.requests.genreOf
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.Year
 import java.time.ZoneId
@@ -62,6 +69,45 @@ fun StatsScreen() {
     val topAlbums by remember(range) { Database.statsTopAlbums(from, to, 10) }.collectAsState(emptyList())
     val byMonth by remember(range) { Database.statsPlayTimeByMonth(from, to) }.collectAsState(emptyList())
     val byDevice by remember(range) { Database.statsByDevice(from, to) }.collectAsState(emptyList())
+    // Géneros: YouTube no los da, así que se infieren por Deezer para las top canciones (2 peticiones/tema,
+    // cacheadas). Aproximado y en segundo plano; hasta que resuelve algo, la sección no aparece.
+    var genres by remember(topSongs) { mutableStateOf<List<Pair<String, Long>>>(emptyList()) }
+    LaunchedEffect(topSongs) {
+        if (topSongs.isEmpty()) { genres = emptyList(); return@LaunchedEffect }
+        val acc = linkedMapOf<String, Long>()
+        topSongs.forEach { s ->
+            val g = withContext(Dispatchers.IO) { Deezer.genreOf(s.song.artistsText, s.song.title) } ?: return@forEach
+            acc[g] = (acc[g] ?: 0L) + s.playTimeMs
+        }
+        genres = acc.entries.sortedByDescending { it.value }.map { it.key to it.value }
+    }
+
+    val byHour by remember(range) { Database.statsPlayTimeByHour(from, to) }.collectAsState(emptyList())
+    val days by remember(range) { Database.statsDistinctDays(from, to) }.collectAsState(emptyList())
+    // Franjas del día (madrugada/mañana/tarde/noche) a partir del tiempo por hora.
+    val slots = remember(byHour) {
+        val h = byHour.associate { it.hour to it.playTimeMs }
+        fun sum(r: IntRange) = r.sumOf { h[it] ?: 0L }
+        listOf(
+            R.string.slot_late_night to sum(0..5),
+            R.string.slot_morning to sum(6..11),
+            R.string.slot_afternoon to sum(12..19),
+            R.string.slot_evening to sum(20..23)
+        )
+    }
+    // Racha más larga de días seguidos con alguna escucha.
+    val streak = remember(days) {
+        val dates = days.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+        if (dates.isEmpty()) 0 else {
+            var best = 1
+            var cur = 1
+            for (i in 1 until dates.size) {
+                if (dates[i] == dates[i - 1].plusDays(1)) cur++ else cur = 1
+                if (cur > best) best = cur
+            }
+            best
+        }
+    }
     // Tiempo por estación (hemisferio norte). El invierno junta dic + ene + feb del año en curso.
     val seasons = remember(byMonth) {
         val m = byMonth.associate { it.month to it.playTimeMs }
@@ -102,6 +148,14 @@ fun StatsScreen() {
                     StatBubble("$playCount", stringResource(R.string.stats_plays), Modifier.weight(1f))
                     StatBubble("$distinctSongs", stringResource(R.string.stats_unique_songs), Modifier.weight(1f))
                 }
+            }
+
+            if (streak > 1) item(key = "streak") {
+                BasicText(
+                    text = stringResource(R.string.stats_streak, streak),
+                    style = typography.xs.semiBold.center.copy(color = colorPalette.accent),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
             }
 
             item(key = "songs_h") { SectionTitle(stringResource(R.string.stats_top_songs)) }
@@ -154,6 +208,26 @@ fun StatsScreen() {
                     val max = byDevice.maxOf { it.playTimeMs }.coerceAtLeast(1L)
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                         byDevice.forEach { d -> MeterBar(d.device, d.playTimeMs, max) }
+                    }
+                }
+            }
+
+            if (genres.isNotEmpty()) {
+                item(key = "genres_h") { SectionTitle(stringResource(R.string.stats_top_genres)) }
+                item(key = "genres") {
+                    val max = genres.maxOf { it.second }.coerceAtLeast(1L)
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        genres.forEach { (name, ms) -> MeterBar(name, ms, max) }
+                    }
+                }
+            }
+
+            if (slots.any { it.second > 0 }) {
+                item(key = "slots_h") { SectionTitle(stringResource(R.string.stats_by_time)) }
+                item(key = "slots") {
+                    val max = slots.maxOf { it.second }.coerceAtLeast(1L)
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        slots.forEach { (nameRes, ms) -> MeterBar(stringResource(nameRes), ms, max) }
                     }
                 }
             }

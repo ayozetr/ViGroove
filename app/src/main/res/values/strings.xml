@@ -35,6 +35,13 @@
     <string name="stats_top_albums">Top albums</string>
     <string name="stats_by_season">By season</string>
     <string name="stats_by_device">By device</string>
+    <string name="stats_top_genres">Top genres</string>
+    <string name="stats_by_time">By time of day</string>
+    <string name="slot_late_night">Late night</string>
+    <string name="slot_morning">Morning</string>
+    <string name="slot_afternoon">Afternoon</string>
+    <string name="slot_evening">Evening</string>
+    <string name="stats_streak">Longest streak: %1$d days</string>
     <string name="season_winter">Winter</string>
     <string name="season_spring">Spring</string>
     <string name="season_summer">Summer</string>
