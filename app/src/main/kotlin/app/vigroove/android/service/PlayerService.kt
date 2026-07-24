@@ -475,7 +475,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             }
         }
 
-        if (!DataPreferences.pauseHistory) {
+        // El recuento de escuchas (la base del Wrapped/recap) solo cuenta si el tema sonó **de verdad**:
+        // al menos 20 s, no un skip de paso. El tiempo total de arriba sí cuenta desde 5 s, para no perder
+        // minutos escuchados. 20_000 = umbral pedido (15-20 s); subir/bajar aquí si se quiere más/menos estricto.
+        if (!DataPreferences.pauseHistory && totalPlayTimeMs >= 20_000) {
             query {
                 runCatching {
                     Database.insert(
