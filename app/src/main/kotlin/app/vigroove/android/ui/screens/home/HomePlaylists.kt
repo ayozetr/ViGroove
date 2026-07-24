@@ -39,10 +39,12 @@ import app.vigroove.android.preferences.DataPreferences
 import app.vigroove.android.preferences.OrderPreferences
 import app.vigroove.android.preferences.UIStatePreferences
 import app.vigroove.android.query
+import app.vigroove.android.ui.components.LocalMenuState
 import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.HeaderIconButton
-import app.vigroove.android.ui.components.themed.SecondaryTextButton
+import app.vigroove.android.ui.components.themed.Menu
+import app.vigroove.android.ui.components.themed.MenuEntry
 import app.vigroove.android.ui.components.themed.TextFieldDialog
 import app.vigroove.android.ui.components.themed.VerticalDivider
 import app.vigroove.android.ui.items.PlaylistItem
@@ -72,6 +74,7 @@ fun HomePlaylists(
     onSearchClick: () -> Unit
 ) = with(OrderPreferences) {
     val (colorPalette) = LocalAppearance.current
+    val menuState = LocalMenuState.current
 
     var isCreatingANewPlaylist by rememberSaveable { mutableStateOf(false) }
     var isImportingPlaylist by rememberSaveable { mutableStateOf(false) }
@@ -134,14 +137,33 @@ fun HomePlaylists(
         ) {
             item(key = "header", contentType = 0, span = { GridItemSpan(maxLineSpan) }) {
                 Header(title = stringResource(R.string.playlists)) {
-                    SecondaryTextButton(
-                        text = stringResource(R.string.new_playlist),
-                        onClick = { isCreatingANewPlaylist = true }
-                    )
-
-                    SecondaryTextButton(
-                        text = stringResource(R.string.import_playlist),
-                        onClick = { isImportingPlaylist = true }
+                    // Un "+" que abre un menú (Nueva lista / Importar) en vez de dos botones de texto: los
+                    // dos textos —sobre todo "Nueva lista de reproducción" en español— desbordaban el header
+                    // y aplastaban "Importar lista". Igual que en el escritorio.
+                    HeaderIconButton(
+                        icon = R.drawable.add,
+                        onClick = {
+                            menuState.display {
+                                Menu {
+                                    MenuEntry(
+                                        icon = R.drawable.add,
+                                        text = stringResource(R.string.new_playlist),
+                                        onClick = {
+                                            menuState.hide()
+                                            isCreatingANewPlaylist = true
+                                        }
+                                    )
+                                    MenuEntry(
+                                        icon = R.drawable.globe,
+                                        text = stringResource(R.string.import_playlist),
+                                        onClick = {
+                                            menuState.hide()
+                                            isImportingPlaylist = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     )
 
                     Spacer(modifier = Modifier.weight(1f))
