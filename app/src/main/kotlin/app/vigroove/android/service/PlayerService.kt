@@ -671,6 +671,20 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
+    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+        // Android Auto (y cualquier cambio de ruta de audio) **recrea la sesión de audio**. Los efectos
+        // (graves, normalización, reverb) se crearon atados al sessionId ANTERIOR, así que tras reconectar
+        // dejan de aplicarse — y operar sobre un efecto de una sesión muerta es la causa más plausible del
+        // corte en el coche. Se liberan y se reconstruyen con el sessionId nuevo. Todo en runCatching: si
+        // algún efecto no se puede recrear, no debe tumbar la reproducción.
+        runCatching { loudnessEnhancer?.release() }; loudnessEnhancer = null
+        runCatching { bassBoost?.release() }; bassBoost = null
+        runCatching { reverb?.release() }; reverb = null
+        maybeBassBoost()   // recrea graves (y, si están off, encadena la normalización)
+        maybeReverb()
+        maybeNormalizeVolume()
+    }
+
     private fun maybeNormalizeVolume() {
         if (!PlayerPreferences.volumeNormalization) {
             loudnessEnhancer?.enabled = false
