@@ -3,10 +3,12 @@ package app.vigroove.android.ui.screens.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.vigroove.android.Database
+import app.vigroove.android.LocalPlayerAwareWindowInsets
 import app.vigroove.android.R
 import app.vigroove.android.utils.center
 import app.vigroove.android.utils.secondary
@@ -36,6 +39,7 @@ import app.vigroove.android.utils.thumbnail
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.roundedShape
 import app.vigroove.providers.deezer.Deezer
+import app.vigroove.providers.deezer.requests.artistImage
 import app.vigroove.providers.deezer.requests.genreOf
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +86,20 @@ fun StatsScreen() {
         genres = acc.entries.sortedByDescending { it.value }.map { it.key to it.value }
     }
 
+    // Fotos de artista: YouTube no siempre las trae (los importados quedan sin `thumbnailUrl` → círculo
+    // vacío), así que se buscan en Deezer por nombre para los que falten. Se publican según van llegando.
+    var artistImages by remember(topArtists) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(topArtists) {
+        if (topArtists.isEmpty()) { artistImages = emptyMap(); return@LaunchedEffect }
+        val acc = mutableMapOf<String, String>()
+        topArtists.forEach { a ->
+            if (!a.artist.thumbnailUrl.isNullOrBlank()) return@forEach // ya tiene la suya
+            val img = withContext(Dispatchers.IO) { Deezer.artistImage(a.artist.name) } ?: return@forEach
+            acc[a.artist.id] = img
+            artistImages = acc.toMap()
+        }
+    }
+
     val byHour by remember(range) { Database.statsPlayTimeByHour(from, to) }.collectAsState(emptyList())
     val days by remember(range) { Database.statsDistinctDays(from, to) }.collectAsState(emptyList())
     // Franjas del día (madrugada/mañana/tarde/noche) a partir del tiempo por hora.
@@ -124,7 +142,11 @@ fun StatsScreen() {
         modifier = Modifier
             .fillMaxWidth()
             .background(colorPalette.background0),
-        contentPadding = PaddingValues(bottom = 16.dp)
+        // Insets del sistema (barra de estado arriba, barra de navegación + mini-player abajo). Sin esto el
+        // título "Grooveback" quedaba pegado a la barra de notificaciones en pantallas edge-to-edge.
+        contentPadding = LocalPlayerAwareWindowInsets.current
+            .only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
+            .asPaddingValues()
     ) {
         item(key = "header") {
             Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp)) {
@@ -173,7 +195,7 @@ fun StatsScreen() {
             itemsIndexed(topArtists, key = { _, a -> "artist_${a.artist.id}" }) { i, a ->
                 StatRow(
                     rank = i + 1,
-                    artworkUri = a.artist.thumbnailUrl?.thumbnail(128),
+                    artworkUri = a.artist.thumbnailUrl?.thumbnail(128) ?: artistImages[a.artist.id],
                     title = a.artist.name.orEmpty(),
                     subtitle = formatListenTime(a.playTimeMs),
                     trailing = "×${a.playCount}",
