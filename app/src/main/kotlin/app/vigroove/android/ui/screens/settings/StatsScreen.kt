@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,6 +60,18 @@ fun StatsScreen() {
     val topSongs by remember(range) { Database.statsTopSongs(from, to, 10) }.collectAsState(emptyList())
     val topArtists by remember(range) { Database.statsTopArtists(from, to, 10) }.collectAsState(emptyList())
     val topAlbums by remember(range) { Database.statsTopAlbums(from, to, 10) }.collectAsState(emptyList())
+    val byMonth by remember(range) { Database.statsPlayTimeByMonth(from, to) }.collectAsState(emptyList())
+    // Tiempo por estación (hemisferio norte). El invierno junta dic + ene + feb del año en curso.
+    val seasons = remember(byMonth) {
+        val m = byMonth.associate { it.month to it.playTimeMs }
+        fun sum(vararg months: Int) = months.sumOf { m[it] ?: 0L }
+        listOf(
+            R.string.season_winter to sum(12, 1, 2),
+            R.string.season_spring to sum(3, 4, 5),
+            R.string.season_summer to sum(6, 7, 8),
+            R.string.season_autumn to sum(9, 10, 11)
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -123,6 +136,16 @@ fun StatsScreen() {
                     trailing = "×${a.playCount}"
                 )
             }
+
+            if (seasons.any { it.second > 0 }) {
+                item(key = "seasons_h") { SectionTitle(stringResource(R.string.stats_by_season)) }
+                item(key = "seasons") {
+                    val max = seasons.maxOf { it.second }.coerceAtLeast(1L)
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        seasons.forEach { (nameRes, ms) -> SeasonBar(stringResource(nameRes), ms, max) }
+                    }
+                }
+            }
         }
     }
 }
@@ -183,6 +206,33 @@ private fun StatRow(
             )
         }
         BasicText(text = trailing, style = typography.xxs.secondary, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SeasonBar(name: String, ms: Long, max: Long) {
+    val (colorPalette, typography) = LocalAppearance.current
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            BasicText(text = name, style = typography.xs.semiBold, modifier = Modifier.weight(1f))
+            BasicText(text = formatListenTime(ms), style = typography.xxs.secondary)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .height(6.dp)
+                .clip(3.dp.roundedShape)
+                .background(colorPalette.background1)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction = (ms.toFloat() / max).coerceIn(0f, 1f))
+                    .height(6.dp)
+                    .clip(3.dp.roundedShape)
+                    .background(colorPalette.accent)
+            )
+        }
     }
 }
 

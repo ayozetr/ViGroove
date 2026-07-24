@@ -43,6 +43,7 @@ import app.vigroove.android.DatabaseInitializer.From23To24Migration
 import app.vigroove.android.DatabaseInitializer.From8To9Migration
 import app.vigroove.android.models.Album
 import app.vigroove.android.models.Artist
+import app.vigroove.android.models.MonthStat
 import app.vigroove.android.models.StatAlbum
 import app.vigroove.android.models.StatArtist
 import app.vigroove.android.models.StatSong
@@ -744,6 +745,19 @@ interface DatabaseAccessor {
         """
     )
     fun statsTopAlbums(from: Long, to: Long, limit: Int = 10): Flow<List<StatAlbum>>
+
+    // Tiempo por mes (el `strftime` local respeta la zona horaria del dispositivo). Se agrupa en estaciones
+    // en la capa de UI para la tendencia por temporada.
+    @Query(
+        """
+        SELECT CAST(strftime('%m', timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) AS month,
+               SUM(playTime) AS playTimeMs
+        FROM Event
+        WHERE timestamp >= :from AND timestamp < :to
+        GROUP BY month
+        """
+    )
+    fun statsPlayTimeByMonth(from: Long, to: Long): Flow<List<MonthStat>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     @Throws(SQLException::class)

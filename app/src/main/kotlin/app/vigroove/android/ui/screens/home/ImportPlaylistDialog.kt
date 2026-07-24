@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.vigroove.android.ui.components.themed.DefaultDialog
@@ -38,6 +40,7 @@ import app.vigroove.android.utils.semiBold
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.roundedShape
 import app.vigroove.android.Database
+import app.vigroove.android.R
 import app.vigroove.android.models.Playlist
 import app.vigroove.android.models.SongPlaylistMap
 import app.vigroove.android.transaction
@@ -78,6 +81,7 @@ private sealed interface ImportState {
 @Composable
 fun ImportPlaylistDialog(onDismiss: () -> Unit) {
     val (colorPalette, typography) = LocalAppearance.current
+    val context = LocalContext.current
     var state by remember { mutableStateOf<ImportState>(ImportState.Input) }
     var url by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf<String?>(null) }
@@ -89,11 +93,11 @@ fun ImportPlaylistDialog(onDismiss: () -> Unit) {
         val info = try {
             withContext(Dispatchers.IO) { MusicImport.resolve(target) }
         } catch (e: Throwable) {
-            state = ImportState.Failed(e.message ?: "Could not read that link.")
+            state = ImportState.Failed(e.message ?: context.getString(R.string.import_error_link))
             return@LaunchedEffect
         }
         if (info.tracks.isEmpty()) {
-            state = ImportState.Failed("That link has no tracks.")
+            state = ImportState.Failed(context.getString(R.string.import_error_empty))
             return@LaunchedEffect
         }
         state = ImportState.Matching(0, info.tracks.size, info.name)
@@ -123,13 +127,12 @@ fun ImportPlaylistDialog(onDismiss: () -> Unit) {
                 LaunchedEffect(Unit) { delay(300); focusRequester.requestFocus() }
 
                 BasicText(
-                    text = "Import a playlist",
+                    text = stringResource(R.string.import_title),
                     style = typography.s.semiBold.center,
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
                 BasicText(
-                    text = "Paste a playlist, album or track link from Spotify, Deezer, Apple Music, " +
-                        "TIDAL or Amazon Music. No account needed.",
+                    text = stringResource(R.string.import_subtitle),
                     style = typography.xxs.secondary.center,
                     modifier = Modifier.width(320.dp).padding(bottom = 12.dp)
                 )
@@ -159,9 +162,9 @@ fun ImportPlaylistDialog(onDismiss: () -> Unit) {
         horizontalArrangement = Arrangement.SpaceEvenly,
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
     ) {
-                    DialogTextButton(text = "Cancel", onClick = onDismiss)
+                    DialogTextButton(text = stringResource(R.string.cancel), onClick = onDismiss)
                     DialogTextButton(
-                        text = "Import",
+                        text = stringResource(R.string.import_action),
                         primary = true,
                         enabled = MusicImport.isSupported(url.trim()),
                         onClick = { submitted = url.trim() }
@@ -169,25 +172,27 @@ fun ImportPlaylistDialog(onDismiss: () -> Unit) {
                 }
             }
 
-            is ImportState.Resolving -> Progress("Reading the playlist…", null, typography, colorPalette.textDisabled)
+            is ImportState.Resolving -> Progress(
+                stringResource(R.string.import_reading), null, typography, colorPalette.textDisabled
+            )
 
             is ImportState.Matching -> Progress(
-                text = "Matching tracks… ${s.done}/${s.total}",
+                text = stringResource(R.string.import_matching, s.done, s.total),
                 subtitle = s.name,
                 typography = typography,
                 dim = colorPalette.textDisabled
             )
 
             is ImportState.Failed -> {
-                BasicText(text = "Import failed", style = typography.s.semiBold.center)
+                BasicText(text = stringResource(R.string.import_failed), style = typography.s.semiBold.center)
                 BasicText(
                     text = s.message,
                     style = typography.xxs.secondary.center,
                     modifier = Modifier.width(320.dp).padding(top = 8.dp, bottom = 12.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DialogTextButton(text = "Close", onClick = onDismiss)
-                    DialogTextButton(text = "Try again", primary = true, onClick = {
+                    DialogTextButton(text = stringResource(R.string.import_close), onClick = onDismiss)
+                    DialogTextButton(text = stringResource(R.string.import_try_again), primary = true, onClick = {
                         submitted = null
                         state = ImportState.Input
                     })
@@ -235,6 +240,7 @@ private fun ColumnScope.ReviewList(
     onDismiss: () -> Unit
 ) {
     val (colorPalette, typography) = LocalAppearance.current
+    val context = LocalContext.current
     // Correcciones del usuario: índice → tema elegido (o `null` = excluir del guardado).
     val overrides = remember { mutableStateMapOf<Int, Innertube.SongItem?>() }
     fun songAt(i: Int) = if (overrides.containsKey(i)) overrides[i] else tracks[i].song
@@ -282,21 +288,21 @@ private fun ColumnScope.ReviewList(
     BasicText(text = info.name, style = typography.s.semiBold.center, maxLines = 1, overflow = TextOverflow.Ellipsis)
     BasicText(
         text = buildString {
-            append("$found of ${tracks.size} matched")
-            if (doubtful > 0) append(" · $doubtful to check")
-            if (duplicates.isNotEmpty()) append(" · ${duplicates.size} repeated")
-            if (missing > 0) append(" · $missing skipped")
+            append(context.getString(R.string.import_summary_matched, found, tracks.size))
+            if (doubtful > 0) append(" · " + context.getString(R.string.import_summary_check, doubtful))
+            if (duplicates.isNotEmpty()) append(" · " + context.getString(R.string.import_summary_repeated, duplicates.size))
+            if (missing > 0) append(" · " + context.getString(R.string.import_summary_skipped, missing))
         },
         style = typography.xxs.secondary.center,
         modifier = Modifier.padding(top = 4.dp)
     )
     BasicText(
-        text = "Tap any track to pick a different match",
+        text = stringResource(R.string.import_pick_hint),
         style = typography.xxs.center.copy(color = colorPalette.textDisabled),
         modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
     )
     if (info.truncated) BasicText(
-        text = "Only the first ${tracks.size} tracks could be read from the source.",
+        text = stringResource(R.string.import_truncated, tracks.size),
         style = typography.xxs.center.copy(color = colorPalette.accent),
         modifier = Modifier.width(360.dp).padding(bottom = 8.dp)
     )
@@ -326,11 +332,11 @@ private fun ColumnScope.ReviewList(
                     text = when {
                         // Un fallo de búsqueda NO es "este tema no existe": se dice cuál fue, porque la
                         // solución (reimportar) es distinta y el usuario no puede adivinarla.
-                        song == null && t.error != null -> "⚠ search failed — ${t.error}"
-                        song == null -> "✕ skipped — it won't be saved"
+                        song == null && t.error != null -> context.getString(R.string.import_row_search_failed, t.error)
+                        song == null -> context.getString(R.string.import_row_skipped)
                         // La playlist de origen trae este tema dos veces. Se dice, en vez de guardarlo y
                         // que el número no cuadre luego.
-                        i in duplicates -> "⧉ already in this playlist — saved once"
+                        i in duplicates -> context.getString(R.string.import_row_duplicate)
                         else -> "${if (edited) "✎" else if (t.lowConfidence) "⚠" else "→"} " +
                             "${song.info?.name} — ${song.authors?.joinToString(", ") { it.name.orEmpty() }}"
                     },
@@ -353,9 +359,9 @@ private fun ColumnScope.ReviewList(
         horizontalArrangement = Arrangement.SpaceEvenly,
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
     ) {
-        DialogTextButton(text = "Cancel", onClick = onDismiss)
+        DialogTextButton(text = stringResource(R.string.cancel), onClick = onDismiss)
         DialogTextButton(
-            text = if (found > 0) "Save $found" else "Save",
+            text = if (found > 0) stringResource(R.string.import_save_count, found) else stringResource(R.string.import_save),
             primary = true,
             enabled = found > 0,
             onClick = {
@@ -388,6 +394,7 @@ private fun ColumnScope.TrackPicker(
     onBack: () -> Unit
 ) {
     val (colorPalette, typography) = LocalAppearance.current
+    val context = LocalContext.current
 
     BasicText(
         text = track.source.title,
@@ -406,8 +413,8 @@ private fun ColumnScope.TrackPicker(
     // Dos causas MUY distintas que antes decían lo mismo: que la búsqueda se fuera al garete y que
     // YouTube no tenga el tema. La primera se arregla reintentando; la segunda no.
     if (track.candidates.isEmpty()) BasicText(
-        text = track.error?.let { "The search failed: $it\n\nIt's worth importing again." }
-            ?: "No candidates were found for this track.",
+        text = track.error?.let { context.getString(R.string.import_search_failed, it) }
+            ?: context.getString(R.string.import_no_candidates),
         style = typography.xxs.secondary.center,
         modifier = Modifier.width(360.dp).padding(vertical = 12.dp)
     ) else LazyColumn(
@@ -451,7 +458,7 @@ private fun ColumnScope.TrackPicker(
         horizontalArrangement = Arrangement.SpaceEvenly,
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
     ) {
-        DialogTextButton(text = "Back", onClick = onBack)
-        DialogTextButton(text = "Skip this track", onClick = { onPick(null) })
+        DialogTextButton(text = stringResource(R.string.import_back), onClick = onBack)
+        DialogTextButton(text = stringResource(R.string.import_skip), onClick = { onPick(null) })
     }
 }

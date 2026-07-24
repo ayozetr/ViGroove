@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="import_title">Importar una lista</string>
+    <string name="import_subtitle">Pega el enlace de una lista, álbum o canción de Spotify, Deezer, Apple Music, TIDAL o Amazon Music. No hace falta cuenta.</string>
+    <string name="import_action">Importar</string>
+    <string name="import_reading">Leyendo la lista…</string>
+    <string name="import_matching">Emparejando canciones… %1$d/%2$d</string>
+    <string name="import_failed">Error al importar</string>
+    <string name="import_error_link">No se pudo leer ese enlace.</string>
+    <string name="import_error_empty">Ese enlace no tiene canciones.</string>
+    <string name="import_close">Cerrar</string>
+    <string name="import_try_again">Reintentar</string>
+    <string name="import_pick_hint">Toca una canción para elegir otro resultado</string>
+    <string name="import_truncated">Solo se pudieron leer las primeras %1$d canciones del origen.</string>
+    <string name="import_save">Guardar</string>
+    <string name="import_save_count">Guardar %1$d</string>
+    <string name="import_back">Atrás</string>
+    <string name="import_skip">Omitir esta canción</string>
+    <string name="import_no_candidates">No se encontraron resultados para esta canción.</string>
+    <string name="import_search_failed">La búsqueda falló: %1$s\n\nMerece la pena reimportar.</string>
+    <string name="import_summary_matched">%1$d de %2$d emparejadas</string>
+    <string name="import_summary_check">%1$d por revisar</string>
+    <string name="import_summary_repeated">%1$d repetidas</string>
+    <string name="import_summary_skipped">%1$d omitidas</string>
+    <string name="import_row_search_failed">⚠ búsqueda fallida — %1$s</string>
+    <string name="import_row_skipped">✕ omitida — no se guardará</string>
+    <string name="import_row_duplicate">⧉ ya en esta lista — se guarda una vez</string>
     <string name="stats_title">Grooveback</string>
     <string name="stats_empty">Aún no hay suficientes escuchas este año</string>
     <string name="stats_listened">escuchado</string>
@@ -8,6 +33,11 @@
     <string name="stats_top_songs">Canciones más escuchadas</string>
     <string name="stats_top_artists">Artistas más escuchados</string>
     <string name="stats_top_albums">Álbumes más escuchados</string>
+    <string name="stats_by_season">Por temporada</string>
+    <string name="season_winter">Invierno</string>
+    <string name="season_spring">Primavera</string>
+    <string name="season_summer">Verano</string>
+    <string name="season_autumn">Otoño</string>
     <string name="auto_open_player">Abrir reproductor</string>
     <string name="auto_open_player_description">Expandir el reproductor automáticamente al tocar una canción</string>
     <string name="pause_minimum_volume">Pausar con el volumen al mínimo</string>

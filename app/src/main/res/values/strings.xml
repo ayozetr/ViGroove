@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="import_title">Import a playlist</string>
+    <string name="import_subtitle">Paste a playlist, album or track link from Spotify, Deezer, Apple Music, TIDAL or Amazon Music. No account needed.</string>
+    <string name="import_action">Import</string>
+    <string name="import_reading">Reading the playlist…</string>
+    <string name="import_matching">Matching tracks… %1$d/%2$d</string>
+    <string name="import_failed">Import failed</string>
+    <string name="import_error_link">Could not read that link.</string>
+    <string name="import_error_empty">That link has no tracks.</string>
+    <string name="import_close">Close</string>
+    <string name="import_try_again">Try again</string>
+    <string name="import_pick_hint">Tap any track to pick a different match</string>
+    <string name="import_truncated">Only the first %1$d tracks could be read from the source.</string>
+    <string name="import_save">Save</string>
+    <string name="import_save_count">Save %1$d</string>
+    <string name="import_back">Back</string>
+    <string name="import_skip">Skip this track</string>
+    <string name="import_no_candidates">No candidates were found for this track.</string>
+    <string name="import_search_failed">The search failed: %1$s\n\nIt\'s worth importing again.</string>
+    <string name="import_summary_matched">%1$d of %2$d matched</string>
+    <string name="import_summary_check">%1$d to check</string>
+    <string name="import_summary_repeated">%1$d repeated</string>
+    <string name="import_summary_skipped">%1$d skipped</string>
+    <string name="import_row_search_failed">⚠ search failed — %1$s</string>
+    <string name="import_row_skipped">✕ skipped — it won\'t be saved</string>
+    <string name="import_row_duplicate">⧉ already in this playlist — saved once</string>
     <string name="stats_title">Grooveback</string>
     <string name="stats_empty">Not enough listening yet this year</string>
     <string name="stats_listened">listened</string>
@@ -8,6 +33,11 @@
     <string name="stats_top_songs">Top songs</string>
     <string name="stats_top_artists">Top artists</string>
     <string name="stats_top_albums">Top albums</string>
+    <string name="stats_by_season">By season</string>
+    <string name="season_winter">Winter</string>
+    <string name="season_spring">Spring</string>
+    <string name="season_summer">Summer</string>
+    <string name="season_autumn">Autumn</string>
     <string name="format_minutes">%1$dm</string>
     <string name="format_hours">%1$dh</string>
     <string name="format_days">%1$dd</string>

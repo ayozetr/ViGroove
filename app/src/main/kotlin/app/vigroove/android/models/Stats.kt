@@ -24,3 +24,9 @@ data class StatAlbum(
     val playCount: Int,
     val playTimeMs: Long
 )
+
+/** Tiempo escuchado por mes (1-12). Se agrupa luego en estaciones para la tendencia por temporada. */
+data class MonthStat(
+    val month: Int,
+    val playTimeMs: Long
+)
