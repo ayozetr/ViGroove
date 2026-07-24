@@ -16,6 +16,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -36,7 +37,8 @@ class BitmapProvider(
             listener?.invoke(value)
         }
     private var lastIsSystemInDarkMode = false
-    private var currentTask: Disposable? = null
+    @Volatile private var currentTask: Disposable? = null
+    @Volatile private var loadJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private lateinit var defaultBitmap: Bitmap
@@ -89,12 +91,15 @@ class BitmapProvider(
             return
         }
 
+        // Se cancela la resolución anterior (podía seguir bloqueada en la red de Deezer) y su request Coil,
+        // para no apilar corrutinas al saltar de tema rápido.
+        loadJob?.cancel()
         currentTask?.dispose()
         // Se resuelve la mejor portada con CoverArt (mismo orden que el player): la propia del tema si es
         // reescalable, luego la del álbum del tema (como el escritorio), y Deezer por artista+título como
         // último recurso. El álbum se busca en la BD dentro de esta corrutina de IO (no en el hilo UI).
         // Solo se consulta a Deezer si la portada es remota (http/https); las locales se quedan con la suya.
-        scope.launch {
+        loadJob = scope.launch {
             val album = mediaId?.let { runCatching { Database.albumOfSong(it) }.getOrNull() }
             val resolved = CoverArt.resolve(
                 artworkUri = uri.toString(),
@@ -113,6 +118,9 @@ class BitmapProvider(
                     .allowHardware(false)
                     .listener(
                         onError = { _, _ ->
+                            // Un fallo transitorio de red no debe dejar la canción sin portada para siempre:
+                            // se resetea lastUri para que un load() posterior del mismo tema reintente.
+                            if (lastUri == uri) lastUri = null
                             lastBitmap = null
                             onDone(bitmap)
                         },
