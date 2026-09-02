@@ -74,6 +74,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     @Volatile private var sbSegments: List<SponsorBlock.Segment> = emptyList()
 
     // Tiempo REALMENTE sonado del tema en curso (sin contar pausas). Alimenta el Historial y "Top".
+    // Se mutan desde el hilo nativo de VLC (playing/paused/stopped) Y desde corrutinas (finished→statsFlush,
+    // playIndex): son read-modify-write compuestos, así que @Volatile no basta → lock reentrante.
+    private val statsLock = Any()
     @Volatile private var statsSongId: String? = null
     @Volatile private var statsAccumulatedMs: Long = 0
     @Volatile private var statsResumedAt: Long = 0 // 0 = ahora mismo no está sonando
@@ -95,7 +98,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
             // `applySpeed` va aquí porque libVLC resetea el ritmo a 1.0 con cada medio nuevo: si solo se
             // fijara al tocar el ajuste, el tema siguiente volvería a velocidad normal.
-            override fun playing(mp: MediaPlayer) { _isPlaying.value = true; statsResume(); applySpeed() }
+            // applySpeed() reentra en libVLC (setRate); NO se puede llamar desde el hilo de eventos nativo
+            // (deadlock si VLC sostiene el lock de despacho), así que se difiere igual que finished/error.
+            override fun playing(mp: MediaPlayer) { _isPlaying.value = true; statsResume(); scope.launch { applySpeed() } }
             override fun paused(mp: MediaPlayer) { _isPlaying.value = false; statsPause() }
             override fun stopped(mp: MediaPlayer) { _isPlaying.value = false; statsPause() }
             override fun timeChanged(mp: MediaPlayer, newTime: Long) { _positionMs.value = newTime }
@@ -153,12 +158,12 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     // ---- Estadísticas de escucha (Historial + "Top") ----
 
     /** Empieza/reanuda el cronómetro del tema en curso. */
-    private fun statsResume() {
+    private fun statsResume() = synchronized(statsLock) {
         if (statsResumedAt == 0L) statsResumedAt = System.currentTimeMillis()
     }
 
     /** Detiene el cronómetro y acumula lo sonado (una pausa no debe contar como escucha). */
-    private fun statsPause() {
+    private fun statsPause() = synchronized(statsLock) {
         if (statsResumedAt != 0L) {
             statsAccumulatedMs += System.currentTimeMillis() - statsResumedAt
             statsResumedAt = 0
@@ -174,11 +179,14 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      * y **el último tema se perdía siempre**.
      */
     private fun statsFlush(awaitWrite: Boolean = false) {
-        statsPause()
-        val id = statsSongId
-        val played = statsAccumulatedMs
-        statsSongId = null
-        statsAccumulatedMs = 0
+        // El read-modify-write va bajo el lock; la escritura a BD, fuera (no bloquear el lock con IO).
+        val (id, played) = synchronized(statsLock) {
+            statsPause()
+            val snapshot = statsSongId to statsAccumulatedMs
+            statsSongId = null
+            statsAccumulatedMs = 0
+            snapshot
+        }
         if (id == null || played < 5000) return
 
         val db = app.vigroove.desktop.data.Database
@@ -447,7 +455,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         player.controls().play()
     }
     override fun pause() {
-        player.controls().pause()
+        // setPause(true), NO controls().pause() (que es un TOGGLE): pause() se llama desde el sleep timer,
+        // MPRIS Pause() y Stop(); con el toggle, pausar algo ya pausado lo REANUDABA (música sola tras el timer).
+        player.controls().setPause(true)
         QueuePersistence.save(_queue.value, _currentIndex.value, _positionMs.value)
     }
     override fun playPause() {
