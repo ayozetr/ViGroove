@@ -127,11 +127,11 @@ object DownloadManager {
         if (!finished) {
             process.destroyForcibly()
             drain.cancel(true)
-            cleanupPartials(videoId)
+            cleanupAttempt(videoId)
             return false
         }
         val ok = process.exitValue() == 0
-        if (!ok) cleanupPartials(videoId) // que un intento fallido no deje basura que bloquee reintentar
+        if (!ok) cleanupAttempt(videoId) // que un intento fallido no deje basura que bloquee reintentar
         return ok
     }
 
@@ -149,11 +149,15 @@ object DownloadManager {
         synchronized(this) { index = index?.plus(videoId to file.absolutePath) }
     }
 
-    /** Borra los restos a medias de [videoId] (por si vienen de una versión anterior o de un corte). */
-    private fun cleanupPartials(videoId: String) {
-        downloadsDir.listFiles { f ->
-            f.isFile && f.name.startsWith("$videoId.") && f.extension.lowercase() in partialExts
-        }?.forEach { runCatching { it.delete() } }
+    /**
+     * Borra TODO lo de [videoId] tras un intento fallido/cortado. Ojo: NO se filtra por `partialExts`, porque
+     * con `--no-part` yt-dlp escribe directo al fichero FINAL (`<id>.m4a`), así que un corte deja un `<id>.m4a`
+     * truncado —no un `.part`— que si no se borra, buildIndex lo toma por descarga buena (isDownloaded=true
+     * para siempre, audio corrupto y sin poder reintentar). Un intento fallido no debe dejar ningún fichero.
+     */
+    private fun cleanupAttempt(videoId: String) {
+        downloadsDir.listFiles { f -> f.isFile && f.name.startsWith("$videoId.") }
+            ?.forEach { runCatching { it.delete() } }
     }
 
     private fun setPhase(id: String, phase: DownloadPhase) = _states.update { it + (id to phase) }

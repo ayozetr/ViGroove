@@ -8,8 +8,12 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Actualiza yt-dlp sin republicar el AppImage.
@@ -46,10 +50,18 @@ object YtDlpUpdater {
     /** La que se está usando ahora mismo: la actualizada si la hay, si no la del AppImage. */
     suspend fun installedVersion(): String? = withContext(Dispatchers.IO) {
         runCatching {
-            ProcessBuilder(YtDlp.path, "--version")
-                .redirectErrorStream(true)
-                .start()
-                .inputStream.bufferedReader().readText().trim().takeIf { it.isNotBlank() }
+            // Se acota la lectura con future+timeout y se mata el proceso: un yt-dlp corrupto que no cierre
+            // stdout colgaba la corrutina para siempre y dejaba el subproceso huérfano.
+            val process = ProcessBuilder(YtDlp.path, "--version").redirectErrorStream(true).start()
+            val text = try {
+                CompletableFuture.supplyAsync { process.inputStream.bufferedReader().readText() }
+                    .get(15, TimeUnit.SECONDS)
+            } finally {
+                if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
+            }
+            // Solo el token de versión (yyyy.mm.dd[.n]): con redirectErrorStream, un warning junto al número
+            // hacía que el trim() nunca igualara al tag y se re-descargaran 3 MB en cada arranque.
+            Regex("""\d{4}\.\d{2}\.\d{2}(\.\d+)?""").find(text)?.value
         }.getOrNull()
     }
 
@@ -85,7 +97,16 @@ object YtDlpUpdater {
             val partial = File(AppDirs.data, "yt-dlp.pyz.part")
             partial.writeBytes(bytes)
             partial.setExecutable(true)
-            check(partial.renameTo(zipapp)) { "rename failed" }
+            // Files.move con REPLACE_EXISTING: File.renameTo devuelve false en Windows si el destino ya existe
+            // (POSIX sí reemplaza), así que a partir del 2º update fallaba SIEMPRE y dejaba el .part huérfano.
+            runCatching {
+                Files.move(
+                    partial.toPath(), zipapp.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
+                )
+            }.onFailure {
+                Files.move(partial.toPath(), zipapp.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
         }.getOrElse { return@withContext Result.Failed("Couldn't write the update: ${it.message}") }
 
         Result.Updated(latest)
