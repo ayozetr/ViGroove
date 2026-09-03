@@ -59,7 +59,13 @@ import kotlinx.coroutines.withContext
 /** Descarga y decodifica una imagen (carátula) en un [ImageBitmap] para la extracción de color dinámico. */
 private suspend fun loadCoverBitmap(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
     runCatching {
-        val bytes = java.net.URI(url).toURL().openStream().use { it.readBytes() }
+        // Con timeouts: `openStream()` a secas no los tiene y la cancelación de la corrutina NO interrumpe el
+        // socket bloqueado; saltar temas rápido acumulaba hilos de IO colgados. readTimeout los libera.
+        val conn = java.net.URI(url).toURL().openConnection().apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+        }
+        val bytes = conn.getInputStream().use { it.readBytes() }
         org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
     }.getOrNull()
 }
@@ -149,10 +155,13 @@ private fun ui() = application {
         title = "ViGroove",
         icon = appIcon,
         // Espacio = play/pausa global. Va en `onPreviewKeyEvent` (fase descendente) para adelantarse al
-        // botón "siguiente" enfocado, que si no captura el Espacio como click. Se ignora en la búsqueda,
-        // donde el Espacio debe poder escribirse en el campo de texto.
+        // botón "siguiente" enfocado, que si no captura el Espacio como click. PERO se salta cuando hay un
+        // campo de texto enfocado (diálogo de nueva playlist, editar letra, importar, búsqueda…): si no, el
+        // espacio no se escribía y togglaba la reproducción ("my mix" → "mymix"). El caso Search se mantiene
+        // como red de seguridad por si el rastreo de foco fallara.
         onPreviewKeyEvent = { event ->
             if (event.key == Key.Spacebar && event.type == KeyEventType.KeyDown &&
+                !TextFieldFocus.isAnyFocused &&
                 navigator.current !is app.vigroove.nav.Destination.Search
             ) {
                 controller.playPause(); true

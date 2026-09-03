@@ -222,7 +222,12 @@ fun FullPlayer(onCollapse: () -> Unit) {
     val navigator = LocalNavigator.current
 
     val item by controller.currentItem.collectAsState()
-    val current = item ?: return
+    // Si la cola se vacía con el player abierto, se colapsa: si no, el flag `playerExpanded` quedaba en true y
+    // el siguiente tema reaparecía a pantalla completa sin pedirlo.
+    val current = item ?: run {
+        LaunchedEffect(Unit) { onCollapse() }
+        return
+    }
     val isPlaying by controller.isPlaying.collectAsState()
     val position by controller.positionMs.collectAsState()
     val duration by controller.durationMs.collectAsState()

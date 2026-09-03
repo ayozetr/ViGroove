@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import app.vigroove.desktop.tracksTextFocus
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ripple
@@ -431,7 +432,7 @@ private fun SearchTextField(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { if (textFieldValue.text.isNotEmpty()) onSubmit(textFieldValue.text) }),
             visualTransformation = TrailingSpacesVisible,
-            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
+            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).tracksTextFocus()
         )
     }
 }

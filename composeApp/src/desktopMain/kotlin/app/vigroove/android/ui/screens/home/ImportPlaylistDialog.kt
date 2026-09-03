@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import app.vigroove.desktop.tracksTextFocus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -149,7 +150,7 @@ fun ImportPlaylistDialog(onDismiss: () -> Unit) {
                         textStyle = typography.xs.semiBold,
                         singleLine = true,
                         cursorBrush = SolidColor(colorPalette.text),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).tracksTextFocus()
                     )
                 }
                 Row(
