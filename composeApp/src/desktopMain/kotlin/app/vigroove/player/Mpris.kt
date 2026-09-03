@@ -1,6 +1,9 @@
 package app.vigroove.player
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.freedesktop.dbus.DBusPath
@@ -133,19 +136,28 @@ private class MprisObject(
 object MprisService {
     private var connection: org.freedesktop.dbus.connections.impl.DBusConnection? = null
     private var obj: MprisObject? = null
+    private var jobScope: CoroutineScope? = null
 
     /** Arranca el servicio MPRIS y sincroniza su estado con el [controller]. No lanza si D-Bus no está. */
     fun start(controller: PlayerController, scope: CoroutineScope, onRaise: () -> Unit, onQuit: () -> Unit) {
+        stop() // limpia una instancia previa (conexión + collectors) antes de arrancar otra
         runCatching {
             val conn = DBusConnectionBuilder.forSessionBus().build()
+            // Se asigna YA: si requestBusName/exportObject lanzan (nombre tomado por una instancia zombie), el
+            // catch de abajo puede desconectar la conexión en vez de dejar sus hilos reader huérfanos.
+            connection = conn
             val o = MprisObject(controller, onRaise, onQuit)
             conn.requestBusName(MPRIS_BUS_NAME)
             conn.exportObject(o)
-            connection = conn
             obj = o
 
+            // Collectors en un scope hijo cancelable (como DiscordRpc.jobScope): stop() los corta, así un
+            // start() posterior no los apila duplicando el tráfico PropertiesChanged.
+            val js = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+            jobScope = js
+
             // Estado de reproducción → PlaybackStatus.
-            scope.launch {
+            js.launch {
                 controller.isPlaying.combine(controller.currentItem) { playing, item ->
                     when {
                         item == null -> "Stopped"
@@ -159,7 +171,7 @@ object MprisService {
             }
 
             // Metadatos del tema actual → Metadata.
-            scope.launch {
+            js.launch {
                 controller.currentItem.combine(controller.durationMs) { item, dur -> item to dur }
                     .collect { (item, durMs) ->
                         val meta = buildMetadata(item, durMs)
@@ -168,11 +180,18 @@ object MprisService {
                     }
             }
         }.onFailure {
+            // Si algo lanzó tras build(), la conexión ya está en `connection`: se desconecta para no filtrar
+            // sus hilos reader.
+            runCatching { connection?.disconnect() }
+            connection = null
+            obj = null
             System.err.println("[ViGroove] MPRIS no disponible: ${it.message}")
         }
     }
 
     fun stop() {
+        jobScope?.cancel()
+        jobScope = null
         runCatching { connection?.disconnect() }
         connection = null
         obj = null

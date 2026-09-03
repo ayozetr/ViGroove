@@ -280,7 +280,18 @@ object DiscordRpc {
             val buttons = ""","buttons":[{"label":"Listen on ViGroove","url":"$GITHUB_URL"}]"""
             """{"cmd":"SET_ACTIVITY","args":{"pid":${pid()},"activity":{"type":2,"details":"$details","state":"$state"$timestamps$assets$buttons}},"nonce":"${UUID.randomUUID()}"}"""
         }
-        if (runCatching { send(p, 1, json) }.isFailure) { p.close(); pipe = null }
+        if (runCatching { send(p, 1, json) }.isFailure) { p.close(); pipe = null; return }
+        // Se lee y descarta la respuesta de Discord a este SET_ACTIVITY: si no, su buffer de recepción se llena
+        // en sesiones largas (~208 KB) y Discord se estanca. Lectura acotada con future+timeout (readFrame es
+        // bloqueante); null/EOF/timeout = pipe muerto → cerrar para reconectar. Se hace AQUÍ, en el emisor, y no
+        // en un lector aparte: así no hay lectura y escritura concurrentes sobre el mismo pipe (delicado en el
+        // RandomAccessFile de Windows).
+        val reply = runCatching {
+            java.util.concurrent.CompletableFuture
+                .supplyAsync { readFrame(p) }
+                .get(3, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        if (reply.isFailure || reply.getOrNull() == null) { p.close(); pipe = null }
     }
 
     // ---- Trama IPC ----
