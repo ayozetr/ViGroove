@@ -68,11 +68,14 @@ object SponsorBlock {
                 .GET()
                 .build()
             val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
-            if (resp.statusCode() !in 200..299) return@runCatching emptyList()
+            if (resp.statusCode() !in 200..299) return@runCatching null
 
             parseForVideo(resp.body(), videoId)
-        }.getOrDefault(emptyList())
+        }.getOrNull()
 
+        // Solo se cachea si la respuesta se parseó bien (aunque sea lista vacía = "sin tramos"). Un fallo
+        // transitorio / no-2xx devuelve null y NO se cachea, para reintentar en la próxima reproducción.
+        if (segments == null) return emptyList()
         cache[videoId] = segments
         return segments
     }

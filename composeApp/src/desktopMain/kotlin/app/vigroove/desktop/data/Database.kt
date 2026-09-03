@@ -137,8 +137,12 @@ object Database {
      */
     fun pruneLocalSongs(folderPath: String, keepIds: Set<String>) {
         scope.launch {
-            dao.songIdsLike("local:$folderPath/%")
-                .filter { it !in keepIds }
+            // El LIKE trata los `_`/`%` del path como COMODINES, así que puede devolver temas de una carpeta
+            // hermana (escanear `/music/live_2020` casaría `/music/livex2020`). Se re-filtra por prefijo EXACTO
+            // en Kotlin antes de borrar nada: el LIKE es un superconjunto, el startsWith lo acota a lo correcto.
+            val prefix = "local:$folderPath/"
+            dao.songIdsLike("$prefix%")
+                .filter { it.startsWith(prefix) && it !in keepIds }
                 .forEach { dao.deleteSongById(it) }
         }
     }

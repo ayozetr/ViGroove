@@ -19,6 +19,9 @@ object CacheManager {
         File(AppDirs.data, "image_cache").apply { mkdirs() }
     }
 
+    /** Carátulas incrustadas de ficheros locales, extraídas por LocalLibrary. También es caché (se re-extrae). */
+    private val localCoversDir: File by lazy { File(AppDirs.data, "local_covers") }
+
     /**
      * Configura el `ImageLoader` singleton de Coil con un disk cache en [imageCacheDir] (máx. 512 MB).
      * Debe llamarse al arrancar, ANTES de mostrar cualquier imagen.
@@ -38,16 +41,21 @@ object CacheManager {
         }
     }
 
-    /** Bytes que ocupa la caché de portadas ahora mismo. */
-    fun sizeBytes(): Long =
-        runCatching { SingletonImageLoader.get(PlatformContext.INSTANCE).diskCache?.size }.getOrNull()
+    /** Bytes que ocupa la caché de portadas ahora mismo (disk cache de Coil + carátulas locales extraídas). */
+    fun sizeBytes(): Long {
+        val coil = runCatching { SingletonImageLoader.get(PlatformContext.INSTANCE).diskCache?.size }.getOrNull()
             ?: dirSize(imageCacheDir)
+        return coil + dirSize(localCoversDir)
+    }
 
-    /** Borra TODA la caché: portadas (disk cache) + letras (tabla `Lyrics`). No toca las descargas. */
+    /** Borra TODA la caché: portadas (disk cache + carátulas locales) + letras (tabla `Lyrics`). No toca las descargas. */
     fun clear() {
         val diskCache = runCatching { SingletonImageLoader.get(PlatformContext.INSTANCE).diskCache }.getOrNull()
         if (diskCache != null) runCatching { diskCache.clear() }
         else runCatching { imageCacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+        // local_covers crecía sin límite y no lo borraba nadie (los `.img` de ficheros que cambian de tamaño
+        // quedaban huérfanos). Se limpia aquí; LocalLibrary los re-extrae al reescanear si hacen falta.
+        runCatching { localCoversDir.listFiles()?.forEach { it.delete() } }
         Database.clearLyrics()
     }
 

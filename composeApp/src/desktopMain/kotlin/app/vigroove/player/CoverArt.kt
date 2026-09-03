@@ -68,9 +68,11 @@ object CoverArt {
             val body = http.send(request, HttpResponse.BodyHandlers.ofString()).body()
             coverRegex.find(body)?.groupValues?.get(1)?.replace("\\/", "/")
         } catch (e: Exception) {
-            null
+            // Fallo transitorio (timeout, host caído): NO se cachea, para reintentar en la próxima. Cachear ""
+            // aquí dejaba el tema sin portada TODA la sesión por un corte de red puntual.
+            return@withContext null
         }
-        cache[query] = cover ?: ""
+        cache[query] = cover ?: "" // solo se llega aquí si la petición fue OK (con o sin portada)
         cover
     }
 }

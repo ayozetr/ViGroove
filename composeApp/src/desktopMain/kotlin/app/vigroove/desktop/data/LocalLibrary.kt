@@ -81,7 +81,11 @@ object LocalLibraryScanner {
     private fun embeddedCoverFor(file: File, tag: Tag?): String? = try {
         val bytes = tag?.firstArtwork?.binaryData?.takeIf { it.isNotEmpty() }
         if (bytes == null) null else {
-            val out = File(coverCacheDir, "${file.absolutePath.hashCode().toUInt()}_${file.length()}.img")
+            // Nombre por SHA-1 de la ruta (no hashCode(), de 32 bits y colisionable → dos ficheros distintos
+            // podían compartir `.img` y salir con la carátula equivocada) + tamaño (refresco si el fichero cambia).
+            val key = java.security.MessageDigest.getInstance("SHA-1")
+                .digest(file.absolutePath.toByteArray()).joinToString("") { "%02x".format(it) }
+            val out = File(coverCacheDir, "${key}_${file.length()}.img")
             if (!out.exists()) out.writeBytes(bytes)
             out.toURI().toString()
         }
