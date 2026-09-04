@@ -407,6 +407,16 @@ object MusicImport {
                     .arr("data")?.firstOrNull()
             }.getOrNull()
         } ?: return@map t
+        // Se verifica que el resultado de Deezer es REALMENTE el mismo tema antes de fiarse de su duración:
+        // `limit=1` puede devolver otra versión (cover/remix/edit) y esa duración errónea degradaba
+        // TrackMatcher.timeMatch, rechazando el candidato correcto de YouTube. Si no cuadra, se deja intacto.
+        val titleScore = TextSimilarity.fuzzyRatio(
+            TextSimilarity.slug(clean), TextSimilarity.slug(normTitle(found.str("title").orEmpty()))
+        )
+        val artistScore = TextSimilarity.fuzzyRatio(
+            TextSimilarity.slug(primary), TextSimilarity.slug(found.obj("artist").str("name").orEmpty())
+        )
+        if (titleScore < 80 || artistScore < 70) return@map t
         t.copy(
             durationMs = t.durationMs ?: found.long("duration")?.takeIf { it > 0 }?.times(1000),
             coverUrl = t.coverUrl ?: found.obj("album").str("cover_xl") ?: found.obj("album").str("cover_big")

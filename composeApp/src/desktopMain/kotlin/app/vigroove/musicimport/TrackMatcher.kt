@@ -92,7 +92,10 @@ object TrackMatcher {
         val blob = slug(candArtists).replace(" ", "")
         for (variant in listOf(artistSlug, primarySlug)) {
             val despaced = variant.replace(" ", "")
-            if (despaced.length >= 5 && blob.contains(despaced)) return 100.0
+            // startsWith, no contains (mismo arreglo ya aplicado en Android): con contains, "adele" casaba DENTRO
+            // de "madeleinepeyroux" y devolvía 100 al artista equivocado. Los prefijos-pegados reales (VEVO/TV)
+            // van al principio del blob, así que startsWith los coge igual sin el falso positivo de subcadena.
+            if (despaced.length >= 5 && blob.startsWith(despaced)) return 100.0
         }
         return maxOf(
             coverage(artistSlug, candTokens),
