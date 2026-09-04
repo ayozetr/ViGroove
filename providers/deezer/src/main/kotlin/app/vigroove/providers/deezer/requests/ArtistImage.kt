@@ -5,12 +5,11 @@ import app.vigroove.providers.utils.runCatchingCancellable
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // Caché por nombre de artista: evita re-descargas al recomponerse el Grooveback. "" = buscado y sin resultado.
-private val artistImageCache = ConcurrentHashMap<String, String>()
+private val artistImageCache = lruCache<String, String>(512)
 
 /**
  * Foto del artista en alta resolución (`picture_xl`, 1000×1000) buscando por nombre en Deezer con `limit=1`.

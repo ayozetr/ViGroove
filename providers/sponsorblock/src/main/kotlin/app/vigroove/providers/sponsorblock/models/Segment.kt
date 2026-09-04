@@ -14,6 +14,8 @@ data class Segment(
     val action: Action,
     val description: String
 ) {
-    val start get() = segment.first().seconds
-    val end get() = segment[1].seconds
+    // getOrNull, no first()/[1]: un `segment` con <2 elementos (dato del servidor) lanzaba y escapaba del
+    // Result.map, matando la corrutina de SponsorBlock del tema. Con fallback a 0.0 = tramo vacío (sin salto).
+    val start get() = (segment.getOrNull(0) ?: 0.0).seconds
+    val end get() = (segment.getOrNull(1) ?: 0.0).seconds
 }

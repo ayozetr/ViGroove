@@ -6,11 +6,10 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import kotlinx.serialization.Serializable
-import java.util.concurrent.ConcurrentHashMap
 
 // "artista|título" → género (o "" si no se encontró). Cacheado en memoria: el Grooveback resuelve los mismos
 // temas top varias veces y esto son 2 peticiones por tema.
-private val genreCache = ConcurrentHashMap<String, String>()
+private val genreCache = lruCache<String, String>(512)
 
 /**
  * Género de un tema, **inferido** vía Deezer, ya que YouTube no lo da: busca el tema, coge su álbum y

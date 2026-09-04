@@ -18,9 +18,12 @@ internal object Matching {
 
     fun normalize(s: String?): String {
         val n = Normalizer.normalize(s.orEmpty(), Normalizer.Form.NFKD)
-            .replace("\\p{Mn}+".toRegex(), "") // quita tildes
+            .replace("\\p{Mn}+".toRegex(), "") // quita tildes/marcas combinantes
             .lowercase()
-        return n.replace("[^a-z0-9 ]".toRegex(), " ").replace("\\s+".toRegex(), " ").trim()
+        // \p{L}\p{N} (letras/números de CUALQUIER script), no [a-z0-9]: con el rango ASCII, un título/artista
+        // en coreano/cirílico/griego/árabe quedaba VACÍO → titleScore=0 y artistMatches=false → las carátulas
+        // no resolvían nunca. Se conservan los caracteres del script; ambos lados se normalizan igual, así comparan.
+        return n.replace("[^\\p{L}\\p{N} ]".toRegex(), " ").replace("\\s+".toRegex(), " ").trim()
     }
 
     // Coincidencia por PALABRA (no subcadena): " hits " no matchea "hitsville", ni "ultimate" a "penultimate".

@@ -5,14 +5,13 @@ import app.vigroove.providers.utils.runCatchingCancellable
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // Caché en memoria por (artista|título): evita repetir la búsqueda al navegar A→B→A y protege del rate-limit
 // de la API keyless (que al superar cuota devuelve HTTP 200 con `{"error":...}` → resultado vacío silencioso).
 // "" = ya se buscó y no había nada (para no reintentar en bucle).
-private val coverCache = ConcurrentHashMap<String, String>()
+private val coverCache = lruCache<String, String>(512)
 
 /**
  * Carátula en alta resolución (`cover_xl`, 1000×1000) para artista+título, buscando en Deezer.
