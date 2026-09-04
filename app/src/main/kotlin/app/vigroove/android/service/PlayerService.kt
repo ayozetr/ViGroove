@@ -455,7 +455,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             mediaSession.release()
             cache.release()
 
+            // Se liberan los TRES efectos nativos (no solo loudnessEnhancer) y se desregistra el
+            // AudioDeviceCallback, que si no retiene al servicio (fuga) tras destruirse.
             loudnessEnhancer?.release()
+            runCatching { bassBoost?.release() }
+            runCatching { reverb?.release() }
+            audioDeviceCallback?.let { cb -> runCatching { audioManager?.unregisterAudioDeviceCallback(cb) } }
             preferenceUpdaterJob?.cancel()
 
             coroutineScope.cancel()
@@ -908,6 +913,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
         if (audioManager == null) audioManager = getSystemService<AudioManager>()
 
+        // Idempotente: se desregistra el callback anterior antes de crear otro. La función se llama ≥2 veces al
+        // arrancar (onCreate + emisión inicial de la preferencia), y sin esto el primer callback quedaba
+        // registrado en AudioManager sin referencia (fuga del servicio + play() redundantes).
+        audioDeviceCallback?.let { audioManager?.unregisterAudioDeviceCallback(it) }
+
         audioDeviceCallback = object : AudioDeviceCallback() {
             private fun canPlayMusic(audioDeviceInfo: AudioDeviceInfo) =
                 audioDeviceInfo.isSink && (
@@ -1208,6 +1218,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val poiTimestamp get() = this@PlayerService.poiTimestamp
 
         fun setBitmapListener(listener: ((Bitmap?) -> Unit)?) = bitmapProvider.setListener(listener)
+
+        /**
+         * Restaura el callback propio de PlayerService. Android Auto (PlayerMediaBrowserService) lo REEMPLAZA
+         * por el suyo al conectar, que no implementa Like/Loop/velocidad; sin restaurarlo, esas acciones dejan
+         * de funcionar tras conectar Auto una vez. Se llama al desconectar/destruir el servicio de Auto.
+         */
+        fun restoreSessionCallback() = mediaSession.setCallback(SessionCallback())
 
         @kotlin.OptIn(FlowPreview::class)
         fun startSleepTimer(delayMillis: Long) {

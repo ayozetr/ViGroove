@@ -86,6 +86,10 @@ class BitmapProvider(
         lastUri = uri
 
         if (uri == null) {
+            // También aquí hay que cancelar la resolución/carga en vuelo: si no, la portada del tema anterior
+            // (aún resolviéndose) se pintaba encima al saltar a un tema sin artwork.
+            loadJob?.cancel()
+            currentTask?.dispose()
             lastBitmap = null
             onDone(bitmap)
             return
@@ -125,8 +129,12 @@ class BitmapProvider(
                             onDone(bitmap)
                         },
                         onSuccess = { _, result ->
-                            lastBitmap = result.image.run { toBitmap(width, height) }
-                            onDone(bitmap)
+                            // Guarda igual que onError: el tema pudo cambiar mientras cargaba la imagen, así que
+                            // no se pinta una portada obsoleta encima del tema actual.
+                            if (lastUri == uri) {
+                                lastBitmap = result.image.run { toBitmap(width, height) }
+                                onDone(bitmap)
+                            }
                         }
                     )
                     .build()

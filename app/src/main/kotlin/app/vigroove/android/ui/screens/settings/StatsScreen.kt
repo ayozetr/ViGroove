@@ -91,8 +91,10 @@ fun StatsScreen() {
         topSongs.forEach { s ->
             val g = withContext(Dispatchers.IO) { Deezer.genreOf(s.song.artistsText, s.song.title) } ?: return@forEach
             acc[g] = (acc[g] ?: 0L) + s.playTimeMs
+            // Se publica incrementalmente (como artistImages/albumImages): si no, un género lento (timeout)
+            // escondía TODA la sección hasta terminar el bucle entero.
+            genres = acc.entries.sortedByDescending { it.value }.map { it.key to it.value }
         }
-        genres = acc.entries.sortedByDescending { it.value }.map { it.key to it.value }
     }
 
     // Fotos de artista: YouTube no siempre las trae (los importados quedan sin `thumbnailUrl` → círculo

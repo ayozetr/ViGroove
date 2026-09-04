@@ -45,12 +45,16 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     private var lastSongs = emptyList<Song>()
 
     private var bound = false
+    private var serviceBinder: PlayerService.Binder? = null
 
     private val callValidator by lazy {
         CallValidator(applicationContext, R.xml.allowed_media_browser_callers)
     }
 
     override fun onDestroy() {
+        // Se restaura el callback propio de PlayerService antes de soltarlo: si no, el callback de Auto (que
+        // no implementa Like/Loop/velocidad) se quedaba puesto y esas acciones dejaban de ir tras usar Auto.
+        runCatching { serviceBinder?.restoreSessionCallback() }
         if (bound) unbindService(this)
         super.onDestroy()
     }
@@ -58,11 +62,15 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     override fun onServiceConnected(className: ComponentName, service: IBinder) {
         if (service !is PlayerService.Binder) return
         bound = true
+        serviceBinder = service
         sessionToken = service.mediaSession.sessionToken
         service.mediaSession.setCallback(SessionCallback(service))
     }
 
-    override fun onServiceDisconnected(name: ComponentName) = Unit
+    override fun onServiceDisconnected(name: ComponentName) {
+        runCatching { serviceBinder?.restoreSessionCallback() }
+        serviceBinder = null
+    }
 
     override fun onGetRoot(
         clientPackageName: String,
@@ -262,10 +270,12 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     ) : MediaSession.Callback() {
         override fun onPlay() = binder.player.play()
         override fun onPause() = binder.player.pause()
-        override fun onSkipToPrevious() = binder.player.forceSeekToPrevious()
-        override fun onSkipToNext() = binder.player.forceSeekToNext()
-        override fun onSeekTo(pos: Long) = binder.player.seekTo(pos)
-        override fun onSkipToQueueItem(id: Long) = binder.player.seekToDefaultPosition(id.toInt())
+        // Los skip/seek van en runCatching: onSkipToQueueItem con un índice fuera de rango lanza
+        // IllegalSeekPositionException, que aquí (desde el hilo de Auto) tumbaría la reproducción.
+        override fun onSkipToPrevious() { runCatching { binder.player.forceSeekToPrevious() } }
+        override fun onSkipToNext() { runCatching { binder.player.forceSeekToNext() } }
+        override fun onSeekTo(pos: Long) { runCatching { binder.player.seekTo(pos) } }
+        override fun onSkipToQueueItem(id: Long) { runCatching { binder.player.seekToDefaultPosition(id.toInt()) } }
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
             if (query.isNullOrBlank()) return
             binder.playFromSearch(query)

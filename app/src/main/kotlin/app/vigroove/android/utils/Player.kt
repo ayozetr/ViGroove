@@ -73,14 +73,18 @@ fun Player.forceSeekToPrevious(
     hideExplicit -> if (mediaItemCount <= 1) {
         forceSeekToPrevious(hideExplicit = false)
     } else {
+        // Cota de iteraciones: si TODA la cola es explicit, el while original no terminaba NUNCA → ANR
+        // (alcanzable desde Android Auto por onSkipToPrevious). Se revisan como mucho `mediaItemCount` items;
+        // si no hay ninguno no-explicit, se cae a seekToPrevious() en vez de colgar.
         var i = currentMediaItemIndex - 1
-        while (
-            i !in (0 until mediaItemCount) ||
-            getMediaItemAt(i).mediaMetadata.extras?.songBundle?.explicit == true
-        ) {
-            if (i <= 0) i = mediaItemCount - 1 else i--
+        var found = false
+        var tries = mediaItemCount
+        while (tries-- > 0) {
+            if (i !in 0 until mediaItemCount) i = mediaItemCount - 1
+            if (getMediaItemAt(i).mediaMetadata.extras?.songBundle?.explicit != true) { found = true; break }
+            i = if (i <= 0) mediaItemCount - 1 else i - 1
         }
-        seekTo(i, C.TIME_UNSET)
+        if (found) seekTo(i, C.TIME_UNSET) else seekToPrevious()
     }
 
     // fall back to default behavior if there is only a single song
