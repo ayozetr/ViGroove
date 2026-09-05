@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.unit.dp
 import app.vigroove.composeapp.generated.resources.Res
+import app.vigroove.composeapp.generated.resources.add_to_blacklist
 import app.vigroove.composeapp.generated.resources.add_to_playlist
 import app.vigroove.composeapp.generated.resources.chevron_back
 import app.vigroove.composeapp.generated.resources.chevron_forward
@@ -38,6 +39,8 @@ import app.vigroove.composeapp.generated.resources.play_skip_forward
 import app.vigroove.composeapp.generated.resources.playback_speed
 import app.vigroove.composeapp.generated.resources.playlist
 import app.vigroove.composeapp.generated.resources.radio
+import app.vigroove.composeapp.generated.resources.remove_circle_outline
+import app.vigroove.composeapp.generated.resources.remove_from_blacklist
 import app.vigroove.composeapp.generated.resources.sleep_timer
 import app.vigroove.composeapp.generated.resources.song_count_plural
 import app.vigroove.composeapp.generated.resources.speed
@@ -52,8 +55,8 @@ import app.vigroove.nav.Destination
 import app.vigroove.nav.LocalNavigator
 import app.vigroove.player.LocalPlayerController
 import app.vigroove.player.PlayableItem
-import app.vigroove.player.toSong
 import app.vigroove.player.toPlayableItem
+import app.vigroove.player.toSong
 import app.vigroove.providers.innertube.Innertube
 import kotlinx.coroutines.flow.flowOf
 import org.jetbrains.compose.resources.painterResource
@@ -222,6 +225,20 @@ fun MediaItemMenu(
             text = if (liked) "Unlike" else stringResource(Res.string.like),
             onClick = {
                 Database.like(item.toSong(), if (liked) null else System.currentTimeMillis())
+                onDismiss()
+            }
+        )
+
+        // "Ocultar": marca `Song.blacklisted`, la columna que existía sin ninguna forma de activarla.
+        // Saca el tema de las sugerencias (Quick Picks), no de la biblioteca.
+        val hidden by remember(item.id) { Database.blacklisted(item.id) }.collectAsState(initial = false)
+        MenuEntry(
+            icon = Res.drawable.remove_circle_outline,
+            text = stringResource(
+                if (hidden) Res.string.remove_from_blacklist else Res.string.add_to_blacklist
+            ),
+            onClick = {
+                Database.toggleBlacklist(item.toSong())
                 onDismiss()
             }
         )

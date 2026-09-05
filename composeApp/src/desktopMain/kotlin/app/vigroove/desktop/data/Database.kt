@@ -88,6 +88,28 @@ object Database {
 
     fun likedAt(songId: String): Flow<Long?> = dao.likedAt(songId)
 
+    // ---- Blacklist ("ocultar tema") ----
+    //
+    // La columna `Song.blacklisted` existía desde el principio con 5 métodos de DAO y **cero filas a true**:
+    // no había forma de marcar nada ni consulta que lo mirara. Ahora se puede ocultar un tema desde su menú
+    // y las recomendaciones (`trending` → Quick Picks) lo respetan, como en el original. NO desaparece de tu
+    // biblioteca: ocultar significa "no me lo sugieras más", no "bórralo".
+    fun blacklisted(songId: String): Flow<Boolean> = dao.blacklisted(songId)
+
+    fun blacklistLength(): Flow<Int> = dao.blacklistLength()
+
+    /** Oculta el tema (o lo devuelve). Se inserta la fila si no existía, como en `like`. */
+    fun toggleBlacklist(song: Song) {
+        scope.launch {
+            dao.insert(song)
+            dao.toggleBlacklist(song.id)
+        }
+    }
+
+    fun resetBlacklist() {
+        scope.launch { dao.resetBlacklist() }
+    }
+
     fun album(id: String): Flow<Album?> = dao.album(id)
 
     fun artist(id: String): Flow<Artist?> = dao.artist(id)

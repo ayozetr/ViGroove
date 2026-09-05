@@ -543,6 +543,9 @@ interface DatabaseAccessor {
         }
     }
 
+    // La "blacklist" (ocultar un tema) filtra las RECOMENDACIONES —`trending`, que alimenta Quick Picks—,
+    // igual que en el original. No filtra la biblioteca: un tema oculto que tengas guardado sigue en
+    // Canciones y en sus playlists; ocultarlo significa "no me lo vuelvas a sugerir", no "bórralo".
     @Query("SELECT id FROM Song WHERE blacklisted")
     suspend fun blacklistedIds(): List<String>
 
@@ -603,7 +606,7 @@ interface DatabaseAccessor {
         """
         SELECT Song.* FROM Event
         JOIN Song ON Song.id = songId
-        WHERE Song.id NOT LIKE '$LOCAL_KEY_PREFIX%'
+        WHERE Song.id NOT LIKE '$LOCAL_KEY_PREFIX%' AND NOT Song.blacklisted
         GROUP BY songId
         ORDER BY SUM(playTime)
         DESC LIMIT :limit
@@ -618,6 +621,7 @@ interface DatabaseAccessor {
         SELECT Song.* FROM Event
         JOIN Song ON Song.id = songId
         WHERE (:now - Event.timestamp) <= :period AND Song.id NOT LIKE '$LOCAL_KEY_PREFIX%'
+              AND NOT Song.blacklisted
         GROUP BY songId
         ORDER BY SUM(playTime) DESC
         LIMIT :limit

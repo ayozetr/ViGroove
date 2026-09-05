@@ -57,6 +57,7 @@ import app.vigroove.composeapp.generated.resources.appearance
 import app.vigroove.composeapp.generated.resources.backup
 import app.vigroove.composeapp.generated.resources.backup_action_description
 import app.vigroove.composeapp.generated.resources.backup_description
+import app.vigroove.composeapp.generated.resources.blacklist_empty
 import app.vigroove.composeapp.generated.resources.built_in_playlists
 import app.vigroove.composeapp.generated.resources.cache
 import app.vigroove.composeapp.generated.resources.cache_description
@@ -90,6 +91,7 @@ import app.vigroove.composeapp.generated.resources.fetch_local_covers_descriptio
 import app.vigroove.composeapp.generated.resources.font
 import app.vigroove.composeapp.generated.resources.format_clear_search_history_amount
 import app.vigroove.composeapp.generated.resources.format_pause_playback_time_description
+import app.vigroove.composeapp.generated.resources.format_reset_blacklist_description
 import app.vigroove.composeapp.generated.resources.format_reset_quick_picks_amount
 import app.vigroove.composeapp.generated.resources.format_restore_failed
 import app.vigroove.composeapp.generated.resources.format_restore_not_a_file
@@ -125,6 +127,7 @@ import app.vigroove.composeapp.generated.resources.report_bug
 import app.vigroove.composeapp.generated.resources.report_bug_description
 import app.vigroove.composeapp.generated.resources.request_feature
 import app.vigroove.composeapp.generated.resources.reset
+import app.vigroove.composeapp.generated.resources.reset_blacklist
 import app.vigroove.composeapp.generated.resources.reset_equalizer_description
 import app.vigroove.composeapp.generated.resources.reset_quick_picks
 import app.vigroove.composeapp.generated.resources.restore
@@ -656,6 +659,7 @@ private fun DatabaseSettingsSection() {
     val restoreTitle = stringResource(Res.string.restore)
     // Mismo motivo que en `OtherSettingsSection`: sin `remember`, el Flow se recrea en cada recomposición.
     val events by remember { Database.eventsCount().distinctUntilChanged() }.collectAsState(initial = 0)
+    val blacklisted by remember { Database.blacklistLength().distinctUntilChanged() }.collectAsState(initial = 0)
 
     SettingsCategoryScreen(title = stringResource(Res.string.database)) {
         // Control sobre lo que la app registra de ti. Sin esto, el historial y el tiempo escuchado se
@@ -704,6 +708,21 @@ private fun DatabaseSettingsSection() {
                 else stringResource(Res.string.empty_history),
                 isEnabled = events > 0,
                 onClick = { Database.clearEvents() }
+            )
+
+            // Devolver a las sugerencias todo lo que hubieras ocultado. El original lo tiene; aquí faltaba
+            // porque la propia función de ocultar no existía (ver `Database.toggleBlacklist`).
+            SettingsEntry(
+                title = stringResource(Res.string.reset_blacklist),
+                text = if (blacklisted > 0)
+                    pluralStringResource(
+                        Res.plurals.format_reset_blacklist_description,
+                        blacklisted,
+                        blacklisted.toString()
+                    )
+                else stringResource(Res.string.blacklist_empty),
+                isEnabled = blacklisted > 0,
+                onClick = { Database.resetBlacklist() }
             )
         }
 
