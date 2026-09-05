@@ -55,7 +55,11 @@ object PlaylistImporter {
         return TrackMatcher.Candidate(
             id = id,
             title = info?.name.orEmpty(),
-            artists = authors?.joinToString(", ") { it.name.orEmpty() }.orEmpty(),
+            // `joinToString("")` y NO `", "`: los `authors` de Innertube son los *runs* del texto, y esos
+            // YA traen los separadores como elementos propios (`splitBySeparator` corta por " • " pero deja
+            // dentro las comas). Uniendo con ", " salía "A, , B", y ese texto alimenta directamente el
+            // `artistMatch` del matcher: penalizaba al candidato correcto en cada tema con varios artistas.
+            artists = authors?.joinToString("") { it.name.orEmpty() }.orEmpty(),
             album = album?.name,
             durationSecs = parseDurationSecs(durationText)
         )
@@ -86,10 +90,12 @@ object PlaylistImporter {
             val items = page?.getOrNull()?.items
             when {
                 items != null -> return Result.success(items)
+
                 // ÉXITO CON NULO no es "no hay resultados": es que la respuesta no traía la estantería y
                 // la cadena de `?.` de `searchPage` se rompió. Antes esto caía en `.orEmpty()` y se
                 // mostraba como "no existe el tema" — sin error, sin reintento y sin pista.
                 page?.isSuccess == true -> last = IllegalStateException("YouTube returned no song shelf")
+
                 else -> last = page?.exceptionOrNull() ?: IllegalStateException("Innertube returned nothing")
             }
             // Espera creciente: si YouTube está cortando por ráfaga, insistir al instante no ayuda.

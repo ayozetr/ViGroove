@@ -17,7 +17,14 @@ internal object TextSimilarity {
 
     /** Glifos con los que los artistas estilizan letras ("rang€ rov€r", "A$AP", "Ke$ha"). */
     private val LOOKALIKES = mapOf(
-        '€' to 'e', '$' to 's', '@' to 'a', '£' to 'l', '¥' to 'y', 'ø' to 'o', 'ł' to 'l', 'đ' to 'd'
+        '€' to 'e',
+        '$' to 's',
+        '@' to 'a',
+        '£' to 'l',
+        '¥' to 'y',
+        'ø' to 'o',
+        'ł' to 'l',
+        'đ' to 'd'
     )
     private val COMBINING_MARKS = Regex("\\p{Mn}+")
     private val NON_ALNUM = Regex("[^a-z0-9]+")
@@ -68,6 +75,10 @@ internal object TextSimilarity {
     }
 
     /** Bloque común más largo dentro de las ventanas dadas → `[inicioA, inicioB, longitud]`. */
+    // Los `continue`/`break` son los del algoritmo original de difflib (`longest_match`): ahí es donde
+    // acota la ventana de búsqueda. Reescribirlo sin saltos lo haría más lento y menos reconocible
+    // frente a la implementación de referencia.
+    @Suppress("LoopWithTooManyJumpStatements")
     private fun longestMatch(
         a: String,
         b2j: Map<Char, List<Int>>,

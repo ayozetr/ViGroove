@@ -46,6 +46,7 @@ object TrackMatcher {
 
     // "feat. X" / "ft. X": artista secundario que la fuente añade al crédito pero YouTube suele omitir.
     private val FEAT_RE = Regex("""\s*[(\[]?\s*\b(?:feat\.?|ft\.?|featuring)\s.+$""", RegexOption.IGNORE_CASE)
+
     // Separadores entre artistas colaboradores ("A, B & C" / "A x B").
     private val ARTIST_SPLIT_RE = Regex("""\s*(?:,|&|/|\bx\b)\s*""", RegexOption.IGNORE_CASE)
 
@@ -123,8 +124,11 @@ object TrackMatcher {
         // Un acierto casi exacto de nombre+artista no debería caerse por un desfase de duración (un
         // vídeo oficial mete intro/outro). Cuanto más fuertes nombre+artista, menos filtra la duración.
         val minTime = when {
-            nm >= 90 && am >= 90 -> 0.5   // ~50 s de tolerancia: mismo tema, otro corte
+            nm >= 90 && am >= 90 -> 0.5
+
+            // ~50 s de tolerancia: mismo tema, otro corte
             nm >= 85 && am >= 85 -> 10.0
+
             else -> MIN_TIME
         }
         if (nm < MIN_NAME || am < MIN_ARTIST || tm < minTime) return null

@@ -66,7 +66,9 @@ private fun Innertube.VideoItem.toPlayableItem(): PlayableItem? {
     return PlayableItem(
         id = videoId,
         title = info?.name,
-        artist = authors?.joinToString(", ") { it.name.orEmpty() },
+        // Sin separador: los runs de Innertube ya lo traen (ver `PlaylistImporter.toCandidate`). Con ", "
+        // los vídeos de varios artistas salían como "A, , B" en la lista de resultados.
+        artist = authors?.joinToString("") { it.name.orEmpty() },
         artworkUrl = thumbnail?.size(1200) ?: thumbnail?.url,
         durationText = durationText
     )

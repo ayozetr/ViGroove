@@ -232,10 +232,13 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         if (skipExplicit && app.vigroove.desktop.data.AppearancePreferences.hideExplicit) {
             while (target in queue.indices && queue[target].explicit) target += step
             if (target !in queue.indices) {
-                // No queda nada apto: hay que PARAR de verdad, no solo decir que se ha parado. Antes solo se
-                // ponía `_isPlaying = false` y el audio seguía sonando: el botón mostraba "play" con música,
-                // la barra se congelaba (`SmoothPosition` cancela su interpolación al ver `isPlaying=false`)
-                // y el polling dejaba de refrescar la posición.
+                // Hacia ATRÁS no hay nada apto: no se toca nada. Pulsar "anterior" al principio de la cola no
+                // puede APAGAR la música — lo natural es que siga sonando lo que sonaba.
+                if (step < 0) return
+                // Hacia delante sí se acabó la cola: hay que PARAR de verdad, no solo decir que se ha parado.
+                // Antes solo se ponía `_isPlaying = false` y el audio seguía sonando: el botón mostraba
+                // "play" con música, la barra se congelaba (`SmoothPosition` cancela su interpolación al ver
+                // `isPlaying=false`) y el polling dejaba de refrescar la posición.
                 runCatching { player.controls().stop() }
                 _isPlaying.value = false
                 statsFlush()

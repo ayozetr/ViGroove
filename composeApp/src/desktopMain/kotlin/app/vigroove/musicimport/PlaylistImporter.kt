@@ -57,7 +57,11 @@ object PlaylistImporter {
         return TrackMatcher.Candidate(
             id = id,
             title = info?.name.orEmpty(),
-            artists = authors?.joinToString(", ") { it.name.orEmpty() }.orEmpty(),
+            // `joinToString("")` y NO `", "`: los `authors` de Innertube son los *runs* del texto, y esos
+            // YA traen los separadores como elementos propios (`splitBySeparator` corta por " • " pero deja
+            // dentro las comas). Uniendo con ", " salía "A, , B", y ese texto alimenta directamente el
+            // `artistMatch` del matcher: penalizaba al candidato correcto en cada tema con varios artistas.
+            artists = authors?.joinToString("") { it.name.orEmpty() }.orEmpty(),
             album = album?.name,
             durationSecs = parseDurationSecs(durationText)
         )

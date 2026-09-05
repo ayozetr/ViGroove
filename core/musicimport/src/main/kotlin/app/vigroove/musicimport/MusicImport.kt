@@ -1,11 +1,5 @@
 package app.vigroove.musicimport
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
@@ -13,6 +7,12 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.net.URLEncoder
 
 /**
@@ -47,6 +47,21 @@ data class ImportInfo(
 
 class MusicImportException(message: String) : RuntimeException(message)
 
+/**
+ * Scraper de las seis plataformas de música soportadas.
+ *
+ * Las supresiones son deliberadas y van juntas a propósito: esto lee HTML y JSON de servicios ajenos que
+ * cambian sin avisar, así que **cada `catch` genérico es la política**, no un descuido — si una fuente
+ * responde algo inesperado, ese formato se descarta y se sigue con el siguiente, nunca se tumba el import
+ * entero. Y el tamaño viene de que hay un resolver por plataforma con sus ayudantes: partirlo por partirlo
+ * repartiría en seis ficheros lo que se lee mejor junto.
+ */
+@Suppress(
+    "TooManyFunctions",
+    "CyclomaticComplexMethod",
+    "TooGenericExceptionCaught",
+    "SwallowedException"
+)
 object MusicImport {
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
@@ -64,7 +79,10 @@ object MusicImport {
         }
     }
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
 
     // Patrones ANCLADOS al inicio y con la marca como HOST (no en cualquier parte de la cadena): así
     // una URL tipo `http://169.254.169.254/open.spotify.com/...` no se detecta (ni se descarga).
@@ -90,7 +108,10 @@ object MusicImport {
         RegexOption.IGNORE_CASE
     )
     private val NEXT_DATA_RE = Regex("""<script id="__NEXT_DATA__"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
-    private val SERIALIZED_RE = Regex("""<script[^>]*id="serialized-server-data"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+    private val SERIALIZED_RE = Regex(
+        """<script[^>]*id="serialized-server-data"[^>]*>(.*?)</script>""",
+        RegexOption.DOT_MATCHES_ALL
+    )
     private val OG_TITLE_RE = Regex("""<meta property="og:title" content="([^"]*)"""")
     private val OG_IMAGE_RE = Regex("""<meta property="og:image" content="([^"]*)"""")
     private val TAGS_RE = Regex("""<[^>]+>""")
@@ -111,10 +132,15 @@ object MusicImport {
     fun resolve(url: String): ImportInfo = url.trim().let { u ->
         when (detectSource(u)) {
             MusicSource.Spotify -> resolveSpotify(u)
+
             MusicSource.Deezer -> resolveDeezer(u)
+
             MusicSource.Apple -> resolveApple(u)
+
             MusicSource.Tidal -> resolveTidal(u)
+
             MusicSource.Amazon -> resolveAmazon(u)
+
             null -> throw MusicImportException(
                 "Unsupported link. Paste a Spotify, Deezer, Apple Music, TIDAL or Amazon Music link."
             )
@@ -191,7 +217,9 @@ object MusicImport {
                 if (k == key && v is JsonPrimitive && v !is JsonNull && v.content.isNotEmpty()) return v.content
                 findKey(v, key, depth + 1)?.let { return it }
             }
+
             is JsonArray -> for (v in el.take(5)) findKey(v, key, depth + 1)?.let { return it }
+
             else -> {}
         }
         return null
@@ -352,7 +380,9 @@ object MusicImport {
         val kind = m.groupValues[1].lowercase()
         val did = m.groupValues[2]
         val data = deezerJson("https://api.deezer.com/$kind/$did")
-        if (data !is JsonObject || data["error"] != null) throw MusicImportException("Deezer couldn't resolve that URL.")
+        if (data !is JsonObject || data["error"] != null) throw MusicImportException(
+            "Deezer couldn't resolve that URL."
+        )
 
         var cover = data.str("cover_xl") ?: data.str("picture_xl") ?: data.str("cover_big")
         if (kind == "track") {
@@ -377,7 +407,10 @@ object MusicImport {
         var failed = false
         while (next != null && items.size < 2000) {
             val page = deezerJson(next)
-            if (page !is JsonObject || page["error"] != null) { failed = true; break }
+            if (page !is JsonObject || page["error"] != null) {
+                failed = true
+                break
+            }
             items += page.arr("data").orEmpty()
             next = page.str("next")
         }
@@ -430,10 +463,12 @@ object MusicImport {
         // `limit=1` puede devolver otra versión (cover/remix/edit) y esa duración errónea degradaba
         // TrackMatcher.timeMatch, rechazando el candidato correcto de YouTube. Si no cuadra, se deja intacto.
         val titleScore = TextSimilarity.fuzzyRatio(
-            TextSimilarity.slug(clean), TextSimilarity.slug(normTitle(found.str("title").orEmpty()))
+            TextSimilarity.slug(clean),
+            TextSimilarity.slug(normTitle(found.str("title").orEmpty()))
         )
         val artistScore = TextSimilarity.fuzzyRatio(
-            TextSimilarity.slug(primary), TextSimilarity.slug(found.obj("artist").str("name").orEmpty())
+            TextSimilarity.slug(primary),
+            TextSimilarity.slug(found.obj("artist").str("name").orEmpty())
         )
         if (titleScore < 80 || artistScore < 70) return@map t
         t.copy(
@@ -474,7 +509,9 @@ object MusicImport {
                 ) out += el
                 el.values.forEach { walkAppleSongs(it, out) }
             }
+
             is JsonArray -> el.forEach { walkAppleSongs(it, out) }
+
             else -> {}
         }
     }
@@ -611,7 +648,12 @@ object MusicImport {
         if (kind == "playlist") tracks = deezerEnrich(tracks)
 
         if (kind == "track") return ImportInfo(
-            MusicSource.Tidal, "track", tracks[0].title, tracks[0].artists, cover, tracks.take(1)
+            MusicSource.Tidal,
+            "track",
+            tracks[0].title,
+            tracks[0].artists,
+            cover,
+            tracks.take(1)
         )
         return ImportInfo(
             source = MusicSource.Tidal,
@@ -626,11 +668,18 @@ object MusicImport {
     // ---------------- Amazon Music (scrape del embed público) ----------------
 
     private val AMZ_ITEM_RE = Regex("""<li class="trackItem.*?</li>""", RegexOption.DOT_MATCHES_ALL)
-    private val AMZ_TITLE_RE = Regex("""class="trackListTitle[^"]*"[^>]*>(?:<a[^>]*>)?([^<]+)""", RegexOption.DOT_MATCHES_ALL)
-    private val AMZ_ARTIST_RE = Regex("""class="trackListArtist[^"]*"[^>]*>(?:<a[^>]*>)?([^<]+)""", RegexOption.DOT_MATCHES_ALL)
+    private val AMZ_TITLE_RE = Regex(
+        """class="trackListTitle[^"]*"[^>]*>(?:<a[^>]*>)?([^<]+)""",
+        RegexOption.DOT_MATCHES_ALL
+    )
+    private val AMZ_ARTIST_RE = Regex(
+        """class="trackListArtist[^"]*"[^>]*>(?:<a[^>]*>)?([^<]+)""",
+        RegexOption.DOT_MATCHES_ALL
+    )
     private val AMZ_HEADER_IMG_RE = Regex("""headerImg[^>]*><img[^>]*\bsrc="([^"]+)"""")
     private val AMZ_TRACK_IMG_RE = Regex("""imageBackground[^>]*background-image:\s*url\(['"]?([^'")]+)""")
     private val TITLE_TAG_RE = Regex("""<title>(.*?)</title>""", RegexOption.DOT_MATCHES_ALL)
+
     // Amazon sirve una variante con tamaño ("..._SY240_.jpg"); se quita el token para la original.
     private val AMZ_SIZE_TOKEN_RE = Regex("""\._[^./]+_\.""")
 
@@ -661,14 +710,21 @@ object MusicImport {
 
         // Título de la página, quitando el prefijo localizado ("Álbum: …" / "Playlist: …").
         val name = TITLE_TAG_RE.find(html)?.groupValues?.get(1)?.let { unescapeHtml(it).trim() }
-            ?.replace(Regex("""^(?:Álbum|Album|Playlist|Lista|Pista|Canción|Song|Track)\s*:\s*""", RegexOption.IGNORE_CASE), "")
+            ?.replace(
+                Regex("""^(?:Álbum|Album|Playlist|Lista|Pista|Canción|Song|Track)\s*:\s*""", RegexOption.IGNORE_CASE),
+                ""
+            )
             ?.substringBefore(" | ")?.trim()
             .orEmpty().ifEmpty { "Amazon Music" }
 
         // Sin duraciones el matcher pierde su señal de tiempo → se enriquece siempre desde Deezer.
         tracks = deezerEnrich(tracks)
-        val kind = if (m.groupValues[1].lowercase().startsWith("track")) "track" else
-            if (m.groupValues[1].lowercase().startsWith("album")) "album" else "playlist"
+        val amazonKind = m.groupValues[1].lowercase()
+        val kind = when {
+            amazonKind.startsWith("track") -> "track"
+            amazonKind.startsWith("album") -> "album"
+            else -> "playlist"
+        }
         return ImportInfo(MusicSource.Amazon, kind, name, null, headerCover, tracks)
     }
 }

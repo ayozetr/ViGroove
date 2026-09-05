@@ -45,6 +45,21 @@ data class ImportInfo(
 
 class MusicImportException(message: String) : RuntimeException(message)
 
+/**
+ * Scraper de las seis plataformas de música soportadas.
+ *
+ * Las supresiones son deliberadas y van juntas a propósito: esto lee HTML y JSON de servicios ajenos que
+ * cambian sin avisar, así que **cada `catch` genérico es la política**, no un descuido — si una fuente
+ * responde algo inesperado, ese formato se descarta y se sigue con el siguiente, nunca se tumba el import
+ * entero. Y el tamaño viene de que hay un resolver por plataforma con sus ayudantes: partirlo por partirlo
+ * repartiría en seis ficheros lo que se lee mejor junto.
+ */
+@Suppress(
+    "TooManyFunctions",
+    "CyclomaticComplexMethod",
+    "TooGenericExceptionCaught",
+    "SwallowedException"
+)
 object MusicImport {
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"

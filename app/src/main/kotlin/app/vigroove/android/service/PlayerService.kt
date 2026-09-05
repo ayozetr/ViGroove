@@ -441,32 +441,40 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private fun currentDevice(): String =
         if (isAndroidAuto) "Android Auto" else "Android · ${Build.MODEL}"
 
+    /**
+     * Limpieza al destruir el servicio.
+     *
+     * **Cada paso va en su propio `runCatching`.** Antes todo colgaba de uno solo, así que el primero que
+     * fallara se llevaba por delante TODO lo que venía detrás: la sesión de media sin liberar, la caché de
+     * ExoPlayer abierta, los tres efectos nativos vivos, el `AudioDeviceCallback` reteniendo el servicio y
+     * el scope de corrutinas sin cancelar. Y no es un fallo hipotético: `unregisterReceiver` lanza
+     * `IllegalArgumentException` si el receiver no llegó a registrarse, que es justo lo que pasa cuando el
+     * sistema crea y mata el servicio a destiempo — el pan de cada día en un Funtouch.
+     */
     override fun onDestroy() {
         runCatching { carConnection.type.removeObserver(carObserver) }
-        runCatching {
-            maybeSavePlayerQueue()
+        runCatching { maybeSavePlayerQueue() }
 
-            player.removeListener(this)
-            player.stop()
-            player.release()
+        runCatching { player.removeListener(this) }
+        runCatching { player.stop() }
+        runCatching { player.release() }
 
-            unregisterReceiver(notificationActionReceiver)
+        runCatching { unregisterReceiver(notificationActionReceiver) }
 
-            mediaSession.isActive = false
-            mediaSession.release()
-            cache.release()
+        runCatching { mediaSession.isActive = false }
+        runCatching { mediaSession.release() }
+        runCatching { cache.release() }
 
-            // Se liberan los TRES efectos nativos (no solo loudnessEnhancer) y se desregistra el
-            // AudioDeviceCallback, que si no retiene al servicio (fuga) tras destruirse.
-            loudnessEnhancer?.release()
-            runCatching { bassBoost?.release() }
-            runCatching { reverb?.release() }
-            audioDeviceCallback?.let { cb -> runCatching { audioManager?.unregisterAudioDeviceCallback(cb) } }
-            preferenceUpdaterJob?.cancel()
+        // Se liberan los TRES efectos nativos (no solo loudnessEnhancer) y se desregistra el
+        // AudioDeviceCallback, que si no retiene al servicio (fuga) tras destruirse.
+        runCatching { loudnessEnhancer?.release() }
+        runCatching { bassBoost?.release() }
+        runCatching { reverb?.release() }
+        runCatching { audioDeviceCallback?.let { cb -> audioManager?.unregisterAudioDeviceCallback(cb) } }
+        runCatching { preferenceUpdaterJob?.cancel() }
 
-            coroutineScope.cancel()
-            glyphInterface.close()
-        }
+        runCatching { coroutineScope.cancel() }
+        runCatching { glyphInterface.close() }
 
         super.onDestroy()
     }
@@ -638,8 +646,21 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
      * El set de intentados evita repetir el trabajo (y las peticiones a Deezer) con los temas para los que
      * no hay nada mejor: sin él, cada actualización de la cola volvería a pedirlos.
      */
-    private val queueCovers = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private val queueCoversTried = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    // ACOTADOS (LRU): la ventana son 15 temas, pero una radio encadena temas nuevos indefinidamente y estos
+    // dos mapas nunca se vacían — en una sesión larga crecerían sin tope, que es justo el patrón que se
+    // acaba de quitar de las cachés del escritorio.
+    private val queueCovers = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 300
+        }
+    )
+    private val queueCoversTried = java.util.Collections.newSetFromMap(
+        java.util.Collections.synchronizedMap(
+            object : LinkedHashMap<String, Boolean>(16, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>) = size > 300
+            }
+        )
+    )
 
     /**
      * Resuelve en segundo plano las portadas que falten de la ventana de cola visible y, si alguna cambió,

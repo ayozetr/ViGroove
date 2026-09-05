@@ -338,7 +338,7 @@ private fun ColumnScope.ReviewList(
                         // que el número no cuadre luego.
                         i in duplicates -> context.getString(R.string.import_row_duplicate)
                         else -> "${if (edited) "✎" else if (t.lowConfidence) "⚠" else "→"} " +
-                            "${song.info?.name} — ${song.authors?.joinToString(", ") { it.name.orEmpty() }}"
+                            "${song.info?.name} — ${song.authors?.joinToString("") { it.name.orEmpty() }}"
                     },
                     style = typography.xxs.copy(
                         color = when {
@@ -448,7 +448,7 @@ private fun ColumnScope.TrackPicker(
                 )
                 BasicText(
                     text = listOfNotNull(
-                        cand.authors?.joinToString(", ") { it.name.orEmpty() }?.takeIf { it.isNotBlank() },
+                        cand.authors?.joinToString("") { it.name.orEmpty() }?.takeIf { it.isNotBlank() },
                         cand.album?.name,
                         cand.durationText
                     ).joinToString(" · "),

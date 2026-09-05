@@ -68,6 +68,10 @@ internal object TextSimilarity {
     }
 
     /** Bloque común más largo dentro de las ventanas dadas → `[inicioA, inicioB, longitud]`. */
+    // Los `continue`/`break` son los del algoritmo original de difflib (`longest_match`): ahí es donde
+    // acota la ventana de búsqueda. Reescribirlo sin saltos lo haría más lento y menos reconocible
+    // frente a la implementación de referencia.
+    @Suppress("LoopWithTooManyJumpStatements")
     private fun longestMatch(
         a: String,
         b2j: Map<Char, List<Int>>,
