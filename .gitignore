@@ -24,7 +24,21 @@ jniLibs/
 # Working docs (local only)
 /roadmap.md
 
-# Empaquetado (artefactos de build / binarios descargados)
+# Packaging (build artefacts / downloaded binaries)
 /dist/
 /packaging/python/
 /packaging/appimagetool
+
+# JVM crash dumps. The JVM drops these in the working directory, so they land in the repo root exactly
+# while you are debugging a vlcj crash — easy to commit by accident.
+# Covers all three names the JVM produces: the crash report, the heap dump and the compiler replay.
+hs_err_pid*.log
+replay_pid*.log
+*.hprof
+
+# Output of tools run by hand from the repo root
+/logcat*.txt
+*.tmp
+*.bak
+*.orig
+*.rej
