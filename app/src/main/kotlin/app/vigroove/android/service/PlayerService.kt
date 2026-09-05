@@ -702,6 +702,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         // dejan de aplicarse — y operar sobre un efecto de una sesión muerta es la causa más plausible del
         // corte en el coche. Se liberan y se reconstruyen con el sessionId nuevo. Todo en runCatching: si
         // algún efecto no se puede recrear, no debe tumbar la reproducción.
+        //
+        // El job de normalización se cancela ANTES de liberar nada. Colecta dos flows de la BD y sigue vivo
+        // entre canciones, así que al liberar el efecto por debajo se quedaba con una referencia a un
+        // `LoudnessEnhancer` ya liberado: el `?.` no salva de eso —el objeto no es null, está muerto— y
+        // `setTargetGain` sobre un efecto liberado lanza. Al ir dentro de un `runCatching` que envuelve TODO
+        // el `collectLatest`, no reventaba, pero mataba el job: la normalización dejaba de aplicarse en
+        // silencio justo al conectar el coche. `maybeNormalizeVolume()` lo relanza más abajo.
+        volumeNormalizationJob?.cancel()
+        volumeNormalizationJob = null
         runCatching { loudnessEnhancer?.release() }; loudnessEnhancer = null
         runCatching { bassBoost?.release() }; bassBoost = null
         runCatching { reverb?.release() }; reverb = null
@@ -751,10 +760,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
                     Database.loudnessBoost(songId).cancellable().collectLatest { boost ->
                         withContext(Dispatchers.Main) {
-                            loudnessEnhancer?.setTargetGain(
-                                PlayerPreferences.volumeNormalizationBaseGain.toMb() + boost.toMb() - loudnessMb
-                            )
-                            loudnessEnhancer?.enabled = true
+                            // `runCatching` AQUÍ dentro, y no solo alrededor de todo el bloque: si el efecto
+                            // muere bajo los pies (cambio de ruta de audio, el coche, unos cascos), esto
+                            // lanza y la excepción se llevaba por delante el job entero, que es quien
+                            // mantiene la normalización viva. Así se pierde una actualización de ganancia,
+                            // no la normalización de la sesión.
+                            runCatching {
+                                loudnessEnhancer?.setTargetGain(
+                                    PlayerPreferences.volumeNormalizationBaseGain.toMb() + boost.toMb() - loudnessMb
+                                )
+                                loudnessEnhancer?.enabled = true
+                            }
                         }
                     }
                 }

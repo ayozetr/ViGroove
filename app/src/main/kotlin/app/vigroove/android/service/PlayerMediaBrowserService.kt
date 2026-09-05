@@ -25,6 +25,7 @@ import app.vigroove.android.utils.forcePlayAtIndex
 import app.vigroove.android.utils.forceSeekToNext
 import app.vigroove.android.utils.forceSeekToPrevious
 import app.vigroove.android.utils.intent
+import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.thumbnail
 import app.vigroove.core.data.utils.CallValidator
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +35,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.stream.IntStream
 import android.media.MediaDescription as BrowserMediaDescription
@@ -43,6 +43,24 @@ import android.media.browse.MediaBrowser.MediaItem as BrowserMediaItem
 class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     private val coroutineScope = CoroutineScope(Dispatchers.IO)
     private var lastSongs = emptyList<Song>()
+
+    /**
+     * Portadas en alta resolución ya resueltas, por id de tema. Vacío = todavía no se sabe.
+     *
+     * El navegador de Android Auto pintaba `thumbnailUrl.thumbnail(512)`, y `thumbnail()` **solo** sabe
+     * agrandar los hosts `lh3`/`yt3`: las miniaturas de `i.ytimg` —las de los temas "Topic" de YT Music, que
+     * son la mayoría— se quedaban tal cual, ~120 px, y en la pantalla del coche se veían pixeladas. El
+     * reproductor y la notificación no tenían ese problema porque pasan por `CoverArt` (que cae a Deezer);
+     * el navegador no lo hacía.
+     *
+     * No se puede resolver dentro de `onLoadChildren`: eso corre en el hilo del binder y Auto corta por
+     * timeout. Así que la lista se manda YA con lo que haya, se resuelven las portadas en segundo plano y
+     * `notifyChildrenChanged` hace que Auto vuelva a pedirla; la segunda vez sale de aquí, instantánea.
+     */
+    private val resolvedCovers = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Para no relanzar la resolución de la misma carpeta mientras ya está en marcha. */
+    private val coversInFlight = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private var bound = false
     private var serviceBinder: PlayerService.Binder? = null
@@ -84,10 +102,25 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         )
     } else null
 
+    /**
+     * Carga una carpeta del navegador de Auto.
+     *
+     * `detach()` + corrutina, y NO `runBlocking`: esto entra por el hilo del binder, y bloquearlo mientras
+     * Room resuelve tres consultas es cómo se gana un ANR — que en Android Auto se lleva por delante el
+     * servicio entero, con lo que la reproducción para y al volver arranca desde la primera canción.
+     */
     override fun onLoadChildren(
         parentId: String,
         result: Result<MutableList<BrowserMediaItem>>
-    ) = runBlocking(Dispatchers.IO) {
+    ) {
+        result.detach()
+        coroutineScope.launch { loadChildren(parentId, result) }
+    }
+
+    private suspend fun loadChildren(
+        parentId: String,
+        result: Result<MutableList<BrowserMediaItem>>
+    ) {
         result.sendResult(
             when (MediaId(parentId)) {
                 MediaId.ROOT -> mutableListOf(
@@ -101,6 +134,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                         .songsByPlayTimeDesc(limit = 30)
                         .first()
                         .also { lastSongs = it }
+                        .also { resolveCoversInBackground(parentId, it) }
                         .map { it.asBrowserMediaItem }
                         .toMutableList()
                         .apply {
@@ -230,12 +264,49 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId((MediaId.SONGS / id).id)
                 .setTitle(title)
                 .setSubtitle(artistsText)
-                // Reescalada a 512: el `thumbnailUrl` crudo es la miniatura de búsqueda (~120 px) y en la
-                // pantalla del coche se veía borrosa. `thumbnail()` la pide grande a los hosts de YouTube.
-                .setIconUri(thumbnailUrl.thumbnail(512)?.toUri())
+                // La hi-res ya resuelta si la hay (ver [resolvedCovers]); si aún no, la propia agrandada.
+                // `thumbnail()` solo sabe agrandar `lh3`/`yt3`, así que para todo lo demás esto es la cruda
+                // hasta que la resolución de fondo termine y Auto vuelva a pedir la lista.
+                .setIconUri((resolvedCovers[id] ?: thumbnailUrl.thumbnail(512))?.toUri())
                 .build(),
             BrowserMediaItem.FLAG_PLAYABLE
         )
+
+    /**
+     * Resuelve en segundo plano las portadas que falten y avisa a Auto para que repinte la carpeta.
+     *
+     * Solo pide las que no estén ya resueltas, y solo avisa si de verdad cambió alguna: un
+     * `notifyChildrenChanged` en balde haría que Auto recargara la lista en bucle.
+     */
+    private fun resolveCoversInBackground(parentId: String, songs: List<Song>) {
+        // `containsKey` explícito: con un ConcurrentHashMap, `in` resuelve a `containsValue`.
+        val pending = songs.filter { !resolvedCovers.containsKey(it.id) }
+        if (pending.isEmpty() || !coversInFlight.add(parentId)) return
+
+        coroutineScope.launch {
+            try {
+                var changed = false
+                pending.forEach { song ->
+                    val album = runCatching { Database.albumOfSong(song.id) }.getOrNull()
+                    val resolved = runCatching {
+                        CoverArt.resolve(
+                            artworkUri = song.thumbnailUrl,
+                            artist = song.artistsText,
+                            title = song.title,
+                            size = 512,
+                            albumTitle = album?.title,
+                            albumArtist = album?.authorsText ?: song.artistsText,
+                            allowRemoteLookup = song.thumbnailUrl?.startsWith("http") == true
+                        )
+                    }.getOrNull()
+                    if (resolved != null && resolvedCovers.put(song.id, resolved) != resolved) changed = true
+                }
+                if (changed) notifyChildrenChanged(parentId)
+            } finally {
+                coversInFlight.remove(parentId)
+            }
+        }
+    }
 
     private val PlaylistPreview.asBrowserMediaItem
         inline get() = BrowserMediaItem(
