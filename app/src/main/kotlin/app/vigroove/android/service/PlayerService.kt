@@ -103,6 +103,7 @@ import app.vigroove.android.utils.progress
 import app.vigroove.android.utils.readOnlyWhen
 import app.vigroove.android.utils.setPlaybackPitch
 import app.vigroove.android.utils.shouldBePlaying
+import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.thumbnail
 import app.vigroove.android.utils.timer
 import app.vigroove.android.utils.toast
@@ -599,23 +600,89 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         startIndex = startIndex.coerceAtLeast(0)
 
+        val window = Timeline.Window()
+        val mediaItems = List(endIndex - startIndex + 1) { index ->
+            timeline.getWindow(index + startIndex, window).mediaItem
+        }
+
         mediaSession.setQueue(
-            List(endIndex - startIndex + 1) { index ->
-                val mediaItem = timeline.getWindow(index + startIndex, Timeline.Window()).mediaItem
+            mediaItems.mapIndexed { index, mediaItem ->
                 MediaSession.QueueItem(
                     builder
                         .setMediaId(mediaItem.mediaId)
                         .setTitle(mediaItem.mediaMetadata.title)
                         .setSubtitle(mediaItem.mediaMetadata.artist)
-                        // Reescalada: en la cola de Android Auto (y la pantalla de bloqueo) el `artworkUri`
-                        // crudo es la miniatura de ~120 px y se veía borrosa. El `?.` es necesario: sin él,
-                        // `Uri?.thumbnail` hace toString() sobre null y produce el URI literal "null".
-                        .setIconUri(mediaItem.mediaMetadata.artworkUri?.thumbnail(512))
+                        // La hi-res ya resuelta si la hay (ver [resolveQueueCovers]); si no, la propia
+                        // agrandada. El `?.` es necesario: sin él, `Uri?.thumbnail` hace toString() sobre
+                        // null y produce el URI literal "null".
+                        .setIconUri(
+                            queueCovers[mediaItem.mediaId]?.toUri()
+                                ?: mediaItem.mediaMetadata.artworkUri?.thumbnail(512)
+                        )
                         .build(),
                     (index + startIndex).toLong()
                 )
             }
         )
+
+        resolveQueueCovers(mediaItems)
+    }
+
+    /**
+     * Portadas hi-res de la cola, por mediaId, y los temas que ya se intentaron resolver.
+     *
+     * La cola de Android Auto tenía el mismo problema que tenía su navegador: `thumbnail()` solo sabe
+     * agrandar los hosts `lh3`/`yt3`, así que las miniaturas de `i.ytimg` —las de los temas "Topic" de YT
+     * Music— se quedaban en ~120 px. Se resuelven con `CoverArt`, igual que la notificación y el player.
+     *
+     * El set de intentados evita repetir el trabajo (y las peticiones a Deezer) con los temas para los que
+     * no hay nada mejor: sin él, cada actualización de la cola volvería a pedirlos.
+     */
+    private val queueCovers = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val queueCoversTried = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * Resuelve en segundo plano las portadas que falten de la ventana de cola visible y, si alguna cambió,
+     * vuelve a publicar la cola para que Auto la repinte.
+     *
+     * La cola son 15 temas como mucho (±7 alrededor del actual), así que esto no se desmadra. Solo se
+     * republica si de verdad cambió algo: hacerlo en balde dejaría a `updateMediaSessionQueue` llamándose a
+     * sí misma sin fin.
+     */
+    private fun resolveQueueCovers(mediaItems: List<MediaItem>) {
+        val pending = mediaItems.filter { queueCoversTried.add(it.mediaId) }
+        if (pending.isEmpty()) return
+
+        coroutineScope.launch {
+            var changed = false
+            pending.forEach { item ->
+                val artworkUri = item.mediaMetadata.artworkUri?.toString()
+                val artist = item.mediaMetadata.artist?.toString()
+                val album = runCatching { Database.albumOfSong(item.mediaId) }.getOrNull()
+                val attempt = runCatching {
+                    CoverArt.resolve(
+                        artworkUri = artworkUri,
+                        artist = artist,
+                        title = item.mediaMetadata.title?.toString(),
+                        size = 512,
+                        albumTitle = album?.title,
+                        albumArtist = album?.authorsText ?: artist,
+                        allowRemoteLookup = artworkUri?.startsWith("http") == true
+                    )
+                }
+                // Un fallo (típicamente la red) NO cuenta como intento: se desmarca para reintentarlo luego.
+                // Importa justo en el coche, que es donde peor cobertura hay: si no, un túnel al conectar
+                // dejaba la cola entera con las miniaturas pequeñas para el resto de la sesión. Un `null`
+                // limpio sí cuenta — significa que no hay nada mejor y no tiene sentido volver a pedirlo.
+                if (attempt.isFailure) queueCoversTried.remove(item.mediaId)
+                val resolved = attempt.getOrNull()
+                if (resolved != null && queueCovers.put(item.mediaId, resolved) != resolved) changed = true
+            }
+            // `player` y `mediaSession` solo se tocan desde el hilo de la aplicación.
+            if (changed) withContext(Dispatchers.Main) {
+                runCatching { updateMediaSessionQueue(player.currentTimeline) }
+            }
+        }
     }
 
     private fun maybeRecoverPlaybackError() {

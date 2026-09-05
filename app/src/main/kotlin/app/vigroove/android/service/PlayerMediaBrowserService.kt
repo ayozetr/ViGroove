@@ -299,6 +299,9 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                             allowRemoteLookup = song.thumbnailUrl?.startsWith("http") == true
                         )
                     }.getOrNull()
+                    // Solo se guarda lo resuelto: un fallo de red deja el tema fuera del mapa, así que la
+                    // próxima vez que se abra la carpeta se vuelve a intentar en lugar de quedarse con la
+                    // miniatura pequeña para siempre.
                     if (resolved != null && resolvedCovers.put(song.id, resolved) != resolved) changed = true
                 }
                 if (changed) notifyChildrenChanged(parentId)
