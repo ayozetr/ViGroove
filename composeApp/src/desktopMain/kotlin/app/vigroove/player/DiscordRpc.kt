@@ -23,7 +23,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.SocketChannel
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * **Discord Rich Presence nativa** (sin librerías): se conecta al IPC local del cliente de Discord, hace el
@@ -53,7 +52,8 @@ object DiscordRpc {
     @Volatile private var running = false
     @Volatile private var jobScope: CoroutineScope? = null
     private val http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(4)).build()
-    private val externalCache = ConcurrentHashMap<String, String>() // URL de portada → "mp:external/…" (o "" si falló)
+    // URL de portada → "mp:external/…" (o "" si falló). Acotada: ver `lruCache`.
+    private val externalCache = lruCache<String, String>(maxSize = 200)
     @Volatile private var coverItemId: String? = null              // id del tema cuya portada ya está resuelta
     @Volatile private var coverLargeImage: String? = null          // "mp:external/…" listo (evita repetir Deezer en cada refresco/seek)
     @Volatile private var pendingSend = false                      // hay estado nuevo esperando a publicarse

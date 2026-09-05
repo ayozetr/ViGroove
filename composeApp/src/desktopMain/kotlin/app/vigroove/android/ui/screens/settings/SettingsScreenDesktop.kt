@@ -614,7 +614,15 @@ private fun CacheSettingsSection() {
             )
             SettingsEntry(
                 title = stringResource(Res.string.clear_cache),
-                onClick = { CacheManager.clear(); refresh() },
+                // En IO, no en el hilo de UI: esto borra hasta 512 MB de ficheros uno a uno y congelaba la
+                // ventana entera mientras tanto (el tamaño de al lado ya se medía fuera del hilo de UI).
+                // El refresco espera a que termine el borrado, si no enseñaría el tamaño de antes.
+                onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { CacheManager.clear() }
+                        refresh()
+                    }
+                },
                 text = stringResource(Res.string.clear_cache_description)
             )
         }
@@ -633,6 +641,7 @@ private fun formatBytes(bytes: Long): String {
 @Composable
 private fun DatabaseSettingsSection() {
     val (_, typography) = LocalAppearance.current
+    val scope = rememberCoroutineScope()
     val backupTitle = stringResource(Res.string.backup)
     val restoreTitle = stringResource(Res.string.restore)
     // Mismo motivo que en `OtherSettingsSection`: sin `remember`, el Flow se recrea en cada recomposición.
@@ -706,7 +715,12 @@ private fun DatabaseSettingsSection() {
             SettingsEntry(
                 title = stringResource(Res.string.backup),
                 text = stringResource(Res.string.backup_action_description),
-                onClick = { exportDatabase(backupTitle) }
+                onClick = {
+                    // El diálogo, en el hilo de UI (es modal nativo); la copia y el volcado del WAL, fuera.
+                    chooseBackupTarget(backupTitle)?.let { target ->
+                        scope.launch { exportDatabaseTo(target) }
+                    }
+                }
             )
         }
 
@@ -753,7 +767,7 @@ private fun DatabaseSettingsSection() {
             SettingsEntry(
                 title = stringResource(Res.string.restore),
                 text = stringResource(Res.string.restore_description),
-                onClick = { restoreError = importDatabase(restoreTitle) }
+                onClick = { scope.launch { restoreError = importDatabase(restoreTitle) } }
             )
         }
     }
@@ -832,25 +846,35 @@ private fun AboutSettingsSection() = SettingsCategoryScreen(
 // definiciones de la misma ruta, y tocar una sola habría hecho que el backup usara un fichero distinto.
 
 /** Exporta (copia) la BD a un destino elegido con un diálogo nativo AWT. */
-private fun exportDatabase(dialogTitle: String) {
+private fun chooseBackupTarget(dialogTitle: String): File? {
     val dialog = FileDialog(null as Frame?, dialogTitle, FileDialog.SAVE)
     val timestamp = SimpleDateFormat("yyyyMMddHHmmss", Locale.getDefault()).format(Date())
     dialog.file = "ViGroove_backup_$timestamp.db"
     dialog.isVisible = true
 
-    val dir = dialog.directory ?: return
-    val name = dialog.file ?: return
+    val dir = dialog.directory ?: return null
+    val name = dialog.file ?: return null
+    return File(dir, name)
+}
 
+/**
+ * Copia la BD al destino elegido. **`suspend`**: el `checkpoint` era un `runBlocking` colgado del `onClick`
+ * y con una biblioteca grande congelaba la ventana entera mientras SQLite volcaba el WAL. El diálogo de
+ * fichero se queda donde estaba (es modal nativo de AWT y tiene que abrirse en el hilo de UI); lo que se va
+ * fuera es el trabajo: volcar el WAL y copiar el fichero.
+ */
+private suspend fun exportDatabaseTo(target: File) = withContext(Dispatchers.IO) {
     runCatching {
         // La BD va en modo WAL: lo reciente vive en `data.db-wal`, no en `data.db`. Sin volcar el WAL
         // antes, el backup sale INCOMPLETO (y hasta con filas ya borradas). Es lo que hace el original.
-        runBlocking { Database.checkpoint() }
+        Database.checkpoint()
         Files.copy(
             databaseFile.toPath(),
-            File(dir, name).toPath(),
+            target.toPath(),
             StandardCopyOption.REPLACE_EXISTING
         )
     }
+    Unit
 }
 
 /**
@@ -909,7 +933,7 @@ private fun validateDatabase(file: File): RestoreError? {
  * enseñarle. Antes era `runCatching { … }.onSuccess { exitProcess(0) }`: **un fallo no se reportaba**, así
  * que restaurar podía no hacer nada y la app se quedaba tan normal, sin decir ni pío.
  */
-private fun importDatabase(dialogTitle: String): RestoreError? {
+private suspend fun importDatabase(dialogTitle: String): RestoreError? {
     val dialog = FileDialog(null as Frame?, dialogTitle, FileDialog.LOAD)
     dialog.isVisible = true
 
@@ -920,11 +944,18 @@ private fun importDatabase(dialogTitle: String): RestoreError? {
 
     validateDatabase(source)?.let { return it }
 
+    // El diálogo y la validación (100 bytes) van en el hilo de UI; el volcado del WAL y las dos copias
+    // del fichero, no: con una biblioteca grande el `runBlocking { checkpoint() }` que había aquí dejaba
+    // la ventana congelada sin ninguna señal de que estuviera trabajando.
+    return withContext(Dispatchers.IO) { restoreFrom(source) }
+}
+
+private fun restoreFrom(source: File): RestoreError? {
     return runCatching {
         val target = databaseFile
         // Volcar el WAL ANTES de sobrescribir: si no, lo que quedara pendiente en `data.db-wal` podría
         // escribirse encima de la BD recién restaurada. Es lo que hace el original antes de restaurar.
-        runBlocking { Database.checkpoint() }
+        runBlocking { Database.checkpoint() }   // ya se corre en IO: ver `importDatabase`
         // Red de seguridad: el fichero puede ser una BD válida y aun así no ser la que el usuario creía.
         // Restaurar no se puede deshacer, así que lo que había se guarda al lado en vez de evaporarse.
         if (target.isFile) Files.copy(

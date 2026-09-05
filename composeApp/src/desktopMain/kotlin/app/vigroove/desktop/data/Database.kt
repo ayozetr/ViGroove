@@ -120,15 +120,16 @@ object Database {
     }
 
     /**
-     * Registra un tema de la biblioteca local: lo crea si es nuevo y, si ya estaba, **refresca solo** los
-     * metadatos del fichero (título/artista/duración/carátula) sin tocar sus "me gusta" ni su tiempo escuchado.
+     * Registra un LOTE de temas de la biblioteca local: crea los nuevos y, en los que ya estaban,
+     * **refresca solo** los metadatos del fichero (título/artista/duración/carátula) sin tocar sus
+     * "me gusta" ni su tiempo escuchado.
+     *
+     * Es `suspend` y va por lotes a propósito: antes se llamaba fichero a fichero y cada llamada lanzaba
+     * SU PROPIA corrutina, así que escanear una carpeta grande soltaba miles de corrutinas compitiendo por
+     * la BD y el escaneo terminaba "por su cuenta", sin que nadie supiera cuándo. Ahora el escáner espera
+     * a cada lote y controla el ritmo.
      */
-    fun upsertScannedSong(song: Song) {
-        scope.launch {
-            dao.insert(song)
-            dao.updateScannedInfo(song.id, song.title, song.artistsText, song.durationText, song.thumbnailUrl)
-        }
-    }
+    suspend fun upsertScannedSongs(songs: List<Song>) = dao.upsertScannedSongs(songs)
 
     /**
      * Poda la biblioteca local: borra los temas de [folderPath] cuyo fichero ya no está (los que no salieron

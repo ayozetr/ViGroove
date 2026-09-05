@@ -23,7 +23,7 @@ object LocalLibraryScanner {
 
     /** Carátulas extraídas de dentro de los ficheros, volcadas aquí para poder referenciarlas por URL. */
     private val coverCacheDir: File by lazy {
-        File(AppDirs.data, "local_covers").apply { mkdirs() }
+        AppDirs.migrateFromData("local_covers")
     }
 
     /**
@@ -35,6 +35,7 @@ object LocalLibraryScanner {
         val root = File(folderPath).takeIf { it.isDirectory } ?: return
         scope.launch {
             val found = mutableSetOf<String>()
+            val batch = mutableListOf<Song>()
             root.walkTopDown()
                 .filter { it.isFile && it.extension.lowercase() in audioExts }
                 .forEach { file ->
@@ -43,20 +44,29 @@ object LocalLibraryScanner {
                     val tags = readTags(file)
                     val duration = tags.seconds?.takeIf { it > 0 }
                         ?.let { "${it / 60}:${(it % 60).toString().padStart(2, '0')}" }
-                    Database.upsertScannedSong(
-                        Song(
-                            id = id,
-                            title = tags.title ?: file.nameWithoutExtension,
-                            artistsText = tags.artist,
-                            durationText = duration,
-                            thumbnailUrl = tags.cover ?: siblingCoverFor(file)
-                        )
+                    batch += Song(
+                        id = id,
+                        title = tags.title ?: file.nameWithoutExtension,
+                        artistsText = tags.artist,
+                        durationText = duration,
+                        thumbnailUrl = tags.cover ?: siblingCoverFor(file)
                     )
+                    // Por lotes, no tema a tema: cada canción eran DOS escrituras sin transacción, cada una
+                    // en su propia corrutina. El lote acota además la memoria — una biblioteca enorme no se
+                    // acumula entera antes de escribir nada, y la pestaña Local se va poblando al escanear.
+                    if (batch.size >= BATCH_SIZE) {
+                        Database.upsertScannedSongs(batch.toList())
+                        batch.clear()
+                    }
                 }
+            if (batch.isNotEmpty()) Database.upsertScannedSongs(batch.toList())
             // Los que estaban en la BD y ya no aparecen = ficheros borrados/movidos → fuera.
             Database.pruneLocalSongs(root.absolutePath, found)
         }
     }
+
+    /** Temas por transacción al escanear. Ni tan pocos que no compense, ni tantos que retengan memoria. */
+    private const val BATCH_SIZE = 200
 
     private data class Tags(val title: String?, val artist: String?, val seconds: Int?, val cover: String?)
 

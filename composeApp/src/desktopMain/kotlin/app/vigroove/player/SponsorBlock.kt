@@ -11,7 +11,6 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * **SponsorBlock** para música: consulta a la API colaborativa de sponsor.ajay.app los tramos marcados como
@@ -41,7 +40,8 @@ object SponsorBlock {
     private val http = HttpClient.newBuilder()
         .connectTimeout(java.time.Duration.ofSeconds(5))
         .build()
-    private val cache = ConcurrentHashMap<String, List<Segment>>()
+    // Acotada: ver `lruCache`. Antes crecía sin tope durante toda la sesión.
+    private val cache = lruCache<String, List<Segment>>(maxSize = 500)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /**

@@ -9,7 +9,6 @@ import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Resuelve la carátula en ALTA RESOLUCIÓN (1000x1000) usando la API keyless de Deezer
@@ -23,7 +22,8 @@ object CoverArt {
     private val http: HttpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5))
         .build()
-    private val cache = ConcurrentHashMap<String, String>()
+    // Acotada: ver `lruCache`. Antes crecía sin tope durante toda la sesión.
+    private val cache = lruCache<String, String>(maxSize = 500)
     private val coverRegex = Regex("\"cover_xl\":\"(.*?)\"")
 
     /** Lado de la portada grande (player/mini-player). El `cover_xl` de Deezer también es 1000×1000. */

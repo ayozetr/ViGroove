@@ -316,6 +316,21 @@ interface DatabaseAccessor {
         thumbnailUrl: String?
     )
 
+    /**
+     * Registra un LOTE de temas del escaneo local en una sola transacción.
+     *
+     * El escáner hacía las dos escrituras (insert + update) por fichero y cada una por su cuenta: una
+     * biblioteca de 10.000 temas eran 20.000 transacciones, con su fsync cada una. Agrupándolas, SQLite
+     * hace un único commit por lote y el escaneo deja de machacar el disco.
+     */
+    @Transaction
+    suspend fun upsertScannedSongs(songs: List<Song>) {
+        songs.forEach { song ->
+            insert(song)
+            updateScannedInfo(song.id, song.title, song.artistsText, song.durationText, song.thumbnailUrl)
+        }
+    }
+
     @Query("SELECT * FROM PipedSession")
     fun pipedSessions(): Flow<List<PipedSession>>
 
