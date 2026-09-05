@@ -23,6 +23,7 @@ import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.close
 import app.vigroove.composeapp.generated.resources.search
 import app.vigroove.core.ui.LocalAppearance
+import app.vigroove.desktop.tracksTextFocus
 
 /**
  * Lupa de cabecera que filtra la lista de abajo en vivo, como en el original.
@@ -71,6 +72,8 @@ fun HeaderSearchButton(
                 .width(180.dp)
                 .padding(end = 4.dp)
                 .focusRequester(focusRequester)
+                // Imprescindible: sin esto los atajos globales (M, L, S…) se dispararían al escribir aquí.
+                .tracksTextFocus()
         )
     }
 

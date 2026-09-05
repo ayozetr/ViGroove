@@ -60,6 +60,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     // Reintentos por tema: las URLs de stream de YouTube caducan/fallan a veces; re-resolvemos y reintentamos.
     private val retryCount = AtomicInteger(0)
     private var sleepTimerJob: kotlinx.coroutines.Job? = null
+    private var radioJob: kotlinx.coroutines.Job? = null
     private val maxRetries = 2
 
     // Para no reescribir la duración en la BD varias veces por el mismo tema.
@@ -593,7 +594,11 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         // Reproduce el tema semilla al instante; los relacionados se encolan cuando llegan.
         _queue.value = listOf(seed)
         playIndex(0)
-        scope.launch {
+        // Se cancela la radio anterior. Sin esto, lanzar dos seguidas dejaba viva la primera: su
+        // `_isLoadingRadio = false` apagaba el indicador mientras la segunda seguía cargando, y el usuario
+        // veía "listo" con la cola aún a medias. El resto del controlador ya cancela así sus jobs.
+        radioJob?.cancel()
+        radioJob = scope.launch {
             _isLoadingRadio.value = true
             val related = withContext(Dispatchers.IO) {
                 runCatching {

@@ -201,6 +201,9 @@ fun ArtistScreenDesktop(
                 icon = if (artistRow?.bookmarkedAt == null) Res.drawable.bookmark_outline
                 else Res.drawable.bookmark,
                 color = colorPalette.accent,
+                // Mismo guard que en la pantalla de álbum: sin él se podía marcar el artista antes de que
+                // Innertube respondiera, guardando una fila con nombre y foto a null que ya no se rellena.
+                enabled = page != null,
                 onClick = {
                     Database.upsertArtist(
                         Artist(
