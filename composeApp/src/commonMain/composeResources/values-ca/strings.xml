@@ -417,4 +417,16 @@
     <string name="ui_scale">Escala</string>
     <string name="no_quick_picks">No s\u0027han pogut carregar les seleccions ràpides</string>
     <string name="ui_scale_description">Fa que tot es vegi més gran o més petit alhora. L\u0027aplicació d\u0027escriptori no hereta l\u0027escalat del teu escriptori, així que en una pantalla de molta resolució es dibuixa al 100% i es veu diminuta.</string>
+    <string name="fade_between_tracks">Fosa entre cançons</string>
+    <string name="fade_between_tracks_description">Abaixa el final d'una cançó mentre entra la següent. A 0 s està desactivat.</string>
+    <string name="fade_off">Desactivat</string>
+    <string name="preamp">Preamplificació</string>
+    <string name="auto_open_player">Obre el reproductor</string>
+    <string name="auto_open_player_description">Desplega el reproductor automàticament en prémer una cançó</string>
+    <string name="pause_minimum_volume">Pausa amb el volum al mínim</string>
+    <string name="pause_minimum_volume_description">Pausa la reproducció quan poses el volum del dispositiu a zero</string>
+    <string name="please_wait">Espera, això pot trigar una estona</string>
+    <string name="yt_dlp_success">yt-dlp s'ha actualitzat correctament</string>
+    <string name="yt_dlp_fail">No s'ha pogut actualitzar yt-dlp</string>
+    <string name="upgrade_yt_dlp">Actualitza yt-dlp</string>
 </resources>

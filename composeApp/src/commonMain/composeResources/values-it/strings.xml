@@ -421,4 +421,12 @@
     <string name="ui_scale">Scala</string>
     <string name="no_quick_picks">Impossibile caricare le scelte rapide</string>
     <string name="ui_scale_description">Ingrandisce o rimpicciolisce tutto insieme. L\u0027app desktop non eredita il ridimensionamento della tua scrivania, quindi su uno schermo ad alta risoluzione viene disegnata al 100% e sembra minuscola.</string>
+    <string name="fade_between_tracks">Dissolvenza tra i brani</string>
+    <string name="fade_between_tracks_description">Abbassa la fine di un brano mentre entra il successivo. A 0 s è disattivata.</string>
+    <string name="fade_off">Disattivata</string>
+    <string name="preamp">Preamplificazione</string>
+    <string name="please_wait">Attendi, potrebbe volerci un po'</string>
+    <string name="yt_dlp_success">yt-dlp è stato aggiornato</string>
+    <string name="yt_dlp_fail">Aggiornamento di yt-dlp non riuscito</string>
+    <string name="upgrade_yt_dlp">Aggiorna yt-dlp</string>
 </resources>

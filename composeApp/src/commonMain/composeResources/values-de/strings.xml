@@ -414,4 +414,16 @@
     <string name="ui_scale">Skalierung</string>
     <string name="no_quick_picks">Schnellauswahl konnte nicht geladen werden</string>
     <string name="ui_scale_description">Vergrößert oder verkleinert alles auf einmal. Die Desktop-App übernimmt die Skalierung deiner Arbeitsfläche nicht, deshalb zeichnet sie auf einem hochauflösenden Bildschirm mit 100% und wirkt winzig.</string>
+    <string name="fade_between_tracks">Überblenden zwischen Titeln</string>
+    <string name="fade_between_tracks_description">Blendet das Ende eines Titels aus und den nächsten ein. Bei 0 s aus.</string>
+    <string name="fade_off">Aus</string>
+    <string name="preamp">Vorverstärkung</string>
+    <string name="auto_open_player">Player öffnen</string>
+    <string name="auto_open_player_description">Player beim Antippen eines Titels automatisch aufklappen</string>
+    <string name="pause_minimum_volume">Bei minimaler Lautstärke pausieren</string>
+    <string name="pause_minimum_volume_description">Pausiert die Wiedergabe, wenn du die Gerätelautstärke auf null stellst</string>
+    <string name="please_wait">Bitte warten, das kann etwas dauern</string>
+    <string name="yt_dlp_success">yt-dlp wurde aktualisiert</string>
+    <string name="yt_dlp_fail">Aktualisierung von yt-dlp fehlgeschlagen</string>
+    <string name="upgrade_yt_dlp">yt-dlp aktualisieren</string>
 </resources>
