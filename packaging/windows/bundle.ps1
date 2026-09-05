@@ -87,6 +87,14 @@ if (-not (Test-Path (Join-Path $py "python.exe"))) {
     $pyZip = Join-Path $env:TEMP "python-embed.zip"
     Invoke-WebRequest -UseBasicParsing -OutFile $pyZip `
         -Uri "https://www.python.org/ftp/python/3.13.14/python-3.13.14-embed-amd64.zip"
+    # sha256 FIJADO (como en Linux fetch-python.sh/build-appimage.sh): esto se descarga y se EJECUTA dentro
+    # del .exe distribuido; sin verificar, un MITM/asset comprometido inyecta código. También hace de tripwire
+    # si alguien sube la versión sin actualizar el hash (el build falla en vez de empaquetar otra cosa).
+    $pyHash = (Get-FileHash $pyZip -Algorithm SHA256).Hash.ToLower()
+    if ($pyHash -ne "90b4e5b9898b72d744650524bff92377c367f44bd5fbd09e3148656c080ad907") {
+        Remove-Item $pyZip -Force
+        throw "El sha256 del Python embeddable no cuadra (obtenido $pyHash)."
+    }
     Expand-Archive -Path $pyZip -DestinationPath $py -Force
     Remove-Item $pyZip -Force
 }
@@ -96,6 +104,13 @@ $ytdlp = Join-Path $AppDir "yt-dlp.pyz"
 if (-not (Test-Path $ytdlp)) {
     Invoke-WebRequest -UseBasicParsing -OutFile $ytdlp `
         -Uri "https://github.com/yt-dlp/yt-dlp/releases/download/2026.07.04/yt-dlp"
+    # Mismo sha256 que fija Linux (fetch-python.sh YTDLP_SHA256): mismo fichero. Verifica cadena de suministro
+    # y hace de tripwire si la versión de aquí y la de fetch-python.sh se desincronizan.
+    $ytHash = (Get-FileHash $ytdlp -Algorithm SHA256).Hash.ToLower()
+    if ($ytHash -ne "495be29ff4d9d4e9be7eabdfef225221e5d5282e77f2f505abc6dca80349f3fd") {
+        Remove-Item $ytdlp -Force
+        throw "El sha256 de yt-dlp no cuadra (obtenido $ytHash)."
+    }
 }
 # Un `.cmd`, no un `.exe`: el bundle no trae el binario de yt-dlp (PyInstaller, 39 MB), sino el zipapp
 # sobre el Python embebido — este fichero es lo que los une, igual que el wrapper del AppImage.
@@ -106,7 +121,12 @@ if (-not (Test-Path $ytdlp)) {
 @"
 @echo off
 rem yt-dlp con el Python EMBEBIDO, nunca el del sistema: puede no estar instalado.
-"%~dp0python\python.exe" "%~dp0yt-dlp.pyz" %*
+rem El zipapp actualizado por YtDlpUpdater manda sobre el embebido (solo lectura), igual que el wrapper de
+rem Linux: sin esto, el auto-update NO tenía efecto en Windows y la app quedaba rota cuando YouTube rompía
+rem la version fijada, pese a decir "Updated". AppDirs.data en Windows = %APPDATA%\ViGroove.
+set "ZIPAPP=%APPDATA%\ViGroove\yt-dlp.pyz"
+if not exist "%ZIPAPP%" set "ZIPAPP=%~dp0yt-dlp.pyz"
+"%~dp0python\python.exe" "%ZIPAPP%" %*
 "@ | Set-Content -Path (Join-Path $AppDir "yt-dlp.cmd") -Encoding ASCII
 
 Write-Host "[4/5] Comprobando el bundle"
