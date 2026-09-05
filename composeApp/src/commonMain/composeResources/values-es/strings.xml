@@ -412,4 +412,21 @@
     <string name="preset">Preajuste</string>
     <string name="preset_default">Predeterminado</string>
     <string name="preset_custom">Personalizado</string>
+    <string name="fade_between_tracks">Fundido entre temas</string>
+    <string name="fade_between_tracks_description">Baja el final de un tema mientras entra el siguiente. A 0 s está desactivado.</string>
+    <string name="fade_off">Desactivado</string>
+    <string name="retry">Reintentar</string>
+    <string name="interface_size">Tamaño de la interfaz</string>
+    <string name="ui_scale">Escala</string>
+    <string name="ui_scale_description">Agranda o encoge todo a la vez. La aplicación de escritorio no hereda el escalado de tu escritorio, así que en una pantalla de mucha resolución se dibuja al 100 % y se ve diminuta.</string>
+    <string name="no_quick_picks">No se pudieron cargar las selecciones rápidas</string>
+    <string name="preamp">Preamplificación</string>
+    <string name="auto_open_player">Abrir el reproductor</string>
+    <string name="auto_open_player_description">Despliega el reproductor automáticamente al pulsar sobre un tema</string>
+    <string name="pause_minimum_volume">Pausar al bajar el volumen del todo</string>
+    <string name="pause_minimum_volume_description">Pausa la reproducción cuando pones el volumen del dispositivo a cero</string>
+    <string name="please_wait">Espera, esto puede tardar un rato</string>
+    <string name="yt_dlp_success">yt-dlp se actualizó correctamente</string>
+    <string name="yt_dlp_fail">No se pudo actualizar yt-dlp</string>
+    <string name="upgrade_yt_dlp">Actualizar yt-dlp</string>
 </resources>

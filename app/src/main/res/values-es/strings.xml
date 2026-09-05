@@ -440,4 +440,6 @@
         <item quantity="many">%1$d canciones</item>
         <item quantity="other">%1$d canciones</item>
     </plurals>
+    <string name="retry">Reintentar</string>
+    <string name="no_quick_picks">No se pudieron cargar las selecciones rápidas</string>
 </resources>
