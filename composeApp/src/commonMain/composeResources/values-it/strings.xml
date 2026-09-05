@@ -416,4 +416,9 @@
     <string name="preset">Preset</string>
     <string name="preset_default">Predefinito</string>
     <string name="preset_custom">Personalizzato</string>
+    <string name="retry">Riprova</string>
+    <string name="interface_size">Dimensione dell\u0027interfaccia</string>
+    <string name="ui_scale">Scala</string>
+    <string name="no_quick_picks">Impossibile caricare le scelte rapide</string>
+    <string name="ui_scale_description">Ingrandisce o rimpicciolisce tutto insieme. L\u0027app desktop non eredita il ridimensionamento della tua scrivania, quindi su uno schermo ad alta risoluzione viene disegnata al 100% e sembra minuscola.</string>
 </resources>

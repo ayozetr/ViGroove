@@ -377,4 +377,6 @@
         <item quantity="one">%1$d nummer</item>
         <item quantity="other">%1$d nummers</item>
     </plurals>
+    <string name="retry">Opnieuw proberen</string>
+    <string name="no_quick_picks">Kon de snelle keuzes niet laden</string>
 </resources>

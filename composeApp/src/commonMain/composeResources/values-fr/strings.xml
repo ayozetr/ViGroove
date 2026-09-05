@@ -414,4 +414,9 @@
     <string name="preset">Préréglage</string>
     <string name="preset_default">Par défaut</string>
     <string name="preset_custom">Personnalisé</string>
+    <string name="retry">Réessayer</string>
+    <string name="interface_size">Taille de l\u0027interface</string>
+    <string name="ui_scale">Échelle</string>
+    <string name="no_quick_picks">Impossible de charger les sélections rapides</string>
+    <string name="ui_scale_description">Agrandit ou réduit tout d\u0027un coup. L\u0027application de bureau n\u0027hérite pas de la mise à l\u0027échelle de ton bureau : sur un écran haute résolution elle s\u0027affiche à 100% et paraît minuscule.</string>
 </resources>

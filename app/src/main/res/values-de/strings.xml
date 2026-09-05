@@ -374,4 +374,6 @@
         <item quantity="one">%1$d Lied</item>
         <item quantity="other">%1$d Lieder</item>
     </plurals>
+    <string name="retry">Erneut versuchen</string>
+    <string name="no_quick_picks">Schnellauswahl konnte nicht geladen werden</string>
 </resources>

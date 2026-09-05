@@ -374,4 +374,6 @@
     <plurals name="song_count_plural">
         <item quantity="other">%1$d 首歌曲</item>
     </plurals>
+    <string name="retry">重试</string>
+    <string name="no_quick_picks">无法加载快速精选</string>
 </resources>

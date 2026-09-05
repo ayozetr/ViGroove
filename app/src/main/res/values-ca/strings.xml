@@ -377,4 +377,6 @@
         <item quantity="many">%1$d cançons</item>
         <item quantity="other">%1$d cançons</item>
     </plurals>
+    <string name="retry">Torna-ho a provar</string>
+    <string name="no_quick_picks">No s\'han pogut carregar les seleccions ràpides</string>
 </resources>

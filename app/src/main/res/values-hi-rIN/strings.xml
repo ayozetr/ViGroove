@@ -377,4 +377,6 @@
         <item quantity="one">%1$d गाना</item>
         <item quantity="other">%1$d गीत</item>
     </plurals>
+    <string name="retry">फिर कोशिश करें</string>
+    <string name="no_quick_picks">क्विक पिक्स लोड नहीं हो सके</string>
 </resources>

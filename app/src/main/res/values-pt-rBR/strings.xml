@@ -380,4 +380,6 @@
     <string name="auto_open_player">Abrir player</string>
     <string name="auto_open_player_description">Expandir automaticamente o player ao tocar em uma música</string>
     <string name="pause_minimum_volume">Pausar no volume mínimo</string>
+    <string name="retry">Tentar de novo</string>
+    <string name="no_quick_picks">Não foi possível carregar as seleções rápidas</string>
 </resources>

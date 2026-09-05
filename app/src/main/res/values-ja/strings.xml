@@ -350,4 +350,6 @@
     <plurals name="song_count_plural">
         <item quantity="other">%1$d 曲</item>
     </plurals>
+    <string name="retry">再試行</string>
+    <string name="no_quick_picks">クイックピックを読み込めませんでした</string>
 </resources>

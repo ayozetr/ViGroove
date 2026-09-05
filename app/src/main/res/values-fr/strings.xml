@@ -379,4 +379,6 @@
         <item quantity="many">%1$d titres</item>
         <item quantity="other">%1$d titres</item>
     </plurals>
+    <string name="retry">Réessayer</string>
+    <string name="no_quick_picks">Impossible de charger les sélections rapides</string>
 </resources>

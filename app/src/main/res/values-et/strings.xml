@@ -369,4 +369,6 @@
         <item quantity="one">%1$d laul</item>
         <item quantity="other">%1$d laulu</item>
     </plurals>
+    <string name="retry">Proovi uuesti</string>
+    <string name="no_quick_picks">Kiirvalikuid ei õnnestunud laadida</string>
 </resources>

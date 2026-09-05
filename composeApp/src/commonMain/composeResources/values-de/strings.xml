@@ -409,4 +409,9 @@
     <string name="preset">Voreinstellung</string>
     <string name="preset_default">Standard</string>
     <string name="preset_custom">Benutzerdefiniert</string>
+    <string name="retry">Erneut versuchen</string>
+    <string name="interface_size">Oberflächengröße</string>
+    <string name="ui_scale">Skalierung</string>
+    <string name="no_quick_picks">Schnellauswahl konnte nicht geladen werden</string>
+    <string name="ui_scale_description">Vergrößert oder verkleinert alles auf einmal. Die Desktop-App übernimmt die Skalierung deiner Arbeitsfläche nicht, deshalb zeichnet sie auf einem hochauflösenden Bildschirm mit 100% und wirkt winzig.</string>
 </resources>

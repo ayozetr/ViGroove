@@ -348,4 +348,6 @@
         <item quantity="one">%1$d şarkı</item>
         <item quantity="other">%1$d şarkı</item>
     </plurals>
+    <string name="retry">Yeniden dene</string>
+    <string name="no_quick_picks">Hızlı seçimler yüklenemedi</string>
 </resources>

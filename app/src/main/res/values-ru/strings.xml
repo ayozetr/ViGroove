@@ -372,4 +372,6 @@
         <item quantity="few">%1$d песни</item>
         <item quantity="many">%1$d песен</item>
     </plurals>
+    <string name="retry">Повторить</string>
+    <string name="no_quick_picks">Не удалось загрузить быстрые подборки</string>
 </resources>

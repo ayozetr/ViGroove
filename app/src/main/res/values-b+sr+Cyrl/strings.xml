@@ -365,4 +365,6 @@
         <item quantity="one">%1$d песма</item>
         <item quantity="other">%1$d песама</item>
     </plurals>
+    <string name="retry">Покушај поново</string>
+    <string name="no_quick_picks">Није могуће учитати брзе изборе</string>
 </resources>

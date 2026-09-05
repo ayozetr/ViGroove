@@ -330,4 +330,6 @@
     <plurals name="song_count_plural">
         <item quantity="other">%1$d lagu</item>
     </plurals>
+    <string name="retry">Coba lagi</string>
+    <string name="no_quick_picks">Tidak bisa memuat pilihan cepat</string>
 </resources>
