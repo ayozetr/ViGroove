@@ -23,6 +23,9 @@ import uk.co.caprica.vlcj.player.component.AudioPlayerComponent
  * Reproductor de escritorio con libVLC (vlcj). Resuelve la URL reproducible con `yt-dlp -g`
  * y la reproduce con el `MediaPlayer` de VLC. Publica el estado como StateFlow para la UI.
  */
+private const val POLL_TICK_MS = 500L
+private const val FADE_TICK_MS = 100L
+
 class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController {
     private val _currentItem = MutableStateFlow<PlayableItem?>(null)
     private val _queue = MutableStateFlow<List<PlayableItem>>(emptyList())
@@ -73,6 +76,10 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
 
     // Tramos SponsorBlock ("music_offtopic") del tema actual, a saltar durante la reproducción.
     @Volatile private var sbSegments: List<SponsorBlock.Segment> = emptyList()
+
+    // ¿Hay un fundido aplicado ahora mismo? Evita machacar el volumen de libVLC en cada tick cuando no hay
+    // nada que atenuar, y garantiza que se restaure al salir de la ventana de fundido.
+    @Volatile private var fadeApplied = false
 
     // Tiempo REALMENTE sonado del tema en curso (sin contar pausas). Alimenta el Historial y "Top".
     // Se mutan desde el hilo nativo de VLC (playing/paused/stopped) Y desde corrutinas (finished→statsFlush,
@@ -126,7 +133,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         scope.launch {
             while (isActive) {
                 if (!_isPlaying.value) _isPlaying.first { it }
-                delay(500)
+                // Durante un fundido se refresca más a menudo: a 2 Hz la rampa de volumen se oiría a
+                // escalones. Fuera del fundido vuelve a 500 ms, que es de sobra para la barra de posición.
+                delay(if (fadeApplied) FADE_TICK_MS else POLL_TICK_MS)
                 if (_isPlaying.value) {
                     val t = player.status().time()
                     _positionMs.value = t
@@ -140,6 +149,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                             _positionMs.value = seg.endMs
                         }
                     }
+                    applyFade(position = t, duration = len)
                 }
             }
         }
@@ -162,6 +172,43 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     }
 
     // ---- Estadísticas de escucha (Historial + "Top") ----
+
+    /**
+     * Fundido de entrada y de salida del tema, según `PlayerPreferences.fadeSeconds` (0 = desactivado).
+     *
+     * Es un fundido, **no un crossfade solapado**: con un único reproductor de libVLC no puede sonar el
+     * final de un tema a la vez que el principio del siguiente. Solapar de verdad exigiría un segundo
+     * `MediaPlayer` y repartir la cola entre los dos, que es rehacer el controlador. Esto quita el corte
+     * seco, que es lo que de verdad se nota al escuchar.
+     *
+     * El volumen se aplica de forma TRANSITORIA (`applyFadeFactor`): la preferencia del usuario no se toca,
+     * así que el deslizador no da saltos y un cierre a mitad de fundido no deja la app muda.
+     */
+    private fun applyFade(position: Long, duration: Long) {
+        val seconds = app.vigroove.desktop.data.PlayerPreferences.fadeSeconds
+        if (seconds <= 0f) {
+            // Al desactivarlo hay que devolver el volumen UNA vez; si no, se quedaría a mitad de fundido.
+            if (fadeApplied) {
+                AudioEffects.clearFade()
+                fadeApplied = false
+            }
+            return
+        }
+
+        val windowMs = (seconds * 1000).toLong()
+        val remaining = if (duration > 0) duration - position else Long.MAX_VALUE
+        // Entrada = primeros segundos del tema; salida = últimos. Con `duration <= 0` (aún sin longitud
+        // conocida) `remaining` vale MAX_VALUE, así que no se atenúa por error.
+        val factor = when {
+            position < windowMs -> position.toFloat() / windowMs
+            remaining < windowMs -> remaining.toFloat() / windowMs
+            else -> 1f
+        }.coerceIn(0f, 1f)
+
+        if (factor >= 1f && !fadeApplied) return
+        AudioEffects.applyFadeFactor(factor)
+        fadeApplied = factor < 1f
+    }
 
     /** Empieza/reanuda el cronómetro del tema en curso. */
     private fun statsResume() = synchronized(statsLock) {

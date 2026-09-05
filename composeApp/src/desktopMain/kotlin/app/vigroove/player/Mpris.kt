@@ -1,5 +1,6 @@
 package app.vigroove.player
 
+import app.vigroove.desktop.data.PlayerPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +25,24 @@ private const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
 private const val MPRIS_BUS_NAME = "org.mpris.MediaPlayer2.vigroove"
 private const val IFACE_ROOT = "org.mpris.MediaPlayer2"
 private const val IFACE_PLAYER = "org.mpris.MediaPlayer2.Player"
+
+/** Rango de velocidad que se anuncia por MPRIS. Coincide con el que acepta `AudioEffects`/libVLC. */
+private const val MIN_RATE = 0.5
+private const val MAX_RATE = 2.0
+
+/** `RepeatMode` de la app -> `LoopStatus` de la spec MPRIS. */
+private fun RepeatMode.toLoopStatus() = when (this) {
+    RepeatMode.OFF -> "None"
+    RepeatMode.ONE -> "Track"
+    RepeatMode.ALL -> "Playlist"
+}
+
+/** `LoopStatus` de la spec MPRIS -> `RepeatMode` de la app. Lo desconocido se trata como "sin repetición". */
+private fun String.toRepeatMode() = when (this) {
+    "Track" -> RepeatMode.ONE
+    "Playlist" -> RepeatMode.ALL
+    else -> RepeatMode.OFF
+}
 
 @DBusInterfaceName(IFACE_ROOT)
 interface MprisRoot : DBusInterface {
@@ -89,18 +108,54 @@ private class MprisObject(
             IFACE_ROOT -> listOf(
                 "CanQuit", "CanRaise", "HasTrackList", "Identity", "SupportedUriSchemes", "SupportedMimeTypes"
             )
+
             IFACE_PLAYER -> listOf(
                 "PlaybackStatus", "LoopStatus", "Rate", "Shuffle", "Metadata", "Volume", "Position",
                 "MinimumRate", "MaximumRate", "CanGoNext", "CanGoPrevious", "CanPlay", "CanPause",
                 "CanSeek", "CanControl"
             )
+
             else -> emptyList()
         }
         return keys.mapNotNull { k -> propValue(interfaceName, k)?.let { k to it } }.toMap().toMutableMap()
     }
 
-    override fun <A : Any?> Set(interfaceName: String, propertyName: String, value: A) { /* solo lectura */ }
+    /**
+     * Propiedades que el panel del escritorio puede CAMBIAR.
+     *
+     * Era un no-op con el comentario "solo lectura", así que el widget de KDE/GNOME ofrecía control de
+     * volumen y de repetición y no pasaba nada al usarlos. Se aceptan las tres que la app sabe aplicar; el
+     * resto se ignora en silencio, como pide la spec para lo que no se soporta.
+     */
+    override fun <A : Any?> Set(interfaceName: String, propertyName: String, value: A) {
+        if (interfaceName != IFACE_PLAYER) return
+        when (propertyName) {
+            "Volume" -> (value as? Double)?.let {
+                val percent = (it * 100).toInt().coerceIn(0, 100)
+                PlayerPreferences.volume = percent
+                AudioEffects.setVolume(percent)
+            }
 
+            "LoopStatus" -> (value as? String)?.let { controller.setRepeatMode(it.toRepeatMode()) }
+
+            "Rate" -> (value as? Double)?.let {
+                val rate = it.coerceIn(MIN_RATE, MAX_RATE)
+                PlayerPreferences.speed = rate.toFloat()
+                controller.setSpeed(rate.toFloat())
+            }
+
+            else -> Unit
+        }
+    }
+
+    /**
+     * Valor actual de una propiedad MPRIS.
+     *
+     * `LoopStatus`, `Rate` y `Volume` iban clavadas a "None", 1.0 y 1.0 mientras la app tenía el dato de
+     * verdad al lado: el widget del panel enseñaba la repetición apagada y el volumen al 100% pasara lo que
+     * pasara. `Shuffle` sí se queda en `false` a conciencia: ViGroove baraja la cola de una vez (como el
+     * original), no tiene un modo aleatorio continuo que anunciar.
+     */
     private fun propValue(iface: String, name: String): Variant<*>? = when (iface) {
         IFACE_ROOT -> when (name) {
             "CanQuit" -> Variant(true)
@@ -111,16 +166,17 @@ private class MprisObject(
             "SupportedMimeTypes" -> Variant(emptyList<String>(), "as")
             else -> null
         }
+
         IFACE_PLAYER -> when (name) {
             "PlaybackStatus" -> Variant(playbackStatus)
-            "LoopStatus" -> Variant("None")
-            "Rate" -> Variant(1.0)
+            "LoopStatus" -> Variant(controller.repeatMode.value.toLoopStatus())
+            "Rate" -> Variant(PlayerPreferences.speed.toDouble())
             "Shuffle" -> Variant(false)
             "Metadata" -> Variant(metadata, "a{sv}")
-            "Volume" -> Variant(1.0)
+            "Volume" -> Variant(PlayerPreferences.volume / 100.0)
             "Position" -> Variant(controller.positionMs.value * 1000L)
-            "MinimumRate" -> Variant(1.0)
-            "MaximumRate" -> Variant(1.0)
+            "MinimumRate" -> Variant(MIN_RATE)
+            "MaximumRate" -> Variant(MAX_RATE)
             "CanGoNext" -> Variant(true)
             "CanGoPrevious" -> Variant(true)
             "CanPlay" -> Variant(true)
@@ -129,6 +185,7 @@ private class MprisObject(
             "CanControl" -> Variant(true)
             else -> null
         }
+
         else -> null
     }
 }
@@ -178,6 +235,14 @@ object MprisService {
                         o.metadata = meta
                         emitChanged(mapOf("Metadata" to Variant(meta, "a{sv}")))
                     }
+            }
+
+            // Modo de repetición → LoopStatus. Sin esto el panel se enteraba del cambio solo si volvía a
+            // preguntar por su cuenta: cambiar la repetición en la app no se reflejaba en su widget.
+            js.launch {
+                controller.repeatMode.collect { mode ->
+                    emitChanged(mapOf("LoopStatus" to Variant(mode.toLoopStatus())))
+                }
             }
         }.onFailure {
             // Si algo lanzó tras build(), la conexión ya está en `connection`: se desconecta para no filtrar

@@ -70,6 +70,25 @@ object AudioEffects {
         runCatching { player?.audio()?.setVolume(v) }
     }
 
+    /**
+     * Aplica un volumen TEMPORAL a libVLC sin tocar la preferencia ni el estado publicado.
+     *
+     * Lo usa el fundido entre temas: durante un par de segundos el volumen real baja y sube, pero el
+     * volumen "del usuario" no cambia — si se guardara, un fundido a 0 dejaría la app muda al reiniciar, y
+     * el deslizador de la interfaz iría dando saltos durante cada transición.
+     *
+     * [factor] es 0f..1f sobre el volumen configurado.
+     */
+    fun applyFadeFactor(factor: Float) {
+        val target = (_volume.value * factor.coerceIn(0f, 1f)).toInt().coerceIn(0, 100)
+        runCatching { player?.audio()?.setVolume(target) }
+    }
+
+    /** Devuelve el volumen real al valor configurado (fin del fundido). */
+    fun clearFade() {
+        runCatching { player?.audio()?.setVolume(_volume.value.coerceIn(0, 100)) }
+    }
+
     fun toggleMute() {
         if (_volume.value > 0) {
             lastAudible = _volume.value

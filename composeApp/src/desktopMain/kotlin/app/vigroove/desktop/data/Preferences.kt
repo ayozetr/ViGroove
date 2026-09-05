@@ -41,6 +41,16 @@ object PlayerPreferences : PreferencesHolder(FilePreferencesStorage("player")) {
     var playerLayout by enum(PlayerLayout.Classic)
     var showLike by boolean(true)                    // corazón en la fila del seek (solo layout Moderno)
     var speed by float(1f)                           // velocidad de reproducción (libVLC conserva el tono)
+
+    /**
+     * Segundos de fundido entre temas (0 = desactivado, que es el valor por defecto).
+     *
+     * Es un **fundido**, no un crossfade solapado: baja el volumen al final del tema y lo sube al empezar el
+     * siguiente. Solapar de verdad el audio de dos pistas exige DOS reproductores de libVLC sonando a la
+     * vez, y aquí hay uno solo; montarlo sería rehacer el controlador entero. Esto quita el corte seco entre
+     * temas, que es lo que se nota.
+     */
+    var fadeSeconds by float(0f)
     var isShowingSynchronizedLyrics by boolean(true) // letra sincronizada (vs. plana), si el tema tiene ambas
 
     /**

@@ -28,6 +28,9 @@
     <string name="history">History</string>
     <string name="overview">Overview</string>
     <string name="library">Library</string>
+    <string name="fade_between_tracks">Fade between tracks</string>
+    <string name="fade_between_tracks_description">Fade the end of a track out and the next one in. Off at 0 s.</string>
+    <string name="fade_off">Off</string>
     <string name="discover">Discover</string>
     <string name="local">Local</string>
     <string name="quick_picks">Quick picks</string>

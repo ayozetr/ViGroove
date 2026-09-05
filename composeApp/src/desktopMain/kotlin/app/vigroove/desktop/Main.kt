@@ -1,10 +1,17 @@
 package app.vigroove.desktop
 
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -12,6 +19,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -19,42 +28,34 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.ApplicationScope
-import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
 import app.vigroove.ViGrooveTheme
+import app.vigroove.android.LocalPlayerAwareWindowInsets
+import app.vigroove.android.ui.components.LocalMenuState
+import app.vigroove.android.ui.components.MenuState
 import app.vigroove.core.ui.ColorSource
 import app.vigroove.core.ui.rippleConfiguration
 import app.vigroove.core.ui.shimmerTheme
 import app.vigroove.desktop.data.AppearancePreferences
-import app.vigroove.android.LocalPlayerAwareWindowInsets
-import app.vigroove.android.ui.components.LocalMenuState
-import app.vigroove.android.ui.components.MenuState
 import app.vigroove.nav.AppRoot
 import app.vigroove.nav.LocalNavigator
 import app.vigroove.nav.Navigator
 import app.vigroove.player.LocalPlayerController
 import app.vigroove.player.VlcjPlayerController
+import app.vigroove.player.toSong
 import com.valentinilk.shimmer.LocalShimmerTheme
-import org.jetbrains.skia.Image as SkiaImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
+import org.jetbrains.skia.Image as SkiaImage
 
 /** Descarga y decodifica una imagen (carátula) en un [ImageBitmap] para la extracción de color dinámico. */
 private suspend fun loadCoverBitmap(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
@@ -159,13 +160,21 @@ private fun ui() = application {
         // campo de texto enfocado (diálogo de nueva playlist, editar letra, importar, búsqueda…): si no, el
         // espacio no se escribía y togglaba la reproducción ("my mix" → "mymix"). El caso Search se mantiene
         // como red de seguridad por si el rastreo de foco fallara.
+        // Atajos de teclado (ver [KeyboardShortcuts]). Van en `onPreviewKeyEvent` (fase descendente) para
+        // adelantarse al control que tenga el foco: si no, el botón "siguiente" enfocado se come el Espacio
+        // como si fuera un clic. La guarda de campo de texto vive dentro del propio manejador.
         onPreviewKeyEvent = { event ->
-            if (event.key == Key.Spacebar && event.type == KeyEventType.KeyDown &&
-                !TextFieldFocus.isAnyFocused &&
-                navigator.current !is app.vigroove.nav.Destination.Search
-            ) {
-                controller.playPause(); true
-            } else false
+            KeyboardShortcuts.handle(
+                event = event,
+                controller = controller,
+                onSearch = { navigator.push(app.vigroove.nav.Destination.Search()) },
+                onToggleLike = {
+                    controller.currentItem.value?.let { item ->
+                        app.vigroove.desktop.data.Database.toggleLike(item.toSong())
+                    }
+                },
+                onQuit = { controller.release(); exitApplication() }
+            )
         },
         onKeyEvent = { event ->
             if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {

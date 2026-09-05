@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -119,6 +120,21 @@ object Database {
      */
     fun like(song: Song, likedAt: Long?) {
         scope.launch {
+            if (dao.like(song.id, likedAt) == 0) dao.insert(song.copy(likedAt = likedAt))
+        }
+    }
+
+    /**
+     * Invierte el "me gusta" de un tema leyendo primero su estado actual.
+     *
+     * Lo necesita quien no está observando ya el `likedAt` del tema —el atajo de teclado, por ejemplo—: sin
+     * esto habría que montar un colector solo para saber si toca poner o quitar. La lectura y la escritura
+     * van en la MISMA corrutina, así que no hay ventana entre consultar y decidir.
+     */
+    fun toggleLike(song: Song) {
+        scope.launch {
+            val liked = dao.likedAt(song.id).first() != null
+            val likedAt = if (liked) null else System.currentTimeMillis()
             if (dao.like(song.id, likedAt) == 0) dao.insert(song.copy(likedAt = likedAt))
         }
     }
