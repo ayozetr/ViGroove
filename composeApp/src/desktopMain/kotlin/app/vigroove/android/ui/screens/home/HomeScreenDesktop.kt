@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,6 +58,7 @@ import app.vigroove.android.ui.components.themed.Menu
 import app.vigroove.android.ui.components.themed.MenuEntry
 import app.vigroove.android.ui.components.themed.NavigationRailDesktop
 import app.vigroove.android.ui.components.themed.OrderIconButton
+import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.ui.components.themed.SortIconButton
 import app.vigroove.android.ui.components.themed.TextFieldDialog
 import app.vigroove.android.ui.components.themed.flip
@@ -67,6 +69,7 @@ import app.vigroove.android.ui.items.PlaylistItem
 import app.vigroove.android.ui.items.SongItem
 import app.vigroove.android.ui.items.SongItemPlaceholder
 import app.vigroove.android.utils.align
+import app.vigroove.android.utils.center
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
@@ -90,11 +93,13 @@ import app.vigroove.composeapp.generated.resources.local
 import app.vigroove.composeapp.generated.resources.medical
 import app.vigroove.composeapp.generated.resources.musical_notes
 import app.vigroove.composeapp.generated.resources.new_playlist
+import app.vigroove.composeapp.generated.resources.no_quick_picks
 import app.vigroove.composeapp.generated.resources.offline
 import app.vigroove.composeapp.generated.resources.person
 import app.vigroove.composeapp.generated.resources.playlist
 import app.vigroove.composeapp.generated.resources.playlists
 import app.vigroove.composeapp.generated.resources.quick_picks
+import app.vigroove.composeapp.generated.resources.retry
 import app.vigroove.composeapp.generated.resources.search
 import app.vigroove.composeapp.generated.resources.settings
 import app.vigroove.composeapp.generated.resources.songs
@@ -130,6 +135,7 @@ import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.bodies.NextBody
 import app.vigroove.providers.innertube.requests.relatedPage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.DrawableResource
@@ -611,6 +617,15 @@ private fun BuiltInPlaylistItem(
 /** Ancho de cada tema en la rejilla horizontal de Quick Picks. */
 private val QUICK_PICK_WIDTH = 320.dp
 
+/** Intentos de pedir las recomendaciones antes de dar la pestaña por fallida. */
+private const val RELATED_ATTEMPTS = 3
+
+/** Espera entre intentos, creciente. Un fallo de YouTube suele arreglarse solo en segundos. */
+private const val RETRY_DELAY_MS = 1500L
+
+/** Vídeo con el que se siembran las recomendaciones cuando aún no hay nada escuchado. */
+private const val SEED_VIDEO_ID = "J7p4bzqLvCw"
+
 @Composable
 private fun QuickPicksTab() {
     val controller = LocalPlayerController.current
@@ -619,16 +634,35 @@ private fun QuickPicksTab() {
     var related by remember { mutableStateOf<Innertube.RelatedPage?>(null) }
     // El tema más escuchado: siembra las recomendaciones y encabeza la rejilla con una estrella.
     var trending by remember { mutableStateOf<Song?>(null) }
+    // Se distingue "todavía cargando" de "no salió": con una sola variable a null, un fallo se veía
+    // igual que una carga en curso y la pestaña se quedaba en el esqueleto para siempre.
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(attempt) {
+        failed = false
+        related = null
         val song = Database.trending(1).firstOrNull()?.firstOrNull()
         trending = song
-        related = withContext(Dispatchers.Default) {
-            Innertube.relatedPage(NextBody(videoId = song?.id ?: "J7p4bzqLvCw"))?.getOrNull()
+
+        // `relatedPage` devuelve null por dos motivos distintos y ninguno es raro: que la petición falle,
+        // y que YouTube conteste sin la pestaña de relacionados (ver el `return@runCatchingCancellable
+        // null` de `RelatedPage.kt`). Sin reintento, cualquiera de los dos dejaba la pestaña cargando
+        // hasta que el usuario salía y volvía a entrar — que es justo lo que la hacía "arreglarse sola".
+        repeat(RELATED_ATTEMPTS) { retry ->
+            val page = withContext(Dispatchers.Default) {
+                Innertube.relatedPage(NextBody(videoId = song?.id ?: SEED_VIDEO_ID))?.getOrNull()
+            }
+            if (page != null) {
+                related = page
+                return@LaunchedEffect
+            }
+            delay(RETRY_DELAY_MS * (retry + 1))
         }
+        failed = true
     }
 
-    val (colorPalette) = LocalAppearance.current
+    val (colorPalette, typography) = LocalAppearance.current
     val (currentId, playing) = playingSong()
     val page = related
 
@@ -636,9 +670,22 @@ private fun QuickPicksTab() {
         item { Header(title = stringResource(Res.string.quick_picks)) }
 
         if (page == null) {
-            // Shimmer mientras cargan las recomendaciones (antes ponía un "Loading…" pelado).
             item {
-                ShimmerHost {
+                if (failed) Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
+                ) {
+                    BasicText(
+                        text = stringResource(Res.string.no_quick_picks),
+                        style = typography.s.secondary.center
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SecondaryTextButton(
+                        text = stringResource(Res.string.retry),
+                        onClick = { attempt++ }
+                    )
+                } else ShimmerHost {
+                    // Esqueleto SOLO mientras se está pidiendo de verdad.
                     repeat(4) { SongItemPlaceholder(thumbnailSize = Dimensions.thumbnails.song) }
                 }
             }

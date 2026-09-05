@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +31,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +52,7 @@ import app.vigroove.android.ui.components.ShimmerHost
 import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.NonQueuedMediaItemMenu
+import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.ui.components.themed.TextPlaceholder
 import app.vigroove.android.ui.items.AlbumItem
 import app.vigroove.android.ui.items.AlbumItemPlaceholder
@@ -74,6 +78,7 @@ import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.NavigationEndpoint
 import app.vigroove.providers.innertube.models.bodies.NextBody
 import app.vigroove.providers.innertube.requests.relatedPage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -94,13 +99,18 @@ fun QuickPicks(
 
     var relatedPageResult by persist<Result<Innertube.RelatedPage?>?>(tag = "home/relatedPageResult")
 
+    // Contador de reintentos manuales. Hace falta como clave del `LaunchedEffect`: limpiar el resultado no
+    // relanzaría nada, porque el efecto solo depende de `quickPicksSource` y su `collect` ya está esperando
+    // a que la base de datos emita otra vez —cosa que puede no pasar nunca—.
+    var retryKey by remember { mutableIntStateOf(0) }
+
     LaunchedEffect(relatedPageResult, DataPreferences.shouldCacheQuickPicks) {
         if (DataPreferences.shouldCacheQuickPicks)
             relatedPageResult?.getOrNull()?.let { DataPreferences.cachedQuickPicks = it }
         else DataPreferences.cachedQuickPicks = Innertube.RelatedPage()
     }
 
-    LaunchedEffect(DataPreferences.quickPicksSource) {
+    LaunchedEffect(DataPreferences.quickPicksSource, retryKey) {
         if (
             DataPreferences.shouldCacheQuickPicks && !DataPreferences.cachedQuickPicks.let {
                 it.albums.isNullOrEmpty() &&
@@ -111,10 +121,33 @@ fun QuickPicks(
         ) relatedPageResult = Result.success(DataPreferences.cachedQuickPicks)
 
         suspend fun handleSong(song: Song?) {
-            if (relatedPageResult == null || trending?.id != song?.id) relatedPageResult =
-                Innertube.relatedPage(
-                    body = NextBody(videoId = (song?.id ?: "J7p4bzqLvCw"))
-                )
+            // Se vuelve a pedir también cuando lo guardado es un `Result.success(null)`: eso NO es un
+            // resultado con contenido ni un error, y la interfaz lo pintaba como "cargando" para siempre.
+            // Pasa de verdad: `relatedPage` devuelve null si YouTube contesta sin la pestaña de
+            // relacionados (el `return@runCatchingCancellable null` de `RelatedPage.kt`).
+            val stale = relatedPageResult?.getOrNull() == null
+            if (stale || trending?.id != song?.id) {
+                repeat(RELATED_ATTEMPTS) { retry ->
+                    // `relatedPage` devuelve null (el Result entero, no su contenido) cuando se cancela la
+                    // corrutina. Asignarlo machacaría un resultado bueno y dejaría la pantalla en el
+                    // esqueleto, así que solo se guarda lo que sí es un resultado.
+                    val result = Innertube.relatedPage(
+                        body = NextBody(videoId = (song?.id ?: SEED_VIDEO_ID))
+                    )
+                    if (result?.getOrNull() != null) {
+                        relatedPageResult = result
+                        trending = song
+                        return
+                    }
+                    // Un fallo de red sí es un error que enseñar; una respuesta vacía, no. Se guarda para
+                    // que al agotar los intentos se vea el mensaje en vez del esqueleto eterno.
+                    if (result?.exceptionOrNull() != null) relatedPageResult = result
+                    delay(RETRY_DELAY_MS * (retry + 1))
+                }
+                // Sin nada tras varios intentos: se deja constancia para que la pantalla lo diga.
+                if (relatedPageResult?.getOrNull() == null) relatedPageResult =
+                    Result.failure(NoQuickPicksException())
+            }
             trending = song
         }
 
@@ -333,14 +366,29 @@ fun QuickPicks(
                 }
 
                 Unit
-            } ?: relatedPageResult?.exceptionOrNull()?.let {
-                BasicText(
-                    text = stringResource(R.string.error_message),
-                    style = typography.s.secondary.center,
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(all = 16.dp)
-                )
+            } ?: relatedPageResult?.exceptionOrNull()?.let { ex ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth().padding(all = 16.dp)
+                ) {
+                    BasicText(
+                        text = stringResource(
+                            if (ex is NoQuickPicksException) R.string.no_quick_picks
+                            else R.string.error_message
+                        ),
+                        style = typography.s.secondary.center
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    // Reintento a mano: los automáticos se agotan, y sin esto la única salida era salir
+                    // de la pestaña y volver a entrar.
+                    SecondaryTextButton(
+                        text = stringResource(R.string.retry),
+                        onClick = {
+                            relatedPageResult = null
+                            retryKey++
+                        }
+                    )
+                }
             } ?: ShimmerHost {
                 repeat(4) {
                     SongItemPlaceholder(thumbnailSize = Dimensions.thumbnails.song)
@@ -388,3 +436,20 @@ fun QuickPicks(
         )
     }
 }
+
+/** Intentos automáticos antes de dar por fallidas las recomendaciones. */
+private const val RELATED_ATTEMPTS = 3
+
+/** Espera entre intentos, creciente: un tropiezo de YouTube se suele arreglar solo en segundos. */
+private const val RETRY_DELAY_MS = 1500L
+
+/** Vídeo con el que se siembran las recomendaciones cuando aún no hay nada escuchado. */
+private const val SEED_VIDEO_ID = "J7p4bzqLvCw"
+
+/**
+ * YouTube contestó, pero sin recomendaciones.
+ *
+ * No es un fallo de red, así que no vale reutilizar el mensaje de error genérico; y sobre todo no es un
+ * "sigo cargando", que es como se estaba enseñando.
+ */
+private class NoQuickPicksException : RuntimeException("No related page returned")
