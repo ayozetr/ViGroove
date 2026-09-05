@@ -28,8 +28,10 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.ApplicationScope
@@ -44,6 +46,7 @@ import app.vigroove.core.ui.ColorSource
 import app.vigroove.core.ui.rippleConfiguration
 import app.vigroove.core.ui.shimmerTheme
 import app.vigroove.desktop.data.AppearancePreferences
+import app.vigroove.desktop.data.UI_SCALE_RANGE
 import app.vigroove.nav.AppRoot
 import app.vigroove.nav.LocalNavigator
 import app.vigroove.nav.Navigator
@@ -206,6 +209,17 @@ private fun ui() = application {
             image = coverBitmap
         ) {
             CompositionLocalProvider(
+                // Escala de la interfaz. Se cambia la DENSIDAD y no el tamaño de fuente: así crece todo a
+                // la vez —iconos, márgenes, carátulas y texto— y la pantalla sigue siendo la misma, en vez
+                // de quedarse con letras grandes dentro de controles pequeños.
+                //
+                // `fontScale` se deja como está para no pisar la accesibilidad del sistema.
+                LocalDensity provides with(LocalDensity.current) {
+                    Density(
+                        density = density * AppearancePreferences.uiScale.coerceIn(UI_SCALE_RANGE),
+                        fontScale = fontScale
+                    )
+                },
                 LocalMenuState provides remember { MenuState() },
                 LocalPlayerAwareWindowInsets provides WindowInsets(0, 0, 0, 0),
                 LocalPlayerController provides controller,

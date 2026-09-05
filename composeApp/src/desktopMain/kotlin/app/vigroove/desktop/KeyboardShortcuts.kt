@@ -7,7 +7,9 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import app.vigroove.desktop.data.AppearancePreferences
 import app.vigroove.desktop.data.PlayerPreferences
+import app.vigroove.desktop.data.UI_SCALE_RANGE
 import app.vigroove.player.AudioEffects
 import app.vigroove.player.PlayerController
 
@@ -21,12 +23,16 @@ import app.vigroove.player.PlayerController
  *  - `Derecha`/`Izquierda` saltar 5 s (con `Shift`, 30 s)
  *  - `Arriba`/`Abajo` volumen ±5 · `M` silenciar (recuerda el volumen anterior)
  *  - `Ctrl+F` buscar · `L` me gusta · `S` barajar la cola · `Ctrl+Q` salir
+ *  - `Ctrl` `+`/`-` agrandar o encoger la interfaz · `Ctrl+0` volver al tamaño nativo
  *
  * **Ninguno actúa con un campo de texto enfocado.** Es la misma guarda que ya tenía el Espacio: sin ella,
  * escribir "salsa" en el buscador silenciaba, daba like y barajaba la cola por el camino. La única
  * excepción es `Ctrl+F`, que lleva modificador y no puede confundirse con teclear.
  */
 object KeyboardShortcuts {
+
+    /** Cuánto cambia la escala de la interfaz por pulsación de `Ctrl` `+` / `-`. */
+    private const val UI_SCALE_STEP = 0.1f
 
     private const val SEEK_STEP_MS = 5_000L
     private const val SEEK_STEP_LARGE_MS = 30_000L
@@ -59,6 +65,29 @@ object KeyboardShortcuts {
 
                 Key.Q -> {
                     onQuit()
+                    return true
+                }
+
+                // Zoom de la interfaz, como en cualquier navegador. Se llega antes aquí que a Ajustes, y
+                // es donde la gente lo busca. `Equals` y `Plus` son la MISMA tecla según el teclado: en el
+                // español el "+" está sin Shift, en el inglés hace falta Shift sobre "=". Se aceptan las
+                // dos, y también las del teclado numérico.
+                Key.Equals, Key.Plus, Key.NumPadAdd -> {
+                    AppearancePreferences.uiScale =
+                        (AppearancePreferences.uiScale + UI_SCALE_STEP).coerceIn(UI_SCALE_RANGE)
+                    return true
+                }
+
+                Key.Minus, Key.NumPadSubtract -> {
+                    AppearancePreferences.uiScale =
+                        (AppearancePreferences.uiScale - UI_SCALE_STEP).coerceIn(UI_SCALE_RANGE)
+                    return true
+                }
+
+                // Ctrl+0 vuelve al tamaño nativo. Sin esto, pasarse de escala grande deja los ajustes
+                // ilegibles y no hay forma de volver salvo borrar el fichero de preferencias.
+                Key.Zero, Key.NumPad0 -> {
+                    AppearancePreferences.uiScale = 1f
                     return true
                 }
 

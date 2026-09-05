@@ -103,6 +103,7 @@ import app.vigroove.composeapp.generated.resources.github
 import app.vigroove.composeapp.generated.resources.hide_explicit
 import app.vigroove.composeapp.generated.resources.hide_explicit_description
 import app.vigroove.composeapp.generated.resources.information
+import app.vigroove.composeapp.generated.resources.interface_size
 import app.vigroove.composeapp.generated.resources.library_untouched
 import app.vigroove.composeapp.generated.resources.loudness_normalization
 import app.vigroove.composeapp.generated.resources.loudness_normalization_description
@@ -149,6 +150,8 @@ import app.vigroove.composeapp.generated.resources.text
 import app.vigroove.composeapp.generated.resources.thumbnail_roundness
 import app.vigroove.composeapp.generated.resources.top_list_length
 import app.vigroove.composeapp.generated.resources.top_list_length_description
+import app.vigroove.composeapp.generated.resources.ui_scale
+import app.vigroove.composeapp.generated.resources.ui_scale_description
 import app.vigroove.composeapp.generated.resources.use_system_font
 import app.vigroove.composeapp.generated.resources.use_system_font_description
 import app.vigroove.composeapp.generated.resources.version
@@ -170,6 +173,7 @@ import app.vigroove.desktop.data.Database
 import app.vigroove.desktop.data.DiscordPreferences
 import app.vigroove.desktop.data.LibraryPreferences
 import app.vigroove.desktop.data.PlayerPreferences
+import app.vigroove.desktop.data.UI_SCALE_RANGE
 import app.vigroove.player.AudioEffects
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -273,6 +277,20 @@ private fun AppearanceSettingsSection() = with(AppearancePreferences) {
                     valueText = { it.nameLocalized }
                 )
             }
+        }
+
+        SettingsGroup(title = stringResource(Res.string.interface_size)) {
+            // El escritorio NO hereda el escalado del sistema (ver `AppearancePreferences.uiScale`), así
+            // que en un panel 4K la ventana se dibuja al 100% y todo sale minúsculo. Esto es la salida.
+            SliderSettingsEntry(
+                title = stringResource(Res.string.ui_scale),
+                value = uiScale,
+                valueRange = UI_SCALE_RANGE,
+                valueText = "${(uiScale * 100).roundToInt()}%",
+                // A pasos de 5%: el slider da valores continuos y un 113% no lo quiere nadie.
+                onValueChange = { uiScale = (it * 20).roundToInt() / 20f }
+            )
+            SettingsDescription(text = stringResource(Res.string.ui_scale_description))
         }
 
         SettingsGroup(title = stringResource(Res.string.shapes)) {

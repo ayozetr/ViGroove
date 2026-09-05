@@ -21,7 +21,23 @@ object AppearancePreferences : PreferencesHolder(FilePreferencesStorage("appeara
     var thumbnailRoundness by enum(ThumbnailRoundness.Medium)
     var applyFontPadding by boolean(false)
     var hideExplicit by boolean(false) // oculta los temas explícitos en toda la app (y el player los salta)
+
+    /**
+     * Escala de toda la interfaz, 1f = tamaño nativo.
+     *
+     * Hace falta porque **el escritorio no hereda el escalado del sistema**: en un panel 4K de 31" con
+     * Plasma al 115%, la ventana se dibuja al 100% y todo sale minúsculo. Java decide su escala con
+     * `sun.java2d.uiScale` / `GDK_SCALE`, y bajo Wayland esas variables no las pone nadie, así que se queda
+     * en 1 pase lo que pase en los ajustes del escritorio.
+     *
+     * Se deja como número y no como "automático": el tamaño físico de la pantalla no llega a la aplicación
+     * de forma fiable, y adivinarlo mal es peor que dejar que se elija. Ver [UI_SCALE_RANGE].
+     */
+    var uiScale by float(1f)
 }
+
+/** Límites de [AppearancePreferences.uiScale]. Por debajo no se lee y por encima no cabe nada. */
+val UI_SCALE_RANGE = 0.75f..2f
 
 /** Preferencias del reproductor (persistidas en `~/.config/ViGroove/player.properties`). */
 object PlayerPreferences : PreferencesHolder(FilePreferencesStorage("player")) {
