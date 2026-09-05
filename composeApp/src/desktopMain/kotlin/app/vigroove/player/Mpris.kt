@@ -206,6 +206,19 @@ object MprisService {
         }
     }
 
+    /**
+     * Señal `Seeked` de la spec MPRIS, obligatoria tras un salto de posición.
+     *
+     * La clase estaba declarada y no la emitía nadie. `Position` no genera `PropertiesChanged` (la spec lo
+     * prohíbe expresamente: cambia continuamente), así que un cliente —KDE, GNOME, playerctl— solo se entera
+     * de un salto por esta señal. Sin ella, arrastrar la barra en ViGroove dejaba el widget del panel
+     * contando desde donde estaba: se quedaba desincronizado hasta el siguiente cambio de tema.
+     */
+    fun emitSeeked(positionMs: Long) {
+        val conn = connection ?: return
+        runCatching { conn.sendMessage(Seeked(MPRIS_PATH, positionMs * 1000L)) }
+    }
+
     private fun buildMetadata(item: PlayableItem?, durationMs: Long): Map<String, Variant<*>> {
         if (item == null) return emptyMap()
         val m = LinkedHashMap<String, Variant<*>>()

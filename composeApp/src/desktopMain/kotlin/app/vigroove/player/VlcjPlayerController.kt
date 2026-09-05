@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.bodies.NextBody
 import app.vigroove.providers.innertube.requests.relatedPage
@@ -118,8 +119,13 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             override fun error(mp: MediaPlayer) { scope.launch { onPlaybackFailure("Playback error — couldn't play this track.") } }
         })
         // Polling de posición como respaldo de los eventos (+ salto de tramos SponsorBlock).
+        //
+        // El bucle se SUSPENDE mientras no suena nada (`first { it }`) en vez de despertar dos veces por
+        // segundo durante toda la vida del proceso para no hacer nada: con la app abierta en pausa o sin
+        // cola, eran ~7.200 despertares por hora que impedían al planificador dejar la CPU en reposo.
         scope.launch {
             while (isActive) {
+                if (!_isPlaying.value) _isPlaying.first { it }
                 delay(500)
                 if (_isPlaying.value) {
                     val t = player.status().time()
@@ -213,14 +219,19 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      * antes llamaba a `attemptPlay` por su cuenta y por eso NO registraba el tema (ni Historial, ni tiempo
      * para "Top", ni SponsorBlock) — el primer tema de cada sesión se perdía.
      */
-    private fun playIndex(index: Int, startSeconds: Long = 0) {
+    private fun playIndex(index: Int, startSeconds: Long = 0, step: Int = 1, skipExplicit: Boolean = true) {
         val queue = _queue.value
-        // "Ocultar explícitos": el reproductor también los salta. Se avanza hasta el primero apto; si no
-        // queda ninguno, se para (guarda anti-bucle: con una cola entera de explícitos giraría sin fin).
+        // "Ocultar explícitos": el reproductor también los salta. Se busca el primero apto EN EL SENTIDO DE
+        // LA MARCHA ([step]); si no queda ninguno, se para (guarda anti-bucle: con una cola entera de
+        // explícitos giraría sin fin).
+        //
+        // El sentido importa: buscando siempre hacia delante, en `[A, B(explícito), C]` sonando C, pulsar
+        // "anterior" iba a B, lo esquivaba hacia delante y **volvía a C** — A era inalcanzable y el botón
+        // parecía roto. Con `step = -1` se retrocede hasta A, que es lo que el usuario pidió.
         var target = index
-        if (app.vigroove.desktop.data.AppearancePreferences.hideExplicit) {
-            while (target < queue.size && queue[target].explicit) target++
-            if (target >= queue.size) {
+        if (skipExplicit && app.vigroove.desktop.data.AppearancePreferences.hideExplicit) {
+            while (target in queue.indices && queue[target].explicit) target += step
+            if (target !in queue.indices) {
                 // No queda nada apto: hay que PARAR de verdad, no solo decir que se ha parado. Antes solo se
                 // ponía `_isPlaying = false` y el audio seguía sonando: el botón mostraba "play" con música,
                 // la barra se congelaba (`SmoothPosition` cancela su interpolación al ver `isPlaying=false`)
@@ -283,7 +294,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             artistName = item.artist,
             albumId = item.albumId
         )
-        attemptPlay(item, freshResolve = false, startSeconds = startSeconds)
+        attemptPlay(item, startSeconds = startSeconds)
     }
 
     private fun formatDuration(ms: Long): String {
@@ -306,7 +317,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         item.id.startsWith("local:") || DownloadManager.localPath(item.id) != null
 
     /** Resuelve el MRL (fichero local o URL de stream) y lo reproduce. */
-    private fun attemptPlay(item: PlayableItem, freshResolve: Boolean, startSeconds: Long = 0) {
+    private fun attemptPlay(item: PlayableItem, startSeconds: Long = 0) {
         scope.launch(Dispatchers.IO) {
             // Ficheros locales: se pasa la RUTA PELADA, no un URI. `File.toURI()` de Java devuelve
             // `file:/ruta` (con UNA sola barra) y libVLC lo rechaza con un error de reproducción; con la
@@ -361,7 +372,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                 delay(400)
                 // `startSeconds`: si no, un corte de red a los 2:30 reiniciaba el tema desde el principio.
                 if (_currentItem.value?.id == item.id) {
-                    attemptPlay(item, freshResolve = true, startSeconds = _positionMs.value / 1000)
+                    attemptPlay(item, startSeconds = _positionMs.value / 1000)
                 }
             }
         } else if (prefs.skipOnError && _currentIndex.value + 1 < _queue.value.size) {
@@ -426,7 +437,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         val item = _currentItem.value ?: return
         if (!_isPlaying.value) { audioFiltersDirty = true; return }
         audioFiltersDirty = false
-        attemptPlay(item, freshResolve = false, startSeconds = _positionMs.value / 1000)
+        attemptPlay(item, startSeconds = _positionMs.value / 1000)
     }
 
     override fun play() {
@@ -449,7 +460,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         val item = _currentItem.value
         if (audioFiltersDirty && item != null) {
             audioFiltersDirty = false
-            attemptPlay(item, freshResolve = false, startSeconds = _positionMs.value / 1000)
+            attemptPlay(item, startSeconds = _positionMs.value / 1000)
             return
         }
         player.controls().play()
@@ -484,25 +495,44 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         // (la posición cambia y al reanudar suena desde ahí), así que esto no adelanta una mentira. Cuando
         // vuelva a sonar, el primer `timeChanged` manda igualmente.
         _positionMs.value = ms.coerceAtLeast(0)
+        // MPRIS exige avisar del salto: `Position` no emite PropertiesChanged, así que sin esto el widget
+        // del panel se queda contando desde donde estaba. No-op si no hay bus.
+        MprisService.emitSeeked(_positionMs.value)
     }
     override fun next() = onFinishedManual(forward = true)
     override fun previous() {
         if (_positionMs.value > 3000) { seekTo(0) } else onFinishedManual(forward = false)
     }
     private fun onFinishedManual(forward: Boolean) {
-        val target = if (forward) _currentIndex.value + 1 else _currentIndex.value - 1
-        if (target in _queue.value.indices) playIndex(target)
+        val step = if (forward) 1 else -1
+        val target = _currentIndex.value + step
+        // El sentido se propaga: al saltar explícitos hay que seguir buscando hacia donde iba la marcha.
+        if (target in _queue.value.indices) playIndex(target, step = step)
         else if (forward && _repeatMode.value == RepeatMode.ALL) playIndex(0)
     }
     override fun setRepeatMode(mode: RepeatMode) {
         _repeatMode.value = mode
         app.vigroove.desktop.data.PlayerPreferences.repeatMode = mode.name
     }
+    /**
+     * Baraja la cola conservando el tema que suena.
+     *
+     * Se saca el actual POR ÍNDICE y se vuelve a insertar donde estaba, en vez de barajar entero y buscarlo
+     * con `indexOf`: esa búsqueda va por igualdad de valor, así que con el mismo tema repetido en la cola
+     * (algo normal — encolar dos veces, una radio que repite) devolvía la posición de la OTRA copia y la
+     * reproducción saltaba de tema al barajar.
+     */
     override fun shuffleQueue() {
-        val current = _currentItem.value
-        val shuffled = _queue.value.shuffled()
-        _queue.value = shuffled
-        _currentIndex.value = shuffled.indexOf(current).coerceAtLeast(0)
+        val queue = _queue.value
+        val index = _currentIndex.value
+        if (index !in queue.indices) {
+            _queue.value = queue.shuffled()
+            _currentIndex.value = 0
+            return
+        }
+        val rest = queue.toMutableList().apply { removeAt(index) }.shuffled().toMutableList()
+        rest.add(index, queue[index])
+        _queue.value = rest
     }
     override fun forcePlay(item: PlayableItem) = forcePlayAtIndex(listOf(item), 0)
     override fun forcePlayAtIndex(items: List<PlayableItem>, index: Int) {
@@ -576,7 +606,14 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             else -> cur
         }
     }
-    override fun seekToItem(index: Int) { if (index in _queue.value.indices) playIndex(index) }
+    /**
+     * Salto MANUAL a una fila de la cola. No salta explícitos: la cola los pinta todos, así que si el
+     * usuario pulsa uno es que lo quiere — antes sonaba otro tema distinto del que había pulsado. El filtro
+     * de "ocultar explícitos" sigue actuando donde toca: en el avance automático y en las listas.
+     */
+    override fun seekToItem(index: Int) {
+        if (index in _queue.value.indices) playIndex(index, skipExplicit = false)
+    }
 
     /**
      * Temporizador de apagado: cuenta atrás visible (tick de 1s) y **pausa** al llegar a 0 (no cierra la app;

@@ -357,8 +357,15 @@ object MusicImport {
         val items = mutableListOf<JsonElement>()
         items += data.obj("tracks").arr("data").orEmpty()
         var next = data.obj("tracks").str("next")
+        // La API de Deezer devuelve sus errores (cuota excedida, sobre todo) con **HTTP 200** y un objeto
+        // `error` en el cuerpo. El guard de arriba solo cubre la PRIMERA petición: aquí `arr("data")` daba
+        // null, `next` también, y el bucle salía tan tranquilo con `truncated = false` — una playlist de 400
+        // temas importaba los 100 primeros y la UI no avisaba de nada. Ahora un error corta el bucle y la
+        // lista queda marcada como incompleta, que es lo que de verdad ha pasado.
+        var failed = false
         while (next != null && items.size < 2000) {
             val page = deezerJson(next)
+            if (page !is JsonObject || page["error"] != null) { failed = true; break }
             items += page.arr("data").orEmpty()
             next = page.str("next")
         }
@@ -372,7 +379,7 @@ object MusicImport {
             subtitle = subtitle,
             coverUrl = cover,
             tracks = tracks,
-            truncated = next != null
+            truncated = next != null || failed
         )
     }
 
@@ -548,7 +555,12 @@ object MusicImport {
 
         // El embed trae la tracklist pero no las etiquetas og; la página normal da
         // el título ("Artista - Álbum") y la portada.
-        val page = runCatching { httpGet("https://tidal.com/$kind/$tid") }.getOrDefault("")
+        // Si la página normal no carga, NO se sigue como si nada: de ahí sale el artista del álbum
+        // (`og:title` = "Artista - Álbum") y el embed no lo trae por tema. Con la cadena vacía, los temas
+        // quedaban con `artists = ""`, el matcher puntuaba el artista a 0 y **rechazaba todos los
+        // candidatos**: el import terminaba con 0 coincidencias y sin decir por qué. Mejor fallar claro.
+        val page = runCatching { httpGet("https://tidal.com/$kind/$tid") }
+            .getOrElse { throw MusicImportException("Couldn't read the TIDAL page for this $kind.") }
         var ogArtist: String? = null
         var ogName: String? = null
         OG_TITLE_RE.find(page)?.groupValues?.get(1)?.let { unescapeHtml(it) }?.let { text ->
