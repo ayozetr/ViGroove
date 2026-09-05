@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -75,23 +74,24 @@ fun OtherSettings() {
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
 
-    var isAndroidAutoEnabled by remember {
-        val component = ComponentName(context, PlayerMediaBrowserService::class.java)
-        val disabledFlag = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-        val enabledFlag = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    val androidAutoComponent = remember {
+        ComponentName(context, PlayerMediaBrowserService::class.java)
+    }
 
+    /**
+     * El servicio de Auto va `android:enabled="false"` en el manifest y se habilita desde aquí.
+     *
+     * Esto **colgaba de un `SnapshotMutationPolicy`**: el `equivalent()` del estado llamaba a
+     * `setComponentEnabledSetting` como efecto secundario. `equivalent()` es una función de comparación
+     * —Compose la llama cuando le conviene, las veces que le conviene, o no la llama— así que activar el
+     * interruptor podía **no habilitar el componente**, o rehabilitarlo en un momento cualquiera. Es la
+     * explicación más probable de que la app apareciera en el coche unas veces sí y otras no. Ahora el
+     * cambio se aplica en el `onCheckedChange`, que es donde ocurre la intención del usuario.
+     */
+    var isAndroidAutoEnabled by remember {
         mutableStateOf(
-            value = context.packageManager.getComponentEnabledSetting(component) == enabledFlag,
-            policy = object : SnapshotMutationPolicy<Boolean> {
-                override fun equivalent(a: Boolean, b: Boolean): Boolean {
-                    context.packageManager.setComponentEnabledSetting(
-                        component,
-                        if (b) enabledFlag else disabledFlag,
-                        PackageManager.DONT_KILL_APP
-                    )
-                    return a == b
-                }
-            }
+            context.packageManager.getComponentEnabledSetting(androidAutoComponent) ==
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
         )
     }
 
@@ -117,7 +117,19 @@ fun OtherSettings() {
                 title = stringResource(R.string.android_auto),
                 text = stringResource(R.string.android_auto_description),
                 isChecked = isAndroidAutoEnabled,
-                onCheckedChange = { isAndroidAutoEnabled = it }
+                onCheckedChange = { enabled ->
+                    context.packageManager.setComponentEnabledSetting(
+                        androidAutoComponent,
+                        if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                        else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                    // Se relee del PackageManager en vez de fiarse de `enabled`: si el sistema no aplicó el
+                    // cambio, el interruptor tiene que reflejar la realidad y no lo que se pidió.
+                    isAndroidAutoEnabled = context.packageManager
+                        .getComponentEnabledSetting(androidAutoComponent) ==
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                }
             )
 
             AnimatedVisibility(visible = isAndroidAutoEnabled) {

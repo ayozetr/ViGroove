@@ -77,12 +77,30 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         super.onDestroy()
     }
 
+    /**
+     * Se pide el binding YA, sin esperar a `onGetRoot`.
+     *
+     * El `sessionToken` sale de `PlayerService` y solo se puede fijar cuando el binding llega, que es
+     * asíncrono. Bindeando en `onGetRoot` la carrera estaba perdida de salida: Android Auto pregunta y se
+     * encuentra el servicio **sin token**, que es cuando la app no sale en la lista del coche. Bindeando en
+     * `onCreate` se le da toda la ventana de arranque del servicio para llegar a tiempo.
+     */
+    override fun onCreate() {
+        super.onCreate()
+        bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
+    }
+
     override fun onServiceConnected(className: ComponentName, service: IBinder) {
         if (service !is PlayerService.Binder) return
         bound = true
         serviceBinder = service
-        sessionToken = service.mediaSession.sessionToken
+        // `sessionToken` solo admite asignación una vez: repetirla lanza IllegalStateException y se llevaría
+        // el servicio por delante justo al conectar el coche (esto puede reentrar si el proceso del player
+        // muere y se vuelve a bindear).
+        if (sessionToken == null) sessionToken = service.mediaSession.sessionToken
         service.mediaSession.setCallback(SessionCallback(service))
+        // Si Auto ya había pedido la raíz mientras no había token, esto le hace volver a preguntar.
+        runCatching { notifyChildrenChanged(MediaId.ROOT.id) }
     }
 
     override fun onServiceDisconnected(name: ComponentName) {
@@ -95,7 +113,9 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         clientUid: Int,
         rootHints: Bundle?
     ) = if (callValidator.canCall(clientPackageName, clientUid)) {
-        bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
+        // El binding se pide en `onCreate`; aquí solo se reintenta si aún no está (el proceso del player
+        // pudo morir por ahorro de batería, que en Funtouch pasa constantemente).
+        if (!bound) bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
         BrowserRoot(
             MediaId.ROOT.id,
             Bundle().apply { putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1) }
