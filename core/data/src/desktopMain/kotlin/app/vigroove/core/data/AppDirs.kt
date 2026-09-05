@@ -31,6 +31,37 @@ object AppDirs {
     /** Configuración: los `.properties` de preferencias. */
     val config: File by lazy { resolve(xdgVar = "XDG_CONFIG_HOME", xdgFallback = ".config") }
 
+    /**
+     * Caché: lo que la app puede volver a generar sola (portadas descargadas, carátulas extraídas).
+     *
+     * Va aparte de [data] a propósito. Estaba todo junto, así que los ~512 MB de caché de imágenes vivían
+     * en `$XDG_DATA_HOME` y **entraban en los backups del usuario** (deja-dup, borg, Timeshift respaldan
+     * datos, no caché), mientras que ninguna herramienta de limpieza de caché los encontraba. Es
+     * exactamente al revés de lo que quiere la spec XDG.
+     */
+    val cache: File by lazy { resolve(xdgVar = "XDG_CACHE_HOME", xdgFallback = ".cache") }
+
+    /**
+     * Mueve a [cache] una carpeta que se creó bajo [data] en versiones anteriores.
+     *
+     * Reubicar sin más dejaría huérfano lo que el usuario ya tiene: la caché de portadas se volvería a
+     * descargar entera y las carátulas locales a re-extraer. Se mueve una sola vez —si el destino ya
+     * existe no se toca nada— y si el `rename` falla (carpetas en sistemas de ficheros distintos, que es
+     * lo normal si `~/.cache` está en otra partición) se deja donde está: la app sigue funcionando con la
+     * ruta nueva y lo viejo, como mucho, sobra.
+     */
+    fun migrateFromData(name: String): File {
+        val target = File(cache, name)
+        if (!target.exists()) {
+            val legacy = File(data, name)
+            if (legacy.isDirectory) {
+                target.parentFile?.mkdirs()
+                runCatching { legacy.renameTo(target) }
+            }
+        }
+        return target.apply { mkdirs() }
+    }
+
     private fun resolve(xdgVar: String, xdgFallback: String): File {
         val base = if (isWindows) {
             System.getenv("APPDATA")?.takeIf { it.isNotBlank() } ?: home

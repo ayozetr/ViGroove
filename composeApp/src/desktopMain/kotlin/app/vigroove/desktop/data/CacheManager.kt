@@ -14,13 +14,17 @@ import app.vigroove.core.data.AppDirs
  * Las descargas explícitas del usuario (`~/.local/share/ViGroove/downloads`) NO son caché y no se tocan.
  */
 object CacheManager {
-    /** Carpeta del disk cache de imágenes, en ruta conocida para poder medir/borrar. */
-    val imageCacheDir: File by lazy {
-        File(AppDirs.data, "image_cache").apply { mkdirs() }
-    }
+    /**
+     * Carpeta del disk cache de imágenes, en ruta conocida para poder medir/borrar.
+     *
+     * Vive en `$XDG_CACHE_HOME` y no en la de datos: son 512 MB regenerables que no pintan nada en un
+     * backup. `migrateFromData` se lleva la carpeta de la ubicación antigua la primera vez, para no
+     * obligar a redescargar las portadas que el usuario ya tiene.
+     */
+    val imageCacheDir: File by lazy { AppDirs.migrateFromData("image_cache") }
 
     /** Carátulas incrustadas de ficheros locales, extraídas por LocalLibrary. También es caché (se re-extrae). */
-    private val localCoversDir: File by lazy { File(AppDirs.data, "local_covers") }
+    private val localCoversDir: File by lazy { AppDirs.migrateFromData("local_covers") }
 
     /**
      * Configura el `ImageLoader` singleton de Coil con un disk cache en [imageCacheDir] (máx. 512 MB).

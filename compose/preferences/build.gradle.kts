@@ -20,6 +20,13 @@ kotlin {
             implementation(libs.kotlin.coroutines)
             api(libs.ktor.serialization.json)
         }
+        // Solo en escritorio: `AppDirs` decide dónde vive cada carpeta de la app. Antes este módulo
+        // resolvía XDG por su cuenta, que es justo la duplicación que AppDirs vino a eliminar.
+        val desktopMain by getting {
+            dependencies {
+                implementation(projects.core.data)
+            }
+        }
     }
 }
 
