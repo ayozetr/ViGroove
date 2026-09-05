@@ -7,9 +7,11 @@ import app.vigroove.providers.innertube.models.MusicCarouselShelfRenderer
 import app.vigroove.providers.innertube.models.NextResponse
 import app.vigroove.providers.innertube.models.bodies.BrowseBody
 import app.vigroove.providers.innertube.models.bodies.NextBody
+import app.vigroove.providers.innertube.utils.BROWSE_ID_RELATED
 import app.vigroove.providers.innertube.utils.findSectionByStrapline
 import app.vigroove.providers.innertube.utils.findSectionByTitle
 import app.vigroove.providers.innertube.utils.from
+import app.vigroove.providers.innertube.utils.watchNextBrowseId
 import app.vigroove.providers.utils.runCatchingCancellable
 import io.ktor.client.call.body
 import io.ktor.client.request.post
@@ -25,16 +27,7 @@ suspend fun Innertube.relatedPage(body: NextBody) = runCatchingCancellable {
     }.body<NextResponse>()
 
     val browseId = nextResponse
-        .contents
-        ?.singleColumnMusicWatchNextResultsRenderer
-        ?.tabbedRenderer
-        ?.watchNextTabbedResultsRenderer
-        ?.tabs
-        ?.getOrNull(2)
-        ?.tabRenderer
-        ?.endpoint
-        ?.browseEndpoint
-        ?.browseId
+        .watchNextBrowseId(prefix = BROWSE_ID_RELATED, fallbackIndex = 2)
         ?: return@runCatchingCancellable null
 
     val response = client.post(BROWSE) {
