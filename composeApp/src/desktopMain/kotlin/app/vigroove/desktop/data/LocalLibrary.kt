@@ -12,6 +12,7 @@ import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
 import app.vigroove.core.data.AppDirs
+import app.vigroove.core.data.VoiceNotes
 
 /**
  * Escanea una carpeta de música local y registra cada fichero como `Song(id = "local:<ruta>")` en Room,
@@ -38,6 +39,9 @@ object LocalLibraryScanner {
             val batch = mutableListOf<Song>()
             root.walkTopDown()
                 .filter { it.isFile && it.extension.lowercase() in audioExts }
+                // Fuera las notas de voz: los audios de WhatsApp son `.opus`, que es formato de música
+                // legítimo, así que la extensión no sirve para distinguirlos — ver [VoiceNotes].
+                .filter { !VoiceNotes.isVoiceNote(it.name, it.absolutePath) }
                 .forEach { file ->
                     val id = "local:${file.absolutePath}"
                     found += id

@@ -37,6 +37,7 @@ import app.vigroove.android.ui.screens.Route
 import app.vigroove.android.utils.AudioMediaCursor
 import app.vigroove.android.utils.hasPermission
 import app.vigroove.android.utils.medium
+import app.vigroove.core.data.VoiceNotes
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.isAtLeastAndroid13
 import app.vigroove.core.ui.utils.isCompositionLaunched
@@ -134,7 +135,11 @@ fun Context.musicFilesAsFlow(): StateFlow<List<Song>> = flow {
             AudioMediaCursor.query(contentResolver) {
                 buildList {
                     while (next()) {
-                        if (!isMusic || duration == 0) continue
+                        // `IS_MUSIC` no basta para las notas de voz: MediaStore marca como música los
+                        // `.opus` de WhatsApp en cuanto indexa su carpeta, y aparecían en la pestaña Local
+                        // mezclados con los discos. Se filtran por NOMBRE (`PTT-…`, `AUD-…`), que es lo que
+                        // de verdad los distingue — el formato no, `.opus` es música legítima. Ver [VoiceNotes].
+                        if (!isMusic || duration == 0 || VoiceNotes.isVoiceNote(name)) continue
                         add(
                             Song(
                                 id = "$LOCAL_KEY_PREFIX$id",
@@ -153,5 +158,31 @@ fun Context.musicFilesAsFlow(): StateFlow<List<Song>> = flow {
         delay(5.seconds)
     }
 }.distinctUntilChanged()
-    .onEach { songs -> transaction { songs.forEach(Database::insert) } }
+    .onEach { songs ->
+        transaction { songs.forEach(Database::insert) }
+        pruneStaleLocalSongs(songs)
+    }
     .stateIn(mediaScope, SharingStarted.Eagerly, listOf())
+
+/**
+ * Borra de la BD los temas locales que MediaStore ya no devuelve.
+ *
+ * Hace falta porque insertar es lo único que se hacía: lo que entró una vez se quedaba para siempre, así que
+ * las notas de voz ya indexadas seguirían en la pestaña Local aunque ahora se filtren al leer — y lo mismo
+ * pasaba con cualquier fichero borrado del teléfono.
+ *
+ * **Con una lista vacía no se borra nada.** MediaStore devuelve vacío en situaciones perfectamente normales
+ * (permiso recién revocado, almacenamiento aún montándose al arrancar), y sin esta guarda eso se llevaría
+ * por delante la biblioteca local entera.
+ */
+private fun pruneStaleLocalSongs(songs: List<Song>) {
+    if (songs.isEmpty()) return
+    val keep = songs.mapTo(HashSet()) { it.id }
+    runCatching {
+        transaction {
+            Database.songIdsLike("$LOCAL_KEY_PREFIX%")
+                .filter { it !in keep }
+                .forEach(Database::deleteSongById)
+        }
+    }
+}

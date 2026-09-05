@@ -644,6 +644,13 @@ interface DatabaseAccessor {
     @Query("DELETE FROM SongAlbumMap WHERE albumId = :id")
     fun clearAlbum(id: String)
 
+    /** Ids de temas cuyo id empieza por [prefix] (para podar la biblioteca local tras un escaneo). */
+    @Query("SELECT id FROM Song WHERE id LIKE :prefix")
+    fun songIdsLike(prefix: String): List<String>
+
+    @Query("DELETE FROM Song WHERE id = :id")
+    fun deleteSongById(id: String)
+
     @Query("SELECT loudnessDb FROM Format WHERE songId = :songId")
     fun loudnessDb(songId: String): Flow<Float?>
 
