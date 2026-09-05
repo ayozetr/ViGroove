@@ -2,12 +2,19 @@ package app.vigroove.android.ui.components.themed
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -17,8 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.vigroove.android.utils.secondary
+import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.add_to_blacklist
 import app.vigroove.composeapp.generated.resources.add_to_playlist
@@ -49,6 +60,7 @@ import app.vigroove.composeapp.generated.resources.time
 import app.vigroove.core.data.enums.PlaylistSortBy
 import app.vigroove.core.data.enums.SortOrder
 import app.vigroove.core.database.models.Song
+import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.desktop.data.Database
 import app.vigroove.nav.Destination
@@ -58,6 +70,7 @@ import app.vigroove.player.PlayableItem
 import app.vigroove.player.toPlayableItem
 import app.vigroove.player.toSong
 import app.vigroove.providers.innertube.Innertube
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.flowOf
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
@@ -311,6 +324,11 @@ private fun AddToPlaylistEntry(openPlaylists: (() -> Unit)?) {
 private fun PlaylistAwareMenu(
     songToAdd: Song?,
     onDismiss: () -> Unit,
+    /** Qué tema encabeza el menú. Normalmente el mismo de [songToAdd]; se separa por los que no se pueden
+     *  añadir a una playlist pero sí tienen cabecera. */
+    header: MenuHeaderData? = songToAdd?.let {
+        MenuHeaderData(it.id, it.title, it.artistsText, it.thumbnailUrl)
+    },
     content: @Composable ColumnScope.(openPlaylists: (() -> Unit)?) -> Unit
 ) {
     var viewingPlaylists by remember { mutableStateOf(false) }
@@ -324,9 +342,87 @@ private fun PlaylistAwareMenu(
             )
         } else {
             Menu {
+                header?.let { MenuHeader(it) }
                 content(if (songToAdd != null) ({ viewingPlaylists = true }) else null)
             }
         }
+    }
+}
+
+/** Lo mínimo que necesita [MenuHeader]: no ata la cabecera ni a `Song` ni a `PlayableItem`. */
+data class MenuHeaderData(
+    val id: String,
+    val title: String?,
+    val artist: String?,
+    val artworkUrl: String?
+)
+
+/**
+ * Cabecera del menú: miniatura, título, artista y un corazón para dar/quitar "me gusta".
+ *
+ * Sin ella **no se sabe sobre qué tema se pulsó**. En una lista densa el menú tapa justo la fila que lo
+ * abrió, así que "Quitar de la playlist" se decidía a ciegas — y con el clic derecho a un milímetro del
+ * izquierdo, equivocarse de fila es lo normal, no la excepción.
+ */
+@Composable
+private fun MenuHeader(data: MenuHeaderData) {
+    val (colorPalette, typography, _, thumbnailShape) = LocalAppearance.current
+    val likedAt by remember(data.id) { Database.likedAt(data.id) }.collectAsState(initial = null)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        // El margen inferior va aquí y no en un `Spacer` aparte: la cabecera debe emitir UNA sola cosa,
+        // que es lo que espera Compose de un componente que se inserta dentro de otro layout.
+        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp)
+    ) {
+        AsyncImage(
+            model = data.artworkUrl,
+            contentDescription = null,
+            modifier = Modifier.size(Dimensions.thumbnails.song).clip(thumbnailShape)
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            BasicText(
+                text = data.title.orEmpty(),
+                style = typography.xs.semiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            data.artist?.takeIf { it.isNotBlank() }?.let {
+                BasicText(
+                    text = it,
+                    style = typography.xxs.secondary.copy(color = colorPalette.textSecondary),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Image(
+            painter = painterResource(
+                if (likedAt == null) Res.drawable.heart_outline else Res.drawable.heart
+            ),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(
+                if (likedAt == null) colorPalette.textSecondary else colorPalette.accent
+            ),
+            modifier = Modifier
+                .clip(CircleShape)
+                // Se construye un `Song` con lo que la cabecera ya tiene: `toggleLike` lo necesita
+                // entero por si el tema todavía no estaba en la biblioteca y hay que insertarlo.
+                .clickable {
+                    Database.toggleLike(
+                        Song(
+                            id = data.id,
+                            title = data.title.orEmpty(),
+                            artistsText = data.artist,
+                            durationText = null,
+                            thumbnailUrl = data.artworkUrl
+                        )
+                    )
+                }
+                .padding(8.dp)
+                .size(18.dp)
+        )
     }
 }
 
