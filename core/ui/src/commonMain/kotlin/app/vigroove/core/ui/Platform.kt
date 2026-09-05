@@ -5,13 +5,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontFamily
 
-/**
- * Platform boundary for the design system.
- *
- * On Android these delegate to the original Android implementations (androidx.palette,
- * downloadable Google Fonts, window/system-bar control). On Desktop they are lightweight
- * JVM implementations (Poppins from classpath, no system bars, dynamic color deferred).
- */
+// Platform boundary for the design system.
+//
+// On Android these delegate to the original Android implementations (androidx.palette,
+// downloadable Google Fonts, window/system-bar control). On Desktop they are lightweight
+// JVM implementations (Poppins from classpath, no system bars, dynamic color deferred).
+//
+// A plain comment and not KDoc: this documents the FILE, and KDoc must attach to a declaration.
 
 /**
  * Extracts an accent color from the given artwork.
