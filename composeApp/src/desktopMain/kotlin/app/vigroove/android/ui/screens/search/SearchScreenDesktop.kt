@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import app.vigroove.desktop.tracksTextFocus
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ripple
@@ -39,18 +38,23 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.vigroove.android.ui.components.LocalMenuState
 import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vigroove.android.ui.components.themed.Header
+import app.vigroove.android.ui.components.themed.HomeTab
+import app.vigroove.android.ui.components.themed.MediaItemMenu
+import app.vigroove.android.ui.components.themed.NavigationRailDesktop
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
+import app.vigroove.android.ui.items.SongItem
 import app.vigroove.android.ui.screens.searchresult.SearchResultScreen
 import app.vigroove.android.utils.align
 import app.vigroove.android.utils.disabled
@@ -58,17 +62,28 @@ import app.vigroove.android.utils.medium
 import app.vigroove.android.utils.secondary
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.arrow_forward
+import app.vigroove.composeapp.generated.resources.chevron_back
 import app.vigroove.composeapp.generated.resources.clear
 import app.vigroove.composeapp.generated.resources.close
+import app.vigroove.composeapp.generated.resources.globe
+import app.vigroove.composeapp.generated.resources.library
+import app.vigroove.composeapp.generated.resources.online
 import app.vigroove.composeapp.generated.resources.search
 import app.vigroove.composeapp.generated.resources.search_placeholder
 import app.vigroove.composeapp.generated.resources.time
 import app.vigroove.composeapp.generated.resources.view_album
 import app.vigroove.composeapp.generated.resources.view_playlist
 import app.vigroove.core.database.models.SearchQuery
+import app.vigroove.core.database.models.Song
+import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.desktop.data.Database
 import app.vigroove.desktop.data.UIStatePreferences
+import app.vigroove.desktop.tracksTextFocus
+import app.vigroove.player.LocalPlayerController
+import app.vigroove.player.PlayableItem
+import app.vigroove.player.playingSong
+import app.vigroove.player.toPlayable
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.bodies.BrowseBody
 import app.vigroove.providers.innertube.models.bodies.SearchSuggestionsBody
@@ -81,20 +96,6 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import java.net.URI
-import app.vigroove.android.ui.components.LocalMenuState
-import app.vigroove.android.ui.components.themed.HomeTab
-import app.vigroove.android.ui.components.themed.MediaItemMenu
-import app.vigroove.android.ui.components.themed.NavigationRailDesktop
-import app.vigroove.android.ui.items.SongItem
-import app.vigroove.composeapp.generated.resources.chevron_back
-import app.vigroove.composeapp.generated.resources.globe
-import app.vigroove.composeapp.generated.resources.library
-import app.vigroove.composeapp.generated.resources.online
-import app.vigroove.core.database.models.Song
-import app.vigroove.core.ui.Dimensions
-import app.vigroove.player.LocalPlayerController
-import app.vigroove.player.PlayableItem
-import app.vigroove.player.playingSong
 
 /** Las dos pestañas del `SearchScreen` del original: Online (historial + sugerencias) y Library (local). */
 private val SEARCH_ENTRY_TABS: List<HomeTab>
@@ -391,11 +392,6 @@ private fun LocalSongSearch(
         FloatingActionsContainerWithScrollToTop(lazyListState = lazyListState)
     }
 }
-
-private fun Song.toPlayable() = PlayableItem(
-    id = id, title = title, artist = artistsText,
-    artworkUrl = thumbnailUrl, durationText = durationText, explicit = explicit
-)
 
 /**
  * Campo de texto de búsqueda con placeholder animado (fadeIn/fadeOut). Extraído a su propia función

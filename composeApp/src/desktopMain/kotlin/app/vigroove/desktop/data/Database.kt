@@ -41,6 +41,14 @@ object Database {
     fun favorites(sortBy: SongSortBy, sortOrder: SortOrder): Flow<List<Song>> =
         dao.favorites(sortBy, sortOrder)
 
+    /**
+     * Temas de este artista que YA están en la biblioteca (los que se han reproducido o guardado).
+     *
+     * La consulta llevaba escrita desde el principio en el DAO y no la llamaba nadie. Da la sección
+     * "Library" de la pantalla de artista, que además funciona sin conexión.
+     */
+    fun artistSongs(artistId: String): Flow<List<Song>> = dao.artistSongs(artistId)
+
     fun artists(sortBy: ArtistSortBy, sortOrder: SortOrder): Flow<List<Artist>> =
         dao.artists(sortBy, sortOrder)
 
@@ -157,7 +165,28 @@ object Database {
     fun delete(searchQuery: SearchQuery) { scope.launch { dao.delete(searchQuery) } }
 
     // Bookmark/favorito de álbum y artista (upsert crea la fila si no existe; toggle vía bookmarkedAt).
-    fun upsertAlbum(album: Album) { scope.launch { dao.upsert(album, emptyList<SongAlbumMap>()) } }
+
+    /**
+     * Guarda (o actualiza) un álbum y, opcionalmente, **sus temas con la posición que ocupan en el disco**.
+     *
+     * El mapa se pasaba siempre vacío, así que `SongAlbumMap.position` estaba a NULL en las 32 filas de la
+     * BD real. Eso no era solo un dato que faltara: `albumSongs()` filtra por `WHERE position IS NOT NULL`,
+     * de modo que **devolvía 0 temas siempre** y la consulta no servía para nada. Marcar un álbum ahora
+     * guarda su tracklist, con lo que además queda consultable sin conexión.
+     *
+     * Las canciones se insertan ANTES que el mapa: `SongAlbumMap.songId` es clave foránea de `Song`.
+     */
+    fun upsertAlbum(album: Album, songs: List<Song> = emptyList()) {
+        scope.launch {
+            songs.forEach { dao.insert(it) }
+            dao.upsert(
+                album,
+                songs.mapIndexed { index, song ->
+                    SongAlbumMap(songId = song.id, albumId = album.id, position = index)
+                }
+            )
+        }
+    }
 
     fun upsertArtist(artist: Artist) { scope.launch { dao.upsert(artist) } }
 

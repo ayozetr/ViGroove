@@ -44,10 +44,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import app.vigroove.android.ui.components.BackButton
+import app.vigroove.android.ui.components.LocalMenuState
 import app.vigroove.android.ui.components.themed.Attribution
 import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.HeaderIconButton
+import app.vigroove.android.ui.components.themed.MediaItemMenu
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.ui.items.AlbumItem
 import app.vigroove.android.ui.items.AlbumItemPlaceholder
@@ -57,6 +59,7 @@ import app.vigroove.android.ui.screens.searchresult.ItemsPage
 import app.vigroove.android.utils.center
 import app.vigroove.android.utils.color
 import app.vigroove.android.utils.medium
+import app.vigroove.android.utils.openInBrowser
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
@@ -67,6 +70,7 @@ import app.vigroove.composeapp.generated.resources.bookmark
 import app.vigroove.composeapp.generated.resources.bookmark_outline
 import app.vigroove.composeapp.generated.resources.disc
 import app.vigroove.composeapp.generated.resources.format_subscribers
+import app.vigroove.composeapp.generated.resources.library
 import app.vigroove.composeapp.generated.resources.musical_notes
 import app.vigroove.composeapp.generated.resources.overview
 import app.vigroove.composeapp.generated.resources.radio
@@ -82,6 +86,7 @@ import app.vigroove.core.ui.utils.roundedShape
 import app.vigroove.desktop.data.Database
 import app.vigroove.player.LocalPlayerController
 import app.vigroove.player.playingSong
+import app.vigroove.player.toPlayable
 import app.vigroove.player.toPlayableItem
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.NavigationEndpoint
@@ -100,7 +105,6 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import app.vigroove.android.utils.openInBrowser
 
 @Composable
 fun ArtistScreenDesktop(
@@ -124,6 +128,13 @@ fun ArtistScreenDesktop(
 
     val songs = page?.songs.orEmpty()
     val albums = page?.albums.orEmpty()
+
+    // Lo que YA tienes de este artista en tu biblioteca. `artistSongs()` existía en el DAO desde el
+    // principio y no lo llamaba nadie: la consulta estaba escrita y sin exponer. Sale de la BD, así que
+    // aparece aunque Innertube no responda y sin depender de la conexión.
+    val menuState = LocalMenuState.current
+    val librarySongs by remember(browseId) { Database.artistSongs(browseId) }
+        .collectAsState(initial = emptyList())
     val singles = page?.singles.orEmpty()
     val playable = remember(songs) { songs.mapNotNull { it.toPlayableItem() } }
 
@@ -272,6 +283,34 @@ fun ArtistScreenDesktop(
                                     isPlaying = playing && currentId == song.key,
                                     modifier = Modifier.clickable { playSong(song) }
                                 )
+                            }
+
+                            // Sección "Library": lo que ya tienes de este artista.
+                            if (librarySongs.isNotEmpty()) {
+                                item { SectionTitle(text = stringResource(Res.string.library)) }
+
+                                itemsIndexed(librarySongs, key = { _, s -> s.id }) { index, song ->
+                                    SongItem(
+                                        thumbnailUrl = song.thumbnailUrl,
+                                        title = song.title,
+                                        authors = song.artistsText,
+                                        duration = song.durationText,
+                                        explicit = song.explicit,
+                                        thumbnailSize = Dimensions.thumbnails.song,
+                                        isPlaying = playing && currentId == song.id,
+                                        onRightClick = {
+                                            menuState.display {
+                                                MediaItemMenu(song.toPlayable(), menuState::hide)
+                                            }
+                                        },
+                                        modifier = Modifier.clickable {
+                                            controller?.forcePlayAtIndex(
+                                                librarySongs.map { it.toPlayable() },
+                                                index
+                                            )
+                                        }
+                                    )
+                                }
                             }
 
                             if (albums.isNotEmpty()) item {
@@ -457,15 +496,17 @@ fun ArtistScreenDesktop(
 @Composable
 private fun SectionTitle(
     text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Opcional: hay secciones (Library) que solo titulan, sin nada a lo que navegar. Sin acción tampoco se
+    // hace clicable, para no ofrecer un clic que no lleva a ningún sitio.
+    onClick: (() -> Unit)? = null
 ) {
     val (colorPalette, typography) = LocalAppearance.current
     BasicText(
         text = text,
         style = typography.m.medium.copy(color = colorPalette.text),
         modifier = modifier
-            .clickable(onClick = onClick)
+            .let { if (onClick == null) it else it.clickable(onClick = onClick) }
             .padding(horizontal = 16.dp, vertical = 8.dp)
     )
 }

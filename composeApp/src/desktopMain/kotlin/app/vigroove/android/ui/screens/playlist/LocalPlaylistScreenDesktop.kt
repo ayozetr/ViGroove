@@ -17,8 +17,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +41,9 @@ import app.vigroove.android.ui.components.themed.MenuEntry
 import app.vigroove.android.ui.components.themed.PlaylistDownloadIcon
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.ui.components.themed.TextFieldDialog
+import app.vigroove.android.ui.components.themed.adaptivePlaylistCover
 import app.vigroove.android.ui.items.SongItem
+import app.vigroove.android.ui.items.rememberPlaylistThumbnails
 import app.vigroove.compose.reordering.animateItemPlacement
 import app.vigroove.compose.reordering.draggedItem
 import app.vigroove.compose.reordering.rememberReorderingState
@@ -66,10 +68,9 @@ import app.vigroove.desktop.data.Database
 import app.vigroove.player.LocalPlayerController
 import app.vigroove.player.PlayableItem
 import app.vigroove.player.playingSong
+import app.vigroove.player.toPlayable
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import app.vigroove.android.ui.components.themed.adaptivePlaylistCover
-import app.vigroove.android.ui.items.rememberPlaylistThumbnails
 
 /**
  * Pantalla de una playlist **local** (Room): reproducir, encolar, reordenar arrastrando, quitar temas,
@@ -238,13 +239,3 @@ fun LocalPlaylistScreenDesktop(
         }
     }
 }
-
-/** Convierte la entidad [Song] de Room en el modelo de reproducción de la UI. */
-private fun Song.toPlayable() = PlayableItem(
-    id = id,
-    title = title,
-    artist = artistsText,
-    artworkUrl = thumbnailUrl,
-    durationText = durationText,
-    explicit = explicit
-)

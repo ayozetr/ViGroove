@@ -45,31 +45,33 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vigroove.android.ui.components.LocalMenuState
-import app.vigroove.android.ui.components.themed.Menu
-import app.vigroove.android.ui.components.themed.MenuEntry
+import app.vigroove.android.ui.components.ShimmerHost
+import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vigroove.android.ui.components.themed.Header
+import app.vigroove.android.ui.components.themed.HeaderIconButton
+import app.vigroove.android.ui.components.themed.HeaderSearchButton
 import app.vigroove.android.ui.components.themed.HomeTab
 import app.vigroove.android.ui.components.themed.MediaItemMenu
+import app.vigroove.android.ui.components.themed.Menu
+import app.vigroove.android.ui.components.themed.MenuEntry
 import app.vigroove.android.ui.components.themed.NavigationRailDesktop
+import app.vigroove.android.ui.components.themed.OrderIconButton
+import app.vigroove.android.ui.components.themed.SortIconButton
+import app.vigroove.android.ui.components.themed.TextFieldDialog
+import app.vigroove.android.ui.components.themed.flip
+import app.vigroove.android.ui.components.themed.matchesFilter
 import app.vigroove.android.ui.items.AlbumItem
 import app.vigroove.android.ui.items.ArtistItem
 import app.vigroove.android.ui.items.PlaylistItem
 import app.vigroove.android.ui.items.SongItem
 import app.vigroove.android.ui.items.SongItemPlaceholder
-import app.vigroove.android.ui.components.ShimmerHost
 import app.vigroove.android.utils.align
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.add
 import app.vigroove.composeapp.generated.resources.airplane
-import app.vigroove.composeapp.generated.resources.favorites
-import app.vigroove.composeapp.generated.resources.format_my_top_playlist
-import app.vigroove.composeapp.generated.resources.heart
-import app.vigroove.composeapp.generated.resources.history
-import app.vigroove.composeapp.generated.resources.offline
 import app.vigroove.composeapp.generated.resources.albums
 import app.vigroove.composeapp.generated.resources.arrow_up
 import app.vigroove.composeapp.generated.resources.artists
@@ -77,28 +79,34 @@ import app.vigroove.composeapp.generated.resources.calendar
 import app.vigroove.composeapp.generated.resources.disc
 import app.vigroove.composeapp.generated.resources.discover
 import app.vigroove.composeapp.generated.resources.download
-import app.vigroove.composeapp.generated.resources.globe
 import app.vigroove.composeapp.generated.resources.enter_playlist_name_prompt
+import app.vigroove.composeapp.generated.resources.favorites
+import app.vigroove.composeapp.generated.resources.format_my_top_playlist
+import app.vigroove.composeapp.generated.resources.globe
+import app.vigroove.composeapp.generated.resources.heart
+import app.vigroove.composeapp.generated.resources.history
+import app.vigroove.composeapp.generated.resources.library
 import app.vigroove.composeapp.generated.resources.local
 import app.vigroove.composeapp.generated.resources.medical
-import app.vigroove.composeapp.generated.resources.new_playlist
-import app.vigroove.composeapp.generated.resources.search
-import app.vigroove.composeapp.generated.resources.sync
-import app.vigroove.composeapp.generated.resources.text
-import app.vigroove.composeapp.generated.resources.time
-import app.vigroove.composeapp.generated.resources.trending
 import app.vigroove.composeapp.generated.resources.musical_notes
+import app.vigroove.composeapp.generated.resources.new_playlist
+import app.vigroove.composeapp.generated.resources.offline
 import app.vigroove.composeapp.generated.resources.person
 import app.vigroove.composeapp.generated.resources.playlist
 import app.vigroove.composeapp.generated.resources.playlists
 import app.vigroove.composeapp.generated.resources.quick_picks
+import app.vigroove.composeapp.generated.resources.search
 import app.vigroove.composeapp.generated.resources.settings
 import app.vigroove.composeapp.generated.resources.songs
 import app.vigroove.composeapp.generated.resources.sparkles
 import app.vigroove.composeapp.generated.resources.star
+import app.vigroove.composeapp.generated.resources.sync
+import app.vigroove.composeapp.generated.resources.text
+import app.vigroove.composeapp.generated.resources.time
+import app.vigroove.composeapp.generated.resources.trending
 import app.vigroove.core.data.enums.AlbumSortBy
-import app.vigroove.core.data.enums.BuiltInPlaylist
 import app.vigroove.core.data.enums.ArtistSortBy
+import app.vigroove.core.data.enums.BuiltInPlaylist
 import app.vigroove.core.data.enums.PlaylistSortBy
 import app.vigroove.core.data.enums.SongSortBy
 import app.vigroove.core.data.enums.SortOrder
@@ -106,9 +114,6 @@ import app.vigroove.core.database.models.Song
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.favoritesIcon
-import app.vigroove.android.ui.components.themed.HeaderIconButton
-import app.vigroove.android.ui.components.themed.TextFieldDialog
-import app.vigroove.composeapp.generated.resources.library
 import app.vigroove.desktop.data.DataPreferences
 import app.vigroove.desktop.data.Database
 import app.vigroove.desktop.data.LibraryPreferences
@@ -119,15 +124,16 @@ import app.vigroove.nav.LocalNavigator
 import app.vigroove.player.LocalPlayerController
 import app.vigroove.player.PlayableItem
 import app.vigroove.player.playingSong
+import app.vigroove.player.toPlayable
 import app.vigroove.player.toPlayableItem
-import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.painterResource
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.bodies.NextBody
 import app.vigroove.providers.innertube.requests.relatedPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private val HOME_TABS = listOf(
@@ -138,11 +144,6 @@ private val HOME_TABS = listOf(
     HomeTab(Res.string.artists, Res.drawable.person),
     HomeTab(Res.string.albums, Res.drawable.disc),
     HomeTab(Res.string.local, Res.drawable.download)
-)
-
-private fun Song.toPlayable() = PlayableItem(
-    id = id, title = title, artist = artistsText,
-    artworkUrl = thumbnailUrl, durationText = durationText, explicit = explicit
 )
 
 @Composable
@@ -218,21 +219,44 @@ private fun SongsTab() {
     val menuState = LocalMenuState.current
     var sortBy by remember { mutableStateOf(SongSortBy.DateAdded) }
     var order by remember { mutableStateOf(SortOrder.Descending) }
-    val songs by remember(sortBy, order) { Database.songs(sortBy, order) }.collectAsState(initial = emptyList())
+    val allSongs by remember(sortBy, order) { Database.songs(sortBy, order) }.collectAsState(initial = emptyList())
     val (colorPalette) = LocalAppearance.current
     val (currentId, playing) = playingSong()
+    // Filtro en vivo de la lupa: `null` = cerrada, "" = abierta y sin escribir todavía.
+    var filter by remember { mutableStateOf<String?>(null) }
+    val songs = remember(allSongs, filter) {
+        allSongs.filter { matchesFilter(filter, it.title, it.artistsText) }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(colorPalette.background0)) {
         Header(
             title = stringResource(Res.string.songs),
             actionsContent = {
-                SortIconButton(Res.drawable.trending, sortBy == SongSortBy.PlayTime) { sortBy = SongSortBy.PlayTime }
-                SortIconButton(Res.drawable.text, sortBy == SongSortBy.Title) { sortBy = SongSortBy.Title }
-                SortIconButton(Res.drawable.time, sortBy == SongSortBy.DateAdded) { sortBy = SongSortBy.DateAdded }
-                OrderIconButton(order) { order = order.flip() }
+                HeaderSearchButton(query = filter, onQueryChange = { filter = it })
+                SortIconButton(
+                    Res.drawable.trending,
+                    sortBy == SongSortBy.PlayTime,
+                    onClick = { sortBy = SongSortBy.PlayTime }
+                )
+                SortIconButton(
+                    Res.drawable.text,
+                    sortBy == SongSortBy.Title,
+                    onClick = { sortBy = SongSortBy.Title }
+                )
+                SortIconButton(
+                    Res.drawable.time,
+                    sortBy == SongSortBy.DateAdded,
+                    onClick = { sortBy = SongSortBy.DateAdded }
+                )
+                OrderIconButton(
+                    order,
+                    onClick = { order = order.flip() }
+                )
             }
         )
-        if (songs.isEmpty()) EmptyTab("Nothing here yet")
+        if (songs.isEmpty()) EmptyTab(
+            if (allSongs.isEmpty()) "Nothing here yet" else "Nothing matches that filter"
+        )
         else LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             itemsIndexed(songs, key = { _, s -> s.id }) { index, song ->
                 SongItem(
@@ -262,9 +286,13 @@ private fun LocalSongsTab() {
     val folder = LibraryPreferences.localMusicFolder
     val songs by remember(sortBy, order) { Database.songs(sortBy, order, isLocal = true) }
         .collectAsState(initial = emptyList())
-    val visible = songs.filter { it.durationText != "0:00" }
     val (colorPalette) = LocalAppearance.current
     val (currentId, playing) = playingSong()
+    var filter by remember { mutableStateOf<String?>(null) }
+    val playableSongs = songs.filter { it.durationText != "0:00" }
+    val visible = remember(playableSongs, filter) {
+        playableSongs.filter { matchesFilter(filter, it.title, it.artistsText) }
+    }
 
     LaunchedEffect(folder) { if (folder.isNotBlank()) LocalLibraryScanner.scan(folder) }
 
@@ -285,14 +313,30 @@ private fun LocalSongsTab() {
                     enabled = folder.isNotBlank(),
                     onClick = { LocalLibraryScanner.scan(folder) }
                 )
-                SortIconButton(Res.drawable.text, sortBy == SongSortBy.Title) { sortBy = SongSortBy.Title }
-                SortIconButton(Res.drawable.time, sortBy == SongSortBy.DateAdded) { sortBy = SongSortBy.DateAdded }
-                OrderIconButton(order) { order = order.flip() }
+                HeaderSearchButton(query = filter, onQueryChange = { filter = it })
+                SortIconButton(
+                    Res.drawable.text,
+                    sortBy == SongSortBy.Title,
+                    onClick = { sortBy = SongSortBy.Title }
+                )
+                SortIconButton(
+                    Res.drawable.time,
+                    sortBy == SongSortBy.DateAdded,
+                    onClick = { sortBy = SongSortBy.DateAdded }
+                )
+                OrderIconButton(
+                    order,
+                    onClick = { order = order.flip() }
+                )
             }
         )
         when {
             folder.isBlank() -> EmptyTab("Pick your music folder with the library icon (top right)")
+
+            visible.isEmpty() && playableSongs.isNotEmpty() -> EmptyTab("Nothing matches that filter")
+
             visible.isEmpty() -> EmptyTab("No songs found in\n$folder")
+
             else -> LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 itemsIndexed(visible, key = { _, s -> s.id }) { index, song ->
                     SongItem(
@@ -328,10 +372,25 @@ private fun AlbumsTab() {
         Header(
             title = stringResource(Res.string.albums),
             actionsContent = {
-                SortIconButton(Res.drawable.calendar, sortBy == AlbumSortBy.Year) { sortBy = AlbumSortBy.Year }
-                SortIconButton(Res.drawable.text, sortBy == AlbumSortBy.Title) { sortBy = AlbumSortBy.Title }
-                SortIconButton(Res.drawable.time, sortBy == AlbumSortBy.DateAdded) { sortBy = AlbumSortBy.DateAdded }
-                OrderIconButton(order) { order = order.flip() }
+                SortIconButton(
+                    Res.drawable.calendar,
+                    sortBy == AlbumSortBy.Year,
+                    onClick = { sortBy = AlbumSortBy.Year }
+                )
+                SortIconButton(
+                    Res.drawable.text,
+                    sortBy == AlbumSortBy.Title,
+                    onClick = { sortBy = AlbumSortBy.Title }
+                )
+                SortIconButton(
+                    Res.drawable.time,
+                    sortBy == AlbumSortBy.DateAdded,
+                    onClick = { sortBy = AlbumSortBy.DateAdded }
+                )
+                OrderIconButton(
+                    order,
+                    onClick = { order = order.flip() }
+                )
             }
         )
         if (albums.isEmpty()) EmptyTab("No albums in your library yet")
@@ -365,9 +424,20 @@ private fun ArtistsTab() {
         Header(
             title = stringResource(Res.string.artists),
             actionsContent = {
-                SortIconButton(Res.drawable.text, sortBy == ArtistSortBy.Name) { sortBy = ArtistSortBy.Name }
-                SortIconButton(Res.drawable.time, sortBy == ArtistSortBy.DateAdded) { sortBy = ArtistSortBy.DateAdded }
-                OrderIconButton(order) { order = order.flip() }
+                SortIconButton(
+                    Res.drawable.text,
+                    sortBy == ArtistSortBy.Name,
+                    onClick = { sortBy = ArtistSortBy.Name }
+                )
+                SortIconButton(
+                    Res.drawable.time,
+                    sortBy == ArtistSortBy.DateAdded,
+                    onClick = { sortBy = ArtistSortBy.DateAdded }
+                )
+                OrderIconButton(
+                    order,
+                    onClick = { order = order.flip() }
+                )
             }
         )
         if (artists.isEmpty()) EmptyTab("No artists in your library yet")
@@ -440,10 +510,25 @@ private fun PlaylistsTab() {
                         }
                     }
                 )
-                SortIconButton(Res.drawable.medical, sortBy == PlaylistSortBy.SongCount) { sortBy = PlaylistSortBy.SongCount }
-                SortIconButton(Res.drawable.text, sortBy == PlaylistSortBy.Name) { sortBy = PlaylistSortBy.Name }
-                SortIconButton(Res.drawable.time, sortBy == PlaylistSortBy.DateAdded) { sortBy = PlaylistSortBy.DateAdded }
-                OrderIconButton(order) { order = order.flip() }
+                SortIconButton(
+                    Res.drawable.medical,
+                    sortBy == PlaylistSortBy.SongCount,
+                    onClick = { sortBy = PlaylistSortBy.SongCount }
+                )
+                SortIconButton(
+                    Res.drawable.text,
+                    sortBy == PlaylistSortBy.Name,
+                    onClick = { sortBy = PlaylistSortBy.Name }
+                )
+                SortIconButton(
+                    Res.drawable.time,
+                    sortBy == PlaylistSortBy.DateAdded,
+                    onClick = { sortBy = PlaylistSortBy.DateAdded }
+                )
+                OrderIconButton(
+                    order,
+                    onClick = { order = order.flip() }
+                )
             }
         )
         LazyVerticalGrid(
@@ -694,31 +779,6 @@ private fun QuickPickSectionTitle(title: String) {
 }
 
 /* ------------------------------ Helpers ------------------------------ */
-
-private fun SortOrder.flip() = if (this == SortOrder.Ascending) SortOrder.Descending else SortOrder.Ascending
-
-/** Botón de criterio de orden (icono tintado text/textDisabled), como en el original. */
-@Composable
-private fun SortIconButton(icon: DrawableResource, selected: Boolean, onClick: () -> Unit) {
-    val (colorPalette) = LocalAppearance.current
-    HeaderIconButton(
-        icon = icon,
-        color = if (selected) colorPalette.text else colorPalette.textDisabled,
-        onClick = onClick
-    )
-}
-
-/** Botón de sentido de orden: flecha que rota 180° para ascendente/descendente. */
-@Composable
-private fun OrderIconButton(order: SortOrder, onClick: () -> Unit) {
-    val (colorPalette) = LocalAppearance.current
-    HeaderIconButton(
-        icon = Res.drawable.arrow_up,
-        color = colorPalette.text,
-        onClick = onClick,
-        modifier = Modifier.graphicsLayer { rotationZ = if (order == SortOrder.Ascending) 0f else 180f }
-    )
-}
 
 @Composable
 private fun EmptyTab(message: String) {

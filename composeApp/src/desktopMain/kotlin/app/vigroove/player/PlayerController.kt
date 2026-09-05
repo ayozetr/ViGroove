@@ -94,6 +94,21 @@ fun playingSong(
     return currentItem?.id to playing
 }
 
+/**
+ * Convierte una fila [Song] de Room en el [PlayableItem] que consume la UI.
+ *
+ * Vivía copiada como `private` en tres pantallas (Home, Búsqueda y Playlist local) — la misma función tres
+ * veces. Aquí, junto a su inversa [toSong], y disponible para el resto.
+ */
+fun app.vigroove.core.database.models.Song.toPlayable() = PlayableItem(
+    id = id,
+    title = title,
+    artist = artistsText,
+    artworkUrl = thumbnailUrl,
+    durationText = durationText,
+    explicit = explicit
+)
+
 /** Convierte un [PlayableItem] de la UI en la entidad [Song] de Room (para persistirlo: like, playlists…). */
 fun PlayableItem.toSong() = app.vigroove.core.database.models.Song(
     id = id,

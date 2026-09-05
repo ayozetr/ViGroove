@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -25,8 +27,11 @@ import app.vigroove.android.ui.components.LocalMenuState
 import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.MediaItemMenu
+import app.vigroove.android.ui.components.themed.OrderIconButton
 import app.vigroove.android.ui.components.themed.PlaylistDownloadIcon
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
+import app.vigroove.android.ui.components.themed.SortIconButton
+import app.vigroove.android.ui.components.themed.flip
 import app.vigroove.android.ui.items.SongItem
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.enqueue
@@ -35,6 +40,9 @@ import app.vigroove.composeapp.generated.resources.format_my_top_playlist
 import app.vigroove.composeapp.generated.resources.history
 import app.vigroove.composeapp.generated.resources.offline
 import app.vigroove.composeapp.generated.resources.shuffle
+import app.vigroove.composeapp.generated.resources.text
+import app.vigroove.composeapp.generated.resources.time
+import app.vigroove.composeapp.generated.resources.trending
 import app.vigroove.core.data.enums.BuiltInPlaylist
 import app.vigroove.core.data.enums.SongSortBy
 import app.vigroove.core.data.enums.SortOrder
@@ -65,12 +73,23 @@ fun BuiltInPlaylistScreenDesktop(
     val menuState = LocalMenuState.current
 
     val topLength = DataPreferences.topListLength
-    val songs by remember(playlist, topLength) {
+
+    // Orden elegible en Favoritos y Offline. `Database.favorites` YA recibía criterio y sentido, pero aquí
+    // iban clavados a DateAdded/Descending: los parámetros existían y no había forma de cambiarlos.
+    // Top e Historial no lo llevan: su orden ES su definición (más escuchado / más reciente).
+    val sortable = playlist == BuiltInPlaylist.Favorites || playlist == BuiltInPlaylist.Offline
+    var sortBy by remember { mutableStateOf(SongSortBy.DateAdded) }
+    var order by remember { mutableStateOf(SortOrder.Descending) }
+
+    val songs by remember(playlist, topLength, sortBy, order) {
         when (playlist) {
-            BuiltInPlaylist.Favorites -> Database.favorites(SongSortBy.DateAdded, SortOrder.Descending)
-            BuiltInPlaylist.Offline -> Database.songs(SongSortBy.Title, SortOrder.Ascending)
+            BuiltInPlaylist.Favorites -> Database.favorites(sortBy, order)
+
+            BuiltInPlaylist.Offline -> Database.songs(sortBy, order)
                 .map { list -> list.filter { DownloadManager.isDownloaded(it.id) } }
+
             BuiltInPlaylist.Top -> Database.songsByPlayTime(topLength)
+
             BuiltInPlaylist.History -> Database.history()
         }
     }.collectAsState(initial = emptyList())
@@ -105,6 +124,27 @@ fun BuiltInPlaylistScreenDesktop(
                                     onClick = { playable.forEach { controller?.enqueue(it) } }
                                 )
                                 PlaylistDownloadIcon(items = playable)
+                                if (sortable) {
+                                    SortIconButton(
+                                        icon = Res.drawable.text,
+                                        selected = sortBy == SongSortBy.Title,
+                                        onClick = { sortBy = SongSortBy.Title }
+                                    )
+                                    SortIconButton(
+                                        icon = Res.drawable.time,
+                                        selected = sortBy == SongSortBy.DateAdded,
+                                        onClick = { sortBy = SongSortBy.DateAdded }
+                                    )
+                                    SortIconButton(
+                                        icon = Res.drawable.trending,
+                                        selected = sortBy == SongSortBy.PlayTime,
+                                        onClick = { sortBy = SongSortBy.PlayTime }
+                                    )
+                                    OrderIconButton(
+                                        order,
+                                        onClick = { order = order.flip() }
+                                    )
+                                }
                             }
                         }
                     }

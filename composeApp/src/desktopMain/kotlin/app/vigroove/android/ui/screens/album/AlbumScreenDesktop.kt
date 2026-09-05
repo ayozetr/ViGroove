@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import app.vigroove.android.ui.components.BackButton
+import app.vigroove.android.ui.components.themed.ClickableArtists
 import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.HeaderIconButton
@@ -48,11 +49,12 @@ import app.vigroove.android.ui.components.themed.PlaylistDownloadIcon
 import app.vigroove.android.ui.components.themed.PlaylistInfo
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.ui.components.themed.adaptiveThumbnailContent
-import app.vigroove.core.ui.utils.isLandscape
 import app.vigroove.android.ui.items.AlbumItem
 import app.vigroove.android.ui.items.SongItem
 import app.vigroove.android.utils.center
 import app.vigroove.android.utils.color
+import app.vigroove.android.utils.medium
+import app.vigroove.android.utils.openInBrowser
 import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.bookmark
@@ -67,11 +69,13 @@ import app.vigroove.composeapp.generated.resources.songs
 import app.vigroove.core.database.models.Album
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
+import app.vigroove.core.ui.utils.isLandscape
 import app.vigroove.core.ui.utils.roundedShape
 import app.vigroove.desktop.data.Database
 import app.vigroove.player.LocalPlayerController
 import app.vigroove.player.playingSong
 import app.vigroove.player.toPlayableItem
+import app.vigroove.player.toSong
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.bodies.BrowseBody
 import app.vigroove.providers.innertube.requests.albumPage
@@ -81,7 +85,6 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import app.vigroove.android.utils.openInBrowser
 
 @Composable
 fun AlbumScreenDesktop(
@@ -90,7 +93,7 @@ fun AlbumScreenDesktop(
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit = {}
 ) {
-    val (colorPalette, _, _, thumbnailShape) = LocalAppearance.current
+    val (colorPalette, typography, _, thumbnailShape) = LocalAppearance.current
     val controller = LocalPlayerController.current
     val (currentId, playing) = playingSong()
 
@@ -116,50 +119,75 @@ fun AlbumScreenDesktop(
     val thumbnailContent = adaptiveThumbnailContent(url = page?.thumbnail?.size(1200) ?: page?.thumbnail?.url)
 
     // Cabecera reutilizable (título + acciones), compartida por ambas pestañas como en el original.
+    //
+    // El título va con los ARTISTAS debajo, clicables. `Navigation.kt` ya pasaba un `onArtistClick`
+    // perfectamente cableado y esta pantalla no lo usaba: el parámetro estaba declarado con `= {}` y ahí se
+    // quedó, así que desde un álbum no había forma de llegar a su artista.
     val headerContent: @Composable () -> Unit = {
-        Header(title = page?.title.orEmpty()) {
-            SecondaryTextButton(
-                text = stringResource(Res.string.enqueue),
-                enabled = playable.isNotEmpty(),
-                onClick = { playable.forEach { controller?.enqueue(it) } }
-            )
-
-            PlaylistDownloadIcon(items = playable)
-
-            HeaderIconButton(
-                icon = if (albumRow?.bookmarkedAt == null) Res.drawable.bookmark_outline
-                else Res.drawable.bookmark,
-                color = colorPalette.accent,
-                onClick = {
-                    Database.upsertAlbum(
-                        Album(
-                            id = browseId,
-                            title = page?.title,
-                            description = page?.description,
-                            thumbnailUrl = page?.thumbnail?.url,
-                            year = page?.year,
-                            authorsText = page?.authors
-                                ?.joinToString("") { it.name.orEmpty() },
-                            shareUrl = page?.url,
-                            timestamp = System.currentTimeMillis(),
-                            bookmarkedAt = if (albumRow?.bookmarkedAt == null)
-                                System.currentTimeMillis() else null,
-                            otherInfo = page?.otherInfo
-                        )
+        Header(
+            titleContent = {
+                Column {
+                    BasicText(
+                        text = page?.title.orEmpty(),
+                        style = typography.xxl.medium,
+                        maxLines = 1
                     )
-                }
-            )
-
-            HeaderIconButton(
-                icon = Res.drawable.share_social,
-                color = colorPalette.text,
-                onClick = {
-                    page?.url?.let { url ->
-                        openInBrowser(url)
+                    page?.authors?.takeIf { it.isNotEmpty() }?.let { authors ->
+                        ClickableArtists(authors = authors, onArtistClick = onArtistClick)
                     }
                 }
-            )
-        }
+            },
+            actionsContent = {
+                SecondaryTextButton(
+                    text = stringResource(Res.string.enqueue),
+                    enabled = playable.isNotEmpty(),
+                    onClick = { playable.forEach { controller?.enqueue(it) } }
+                )
+
+                PlaylistDownloadIcon(items = playable)
+
+                HeaderIconButton(
+                    icon = if (albumRow?.bookmarkedAt == null) Res.drawable.bookmark_outline
+                    else Res.drawable.bookmark,
+                    color = colorPalette.accent,
+                    // `enabled` como el botón de encolar de al lado, que sí lo tenía: sin esto se podía
+                    // marcar el álbum ANTES de que Innertube respondiera, guardando una fila con el título,
+                    // la portada y los autores a null — un marcador vacío que ya no se rellenaba solo.
+                    enabled = page != null,
+                    onClick = {
+                        Database.upsertAlbum(
+                            Album(
+                                id = browseId,
+                                title = page?.title,
+                                description = page?.description,
+                                thumbnailUrl = page?.thumbnail?.url,
+                                year = page?.year,
+                                authorsText = page?.authors
+                                    ?.joinToString("") { it.name.orEmpty() },
+                                shareUrl = page?.url,
+                                timestamp = System.currentTimeMillis(),
+                                bookmarkedAt = if (albumRow?.bookmarkedAt == null)
+                                    System.currentTimeMillis() else null,
+                                otherInfo = page?.otherInfo
+                            ),
+                            // La tracklist va CON el álbum: es lo que rellena `SongAlbumMap.position`, sin
+                            // el cual `albumSongs()` (que filtra por `position IS NOT NULL`) devolvía 0.
+                            songs = playable.map { it.toSong() }
+                        )
+                    }
+                )
+
+                HeaderIconButton(
+                    icon = Res.drawable.share_social,
+                    color = colorPalette.text,
+                    onClick = {
+                        page?.url?.let { url ->
+                            openInBrowser(url)
+                        }
+                    }
+                )
+            }
+        )
     }
 
     Box(modifier = Modifier.fillMaxSize().background(colorPalette.background0)) {
