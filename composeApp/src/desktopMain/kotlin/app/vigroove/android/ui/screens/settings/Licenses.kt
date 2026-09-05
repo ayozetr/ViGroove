@@ -149,6 +149,14 @@ private val COMPONENTS = listOf(
         url = "https://github.com/caprica/vlcj",
         licenseFile = "files/licenses/gpl-3.0.txt"
     ),
+    // Se distribuye dentro del AppImage (`lib/app/jaudiotagger-*.jar`), así que su aviso es obligatorio
+    // igual que el de libVLC — faltaba. Es lo que lee los tags de la biblioteca local.
+    Component(
+        name = "jaudiotagger",
+        license = "LGPL-2.1-or-later",
+        url = "https://bitbucket.org/ijabz/jaudiotagger",
+        licenseFile = "files/licenses/lgpl-2.1.txt"
+    ),
     Component(
         name = "ViGroove",
         license = "GPL-3.0-or-later",
