@@ -1,0 +1,59 @@
+name: Android
+
+# Compila el APK de depuración y pasa detekt. El workflow del AppImage no toca `:app` (se construye sin SDK
+# de Android), así que sin este un cambio que rompa el móvil no se vería hasta compilar a mano.
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Gradle arranca con este; el toolchain que pide el proyecto lo descarga él solo (foojay).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      # Chaquopy necesita en el host la misma versión de Python que embebe (`version` en app/build.gradle.kts).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Compilar el APK
+        run: ./gradlew --no-daemon -Pvigroove.enableAndroid=true :app:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ViGroove-android-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  # Aparte y en paralelo: un aviso de estilo no debe impedir saber si compila, ni al revés.
+  detekt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      # Estas dos y no el `detekt` agregado: son las que cubren `:app` y el escritorio.
+      - name: detekt
+        run: ./gradlew --no-daemon --continue -Pvigroove.enableAndroid=true detektDebug detektDesktopMainSourceSet
