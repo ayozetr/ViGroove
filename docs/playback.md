@@ -44,6 +44,11 @@ Remote tracks are fetched in **512 KB chunks** with a `Range` header instead of 
 `RangeHandlerDataSourceFactory` retries without the range when a server answers 416 or EOF — some do not
 handle ranges the way the request assumes.
 
+**Downloads are not cache.** They share the `SimpleCache`, but `KeepDownloadsEvictor` neither deletes them nor
+counts them towards the limit; `Downloads` knows which ones they are from media3's own index. The folder is in
+`noBackupFilesDir`, because Android empties `cacheDir` whenever it needs room. The one from older versions is moved
+there with a rename, before the cache is opened.
+
 ## Volume normalization
 
 Per-track gain applied through `LoudnessEnhancer`, on top of a configurable base gain. A track whose

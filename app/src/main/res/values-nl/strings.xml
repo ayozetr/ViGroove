@@ -333,7 +333,9 @@
     <string name="add_to_blacklist">Voeg toe aan de zwarte lijst</string>
     <string name="reset_blacklist">Reset zwarte lijst</string>
     <string name="blacklist_empty">Zwarte lijst leeg</string>
-    <string name="pre_cache">Van tevoren cachen</string>
+    <string name="pre_cache">Downloaden</string>
+    <string name="remove_download">Download verwijderen</string>
+    <string name="downloads">Downloads</string>
     <string name="swipe_to_hide_song">Swipe om song te verbergen</string>
     <string name="swipe_to_hide_song_description">Wanneer je een song naar links swipet wordt deze verwijderd uit de database en cache</string>
     <string name="swipe_to_hide_song_confirm">Bevestig swipen</string>

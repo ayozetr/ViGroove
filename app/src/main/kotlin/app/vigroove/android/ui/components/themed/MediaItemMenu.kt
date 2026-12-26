@@ -60,6 +60,7 @@ import app.vigroove.android.models.Playlist
 import app.vigroove.android.models.Song
 import app.vigroove.android.models.SongPlaylistMap
 import app.vigroove.android.query
+import app.vigroove.android.service.Downloads
 import app.vigroove.android.service.PrecacheService
 import app.vigroove.android.service.isLocal
 import app.vigroove.android.transaction
@@ -72,7 +73,6 @@ import app.vigroove.android.utils.asMediaItem
 import app.vigroove.android.utils.enqueue
 import app.vigroove.android.utils.forcePlay
 import app.vigroove.android.utils.formatAsDuration
-import app.vigroove.android.utils.isCached
 import app.vigroove.android.utils.launchYouTubeMusic
 import app.vigroove.android.utils.medium
 import app.vigroove.android.utils.semiBold
@@ -749,7 +749,15 @@ fun MediaItemMenu(
                 }
             )
 
-            if (isOnYouTube && !isCached(mediaItem.mediaId)) MenuEntry(
+            val downloads by Downloads.kept.collectAsState()
+            if (isOnYouTube && mediaItem.mediaId in downloads) MenuEntry(
+                icon = R.drawable.trash,
+                text = stringResource(R.string.remove_download),
+                onClick = {
+                    onDismiss()
+                    Downloads.remove(context.applicationContext, mediaItem.mediaId)
+                }
+            ) else if (isOnYouTube) MenuEntry(
                 icon = R.drawable.download,
                 text = stringResource(R.string.pre_cache),
                 onClick = {

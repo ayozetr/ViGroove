@@ -330,7 +330,9 @@
     <string name="add_to_blacklist">Zur schwarzen Liste hinzufügen</string>
     <string name="reset_blacklist">Schwarze Liste zurücksetzen</string>
     <string name="blacklist_empty">Schwarze Liste ist leer</string>
-    <string name="pre_cache">In den Cache laden</string>
+    <string name="pre_cache">Herunterladen</string>
+    <string name="remove_download">Download entfernen</string>
+    <string name="downloads">Downloads</string>
     <string name="swipe_to_hide_song">Wischen, um Lied zu löschen</string>
     <string name="swipe_to_hide_song_description">Wenn Sie einen Titel nach links wischen, wird er aus der Datenbank und dem Zwischenspeicher entfernt</string>
     <string name="swipe_to_hide_song_confirm">Wischen zum Löschen bestätigen</string>

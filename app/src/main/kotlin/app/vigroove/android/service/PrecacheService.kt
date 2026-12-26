@@ -50,6 +50,9 @@ private val coroutineScope = CoroutineScope(
 private val mutableDownloadState = MutableStateFlow(false)
 val downloadState = mutableDownloadState.asStateFlow()
 
+/** Ni lo que ya está en el móvil ni un directo, que no tiene fin. */
+val MediaItem.isDownloadable get() = !isLocal && !mediaId.isRadio()
+
 private const val DOWNLOAD_NOTIFICATION_UPDATE_INTERVAL = 1000L // default
 private const val DOWNLOAD_WORK_NAME = "precacher-work"
 
@@ -122,6 +125,7 @@ class PrecacheService : DownloadService(
             minRetryCount = 1
             requirements = Requirements(Requirements.NETWORK)
 
+            addListener(Downloads.listener)
             addListener(
                 object : DownloadManager.Listener {
                     override fun onIdle(downloadManager: DownloadManager) =
@@ -181,7 +185,7 @@ class PrecacheService : DownloadService(
         private var manager: DownloadManager? = null
 
         fun scheduleCache(context: Context, mediaItem: MediaItem) {
-            if (mediaItem.isLocal || mediaItem.mediaId.isRadio()) return
+            if (!mediaItem.isDownloadable) return
 
             val downloadRequest = DownloadRequest
                 .Builder(

@@ -326,7 +326,9 @@
     <string name="add_to_blacklist">Добавить в черный список</string>
     <string name="reset_blacklist">Сбросить черный список</string>
     <string name="blacklist_empty">Черный список пуст</string>
-    <string name="pre_cache">Предварительное кэширование</string>
+    <string name="pre_cache">Скачать</string>
+    <string name="remove_download">Удалить загрузку</string>
+    <string name="downloads">Загрузки</string>
     <string name="swipe_to_hide_song">Проведите, чтобы скрыть песню</string>
     <string name="swipe_to_hide_song_description">Когда вы проводите по песне влево, она удаляется из базы данных и кэша</string>
     <string name="swipe_to_hide_song_confirm">Подтвердить скрытие песни</string>

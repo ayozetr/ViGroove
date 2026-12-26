@@ -274,7 +274,7 @@ fun HomeSongs(
                                 if (AppearancePreferences.swipeToHideSongConfirm)
                                     hidingSong = song.id
                                 else {
-                                    if (!song.isLocal) binder?.cache?.removeResource(song.id)
+                                    if (!song.isLocal) binder?.forget(song.id)
                                     transaction { Database.delete(song) }
                                 }
                                 animationJob.join()
@@ -335,7 +335,7 @@ fun HideSongDialog(
             onConfirm()
             query {
                 runCatching {
-                    if (!song.isLocal) binder?.cache?.removeResource(song.id)
+                    if (!song.isLocal) binder?.forget(song.id)
                     Database.delete(song)
                 }
             }

@@ -55,7 +55,6 @@ import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.ContentMetadata
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -372,6 +371,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             // Un respiro para que antes se dibuje la pantalla.
             delay(WARM_UP_DELAY)
             Dependencies.warmUp()
+        }
+        coroutineScope.launch {
+            runCatching {
+                val databaseProvider = createDatabaseProvider(applicationContext)
+                Downloads.load(databaseProvider)
+                Downloads.dropLost(databaseProvider, sharedCache(applicationContext))
+            }.onFailure { it.printStackTrace() }
         }
 
         cache = sharedCache(this)
@@ -1677,8 +1683,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             stopSelf()
         }
 
-        fun isCached(song: SongWithContentLength) =
-            song.contentLength?.let { cache.isCached(song.song.id, 0L, it) } ?: false
+        /** Quita el audio guardado de una canción, la haya descargado el usuario o no. */
+        fun forget(id: String) {
+            Downloads.remove(applicationContext, id)
+            cache.removeResource(id)
+        }
+
+        /** Vacía la caché de canciones, menos las descargas y la que suena. */
+        fun clearSongCache() {
+            val playing = player.currentMediaItem?.mediaId
+            coroutineScope.launch {
+                runCatching {
+                    Downloads.load(createDatabaseProvider(applicationContext))
+                    cache.keys
+                        .filter { it != playing && it !in Downloads.kept.value }
+                        .forEach(cache::removeResource)
+                }.onFailure { it.printStackTrace() }
+            }
+        }
+
+        fun isCached(song: SongWithContentLength) = isCached(applicationContext, song)
 
         fun playFromSearch(query: String) {
             // "Pon música", sin decir cuál.
@@ -1803,21 +1827,30 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         fun sharedCache(context: Context): Cache =
             sharedCacheInstance ?: createCache(context.applicationContext).also { sharedCacheInstance = it }
 
+        fun isCached(context: Context, song: SongWithContentLength) =
+            song.contentLength?.let { sharedCache(context).isCached(song.song.id, 0L, it) } ?: false
+
         private fun createCache(
             context: Context,
             directoryName: String = DEFAULT_CACHE_DIRECTORY,
             size: ExoPlayerDiskCacheSize = DataPreferences.exoPlayerDiskCacheMaxSize
         ) = with(context) {
+            val databaseProvider = createDatabaseProvider(context)
             val cacheEvictor = when (size) {
                 ExoPlayerDiskCacheSize.Unlimited -> NoOpCacheEvictor()
-                else -> LeastRecentlyUsedCacheEvictor(size.bytes)
+
+                else -> KeepDownloadsEvictor(size.bytes) {
+                    Downloads.load(databaseProvider)
+                    Downloads.kept.value::contains
+                }
             }
 
-            val directory = cacheDir.resolve(directoryName).apply {
-                if (!exists()) mkdir()
-            }
-
-            SimpleCache(directory, cacheEvictor, createDatabaseProvider(context))
+            // Fuera de `cacheDir`: ahí Android borra lo que quiera cuando falta espacio, descargas incluidas.
+            val directory = relocate(
+                from = cacheDir.resolve(directoryName),
+                to = noBackupFilesDir.resolve(directoryName)
+            )
+            SimpleCache(directory, cacheEvictor, databaseProvider)
         }
 
         @Suppress("CyclomaticComplexMethod")

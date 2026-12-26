@@ -330,7 +330,9 @@
     <string name="add_to_blacklist">Afegir a la llista negra</string>
     <string name="reset_blacklist">Restablir llista negra</string>
     <string name="blacklist_empty">Llista negra buida</string>
-    <string name="pre_cache">Pre-memòria cau</string>
+    <string name="pre_cache">Baixar</string>
+    <string name="remove_download">Elimina la baixada</string>
+    <string name="downloads">Baixades</string>
     <string name="swipe_to_hide_song">Lliscar per amagar cançó</string>
     <string name="swipe_to_hide_song_description">Quan llisqueu una cançó cap a l\'esquerra, s\'elimina de la base de dades i la memòria cau</string>
     <string name="swipe_to_hide_song_confirm">Confirmar lliscament per amagar cançó</string>

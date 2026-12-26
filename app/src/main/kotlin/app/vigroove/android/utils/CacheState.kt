@@ -7,16 +7,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.fastAll
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
@@ -24,19 +20,15 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
-import app.vigroove.android.Database
-import app.vigroove.android.LocalPlayerServiceBinder
 import app.vigroove.android.R
-import app.vigroove.android.models.Format
-import app.vigroove.android.service.LOCAL_KEY_PREFIX
-import app.vigroove.android.service.PlayerService
+import app.vigroove.android.service.Downloads
 import app.vigroove.android.service.PrecacheService
 import app.vigroove.android.service.downloadState
+import app.vigroove.android.service.isDownloadable
 import app.vigroove.android.ui.components.themed.CircularProgressIndicator
 import app.vigroove.android.ui.components.themed.HeaderIconButton
 import app.vigroove.core.ui.LocalAppearance
 import kotlinx.collections.immutable.ImmutableList
-import kotlinx.coroutines.flow.distinctUntilChanged
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
@@ -50,6 +42,7 @@ fun PlaylistDownloadIcon(
     val (colorPalette) = LocalAppearance.current
 
     val isDownloading by downloadState.collectAsState()
+    val downloads by Downloads.kept.collectAsState()
 
     AnimatedContent(
         targetState = isDownloading,
@@ -59,47 +52,17 @@ fun PlaylistDownloadIcon(
         when {
             currentIsDownloading -> CircularProgressIndicator(modifier = Modifier.size(18.dp))
 
-            !songs.map { it.mediaId }.fastAll {
-                isCached(
-                    mediaId = it,
-                    key = isDownloading
-                )
-            } -> HeaderIconButton(
+            songs.any { it.isDownloadable && it.mediaId !in downloads } -> HeaderIconButton(
                 icon = R.drawable.download,
                 color = colorPalette.text,
                 onClick = {
-                    songs.forEach {
+                    songs.filter { it.mediaId !in downloads }.forEach {
                         PrecacheService.scheduleCache(context.applicationContext, it)
                     }
                 },
                 modifier = modifier
             )
         }
-    }
-}
-
-@OptIn(UnstableApi::class)
-@Composable
-fun isCached(
-    mediaId: String,
-    key: Any? = Unit,
-    binder: PlayerService.Binder? = LocalPlayerServiceBinder.current
-): Boolean {
-    if (mediaId.startsWith(LOCAL_KEY_PREFIX)) return true
-
-    var format: Format? by remember { mutableStateOf(null) }
-
-    LaunchedEffect(mediaId, key) {
-        Database
-            .format(mediaId)
-            .distinctUntilChanged()
-            .collect { format = it }
-    }
-
-    return remember(mediaId, binder, format, key) {
-        format?.contentLength?.let { len ->
-            binder?.cache?.isCached(mediaId, 0, len)
-        } ?: false
     }
 }
 

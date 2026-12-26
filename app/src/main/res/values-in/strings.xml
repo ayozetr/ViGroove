@@ -300,7 +300,9 @@
     <string name="add_to_blacklist">Tambahkan ke daftar hitam</string>
     <string name="reset_blacklist">Setel ulang daftar hitam</string>
     <string name="blacklist_empty">Daftar hitam kosong</string>
-    <string name="pre_cache">Pra-cache</string>
+    <string name="pre_cache">Unduh</string>
+    <string name="remove_download">Hapus unduhan</string>
+    <string name="downloads">Unduhan</string>
     <string name="swipe_to_hide_song">Geser untuk menyembunyikan lagu</string>
     <string name="swipe_to_hide_song_description">Ketika Anda menggeser lagu ke kiri, akan menghapus lagu dari database dan cache</string>
     <string name="swipe_to_hide_song_confirm">Konfirmasi gesek untuk menyembunyikan lagu</string>

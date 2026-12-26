@@ -307,7 +307,9 @@
     <string name="add_to_blacklist">Kara listeye ekle</string>
     <string name="reset_blacklist">Kara listeyi sıfırla</string>
     <string name="blacklist_empty">Kara liste boş</string>
-    <string name="pre_cache">Önbellek</string>
+    <string name="pre_cache">İndir</string>
+    <string name="remove_download">İndirmeyi kaldır</string>
+    <string name="downloads">İndirilenler</string>
     <string name="swipe_to_hide_song">Şarkıyı gizlemek için kaydır</string>
     <string name="swipe_to_hide_song_description">Bir şarkıyı sola kaydırdığınızda, veritabanından ve önbellekten kaldırılır</string>
     <string name="swipe_to_hide_song_confirm">Şarkıyı gizlemek için kaydırmayı onayla</string>

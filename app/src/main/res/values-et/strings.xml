@@ -326,7 +326,9 @@
     <string name="add_to_blacklist">Lisa musta nimekirja</string>
     <string name="reset_blacklist">Lähtesta must nimekiri</string>
     <string name="blacklist_empty">Must nimekiri on tühi</string>
-    <string name="pre_cache">Eelvahemälu</string>
+    <string name="pre_cache">Laadi alla</string>
+    <string name="remove_download">Eemalda allalaadimine</string>
+    <string name="downloads">Allalaadimised</string>
     <string name="swipe_to_hide_song">Pühkige, et peita laul</string>
     <string name="swipe_to_hide_song_description">Kui pühkite laulu vasakule, eemaldatakse see andmebaasist ja vahemälust</string>
     <string name="swipe_to_hide_song_confirm">Kinnita laulu peitmine</string>

@@ -382,7 +382,9 @@
     <string name="reset_blacklist">Reimposta lista nera</string>
     <string name="blacklist_empty">Lista nera vuota</string>
 
-    <string name="pre_cache">Pre-cache</string>
+    <string name="pre_cache">Scarica</string>
+    <string name="remove_download">Rimuovi download</string>
+    <string name="downloads">Download</string>
 
     <string name="swipe_to_hide_song">Scorri per nascondere brano</string>
     <string name="swipe_to_hide_song_description">Quando scorri un brano verso sinistra, viene rimosso dal database e dalla cache</string>

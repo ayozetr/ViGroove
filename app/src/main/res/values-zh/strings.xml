@@ -333,7 +333,9 @@
     <string name="add_to_blacklist">添加到黑名单</string>
     <string name="reset_blacklist">重置黑名单</string>
     <string name="blacklist_empty">黑名单为空</string>
-    <string name="pre_cache">预缓存</string>
+    <string name="pre_cache">下载</string>
+    <string name="remove_download">移除下载</string>
+    <string name="downloads">下载</string>
     <string name="swipe_to_hide_song">滑动隐藏歌曲</string>
     <string name="swipe_to_hide_song_description">当你向左滑动一首歌曲时，它将从数据库和缓存中移除</string>
     <string name="swipe_to_hide_song_confirm">确认滑动隐藏歌曲</string>
