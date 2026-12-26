@@ -12,10 +12,10 @@ on:
   workflow_dispatch:
   push:
     branches: [master]
-    tags: ["v*"]
   pull_request:
+  workflow_call:   # desde release.yml
 
-# Solo lectura: por aquí pasan plugins de Gradle y paquetes de pip. El job que publica pide lo suyo aparte.
+# Solo lectura: por aquí pasan plugins de Gradle y paquetes de pip. Publicar es cosa de release.yml.
 permissions:
   contents: read
 
@@ -72,34 +72,8 @@ jobs:
             --user "$(id -u):$(id -g)" \
             vigroove-build:22.04 ./packaging/check-modules.sh
 
-      - name: Checksums
-        run: |
-          cd dist
-          sha256sum ViGroove-x86_64.AppImage > SHA256SUMS
-          cat SHA256SUMS
-
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ViGroove-x86_64.AppImage
-          path: |
-            dist/ViGroove-x86_64.AppImage
-            dist/SHA256SUMS
+          path: dist/ViGroove-x86_64.AppImage
           if-no-files-found: error
-
-  # Solo al etiquetar. Cuelga del build, así que **no se publica nada que no haya pasado el sistema limpio**.
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: ViGroove-x86_64.AppImage
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          files: |
-            ViGroove-x86_64.AppImage
-            SHA256SUMS
-          generate_release_notes: true

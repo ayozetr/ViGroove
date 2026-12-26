@@ -96,12 +96,13 @@ gets scaled and looks muddy.
 
 ## What is *not* solved yet
 
-- **Code signing.** An unsigned installer means SmartScreen warnings, and it is a hard requirement before
-  any self-update story: downloading and running new code is precisely the pattern antivirus software looks
-  for. A certificate costs money per year.
-- **No smoke test.** The Linux side boots the AppImage on a clean Ubuntu with no VLC and no Java, and reads
-  `/proc/PID/maps` to prove libVLC came from the bundle. There is no Windows equivalent yet, so "it works"
-  currently means "it worked on the build VM" — which is exactly the assumption that made the first
-  AppImage fail everywhere but the machine that built it.
+- **Code signing.** An unsigned installer means SmartScreen warnings, also when the app downloads its own
+  update. A certificate costs money per year.
 - **Size.** No dependency-closure pruning happens here: the plugin prune is ported, but Windows DLLs bring
   their own dependencies and nothing walks them.
+
+## Verifying
+
+`packaging/windows/smoke-test.ps1` installs an older version, installs the new one on top, checks that
+only one is left and that the app loads *its own* libVLC. CI runs it on every pull request
+(`windows.yml`). It uninstalls ViGroove when it finishes, so it is not for your own machine.

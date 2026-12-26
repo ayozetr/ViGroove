@@ -15,15 +15,15 @@ whole story — but it has its own surprises, and they are all about size.
 build at all — they are gated in `settings.gradle.kts`. Forgetting it produces "project 'app' not found",
 which reads like a broken checkout and is not.
 
-`compileSdk`/`targetSdk` 37, `minSdk` 24. `versionCode` comes from `ANDROID_VERSION_CODE` when set, so CI
-can bump it without touching the file.
+`compileSdk`/`targetSdk` 37, `minSdk` 24. `versionCode` is
+derived from the version (1.2.3 becomes 10203), because Android refuses an update whose code does not grow.
 
 ## Build types
 
 | Type | Id suffix | Minified | Signed with |
 |---|---|---|---|
 | `debug` | `.debug` | no | the debug keystore |
-| `release` | — | yes (R8 + resource shrinking) | your own key |
+| `release` | — | yes (R8 + resource shrinking) | `ANDROID_KEYSTORE*` env vars, or the debug keystore without them |
 | `nightly` | `.nightly` | inherits release | `ANDROID_NIGHTLY_KEYSTORE*` env vars |
 
 The suffixed application ids matter: a debug and a release build **install side by side**, so testing a
@@ -65,12 +65,14 @@ both for anything that might be run in an emulator.
   `proguard-rules.pro`. Media3's own reflective lookups do **not**: the `media3-exoplayer` AAR ships
   consumer rules that already keep `HlsMediaSource$Factory` and friends, so adding the HLS dependency
   needed no rule of ours. Verified in the AAR, not assumed.
-- `assembleRelease` **needs a signing key**. There is no fallback in the repo, deliberately.
+- **The signing key is the app's identity.** Android only updates an app with an APK signed by the same key,
+  so losing it means everyone has to uninstall. It lives in the repository secrets and in a copy outside it.
+  Without it, `assembleRelease` signs with the debug key, which is fine for testing and never published.
 - Test the release build, not just debug. Minification is exactly where reflection-shaped bugs appear, and
   the debug APK will never show them.
 
 ## CI
 
-`.github/workflows/appimage.yml` only covers the AppImage. **There is no Android workflow**, so release
-APKs are built by hand — which is worth knowing before assuming a tagged version was produced the same way
-twice.
+`android.yml` builds the debug APK, runs detekt and the tests, and also builds the **release** APK and opens
+it in an emulator (`packaging/smoke-test-android.sh`), since what R8 removes by mistake only shows when it
+runs. Publishing is described in [`releasing.md`](./releasing.md).
