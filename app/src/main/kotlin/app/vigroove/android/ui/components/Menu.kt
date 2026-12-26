@@ -31,6 +31,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.times
 import app.vigroove.android.LocalPlayerAwareWindowInsets
 import app.vigroove.android.ui.modifiers.pressable
+import app.vigroove.core.ui.utils.maxContentWidth
 
 val LocalMenuState = staticCompositionLocalOf { MenuState() }
 
@@ -105,7 +106,7 @@ fun BottomSheetMenu(
                 verticalArrangement = Arrangement.Bottom,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .sizeIn(maxHeight = height)
+                    .sizeIn(maxWidth = maxContentWidth, maxHeight = height)
                     .nestedScroll(bottomSheetState.preUpPostDownNestedScrollConnection)
             ) {
                 state.content()

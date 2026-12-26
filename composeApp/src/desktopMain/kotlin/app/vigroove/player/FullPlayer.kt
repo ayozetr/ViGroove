@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.PointerMatcher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -54,14 +53,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
@@ -71,30 +67,19 @@ import app.vigroove.android.ui.components.themed.MediaItemMenu
 import app.vigroove.android.ui.components.themed.PlaybackSpeedDialog
 import app.vigroove.android.ui.components.themed.SleepTimerDialog
 import app.vigroove.android.utils.align
-import app.vigroove.android.utils.bold
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.chevron_down
 import app.vigroove.composeapp.generated.resources.ellipsis_horizontal
 import app.vigroove.composeapp.generated.resources.expand
-import app.vigroove.composeapp.generated.resources.explicit
-import app.vigroove.composeapp.generated.resources.heart
-import app.vigroove.composeapp.generated.resources.heart_outline
 import app.vigroove.composeapp.generated.resources.live
-import app.vigroove.composeapp.generated.resources.pause
-import app.vigroove.composeapp.generated.resources.play
-import app.vigroove.composeapp.generated.resources.play_skip_back
-import app.vigroove.composeapp.generated.resources.play_skip_forward
 import app.vigroove.composeapp.generated.resources.playlist
-import app.vigroove.composeapp.generated.resources.repeat
-import app.vigroove.composeapp.generated.resources.repeat_on
 import app.vigroove.composeapp.generated.resources.text
 import app.vigroove.composeapp.generated.resources.volume_off
 import app.vigroove.composeapp.generated.resources.volume_up
 import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.LocalAppearance
-import app.vigroove.core.ui.favoritesIcon
 import app.vigroove.core.ui.overlay
 import app.vigroove.core.ui.utils.roundedShape
 import app.vigroove.desktop.data.Database
@@ -381,12 +366,11 @@ fun FullPlayer(onCollapse: () -> Unit) {
                     // El `clip` va en las DOS ramas: expandida también, que si no las esquinas salían
                     // cuadradas y cantaba al alternar entre una y otra.
                     modifier = if (lyricsExpanded) Modifier.fillMaxSize().clip(thumbnailShape)
-                    else Modifier.fillMaxHeight().aspectRatio(1f).clip(thumbnailShape)
+                    else Modifier.aspectRatio(1f).clip(thumbnailShape)
                 )
 
                 else -> Box(
                     modifier = Modifier
-                        .fillMaxHeight()
                         .aspectRatio(1f)
                         .clip(thumbnailShape)
                         // Clic → letra; doble-clic → me gusta. (Sin swipe horizontal: en escritorio, un arrastre

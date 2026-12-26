@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 object Dimensions {
     object Thumbnails {
@@ -35,6 +36,14 @@ object Dimensions {
         val alternativePadding = 12.dp
 
         val gap = 4.dp
+
+        /** Lo que mide una canción en una lista: lo que mande entre la miniatura y sus dos líneas de texto. */
+        val songHeight
+            @Composable get() = with(LocalDensity.current) {
+                maxOf(Thumbnails.song, songLineHeight.toDp() * 2 + gap) + verticalPadding * 2
+            }
+
+        private val songLineHeight = 21.sp
     }
 
     val items = Items

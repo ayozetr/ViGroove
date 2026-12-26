@@ -6,15 +6,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalWindowInfo
 
 /**
- * Landscape when the window is wider than it is tall. Derived from [LocalWindowInfo], which is
- * multiplatform, so it works identically on Android (full-screen window) and Desktop.
+ * Whether to lay things out side by side. Derived from the window and not from the screen, so it works
+ * the same on Android, split screen included, and on Desktop.
  */
 val isLandscape: Boolean
     @Composable
-    get() = with(LocalWindowInfo.current.containerSize) { width >= height }
+    get() = windowSize.fitsSideBySide
 
 @Composable
 fun isCompositionLaunched(): Boolean {

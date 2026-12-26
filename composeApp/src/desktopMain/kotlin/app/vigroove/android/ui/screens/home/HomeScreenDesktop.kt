@@ -722,7 +722,7 @@ private fun QuickPicksTab() {
                 rows = GridCells.Fixed(4),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height((Dimensions.thumbnails.song + Dimensions.items.verticalPadding * 2) * 4)
+                    .height(Dimensions.items.songHeight * 4)
             ) {
                 trending?.let { song ->
                     item(key = song.id) {

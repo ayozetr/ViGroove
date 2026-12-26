@@ -12,14 +12,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
-import app.vigroove.core.ui.Dimensions
-import app.vigroove.core.ui.LocalAppearance
-import app.vigroove.core.ui.utils.isLandscape
-import coil3.compose.AsyncImage
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import app.vigroove.android.ui.items.PlaylistCover
+import app.vigroove.core.ui.LocalAppearance
+import app.vigroove.core.ui.utils.coverSize
+import app.vigroove.core.ui.utils.isLandscape
 import app.vigroove.core.ui.utils.px
+import app.vigroove.core.ui.utils.windowSize
+import coil3.compose.AsyncImage
 
 /**
  * Layout adaptativo de ViTune para pantallas de detalle (álbum/artista/playlist):
@@ -87,9 +88,7 @@ fun AdaptiveThumbnailBox(
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp)
     ) {
         val (colorPalette, _, _, thumbnailShape) = LocalAppearance.current
-        val thumbnailSize =
-            if (isLandscape) (maxHeight - 96.dp - Dimensions.items.collapsedPlayerHeight).coerceAtLeast(0.dp)
-            else maxWidth
+        val thumbnailSize = coverSize(maxWidth = maxWidth, maxHeight = maxHeight, window = windowSize)
         content(
             thumbnailSize,
             Modifier

@@ -25,6 +25,10 @@ kotlin {
             implementation(libs.compose.shimmer)
         }
 
+        named("desktopTest") {
+            dependencies { implementation(libs.kotlin.test.junit) }
+        }
+
         if (enableAndroid) {
             androidMain.dependencies {
                 implementation(libs.core.ktx)

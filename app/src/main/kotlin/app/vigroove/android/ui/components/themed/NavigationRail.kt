@@ -311,7 +311,7 @@ inline fun NavigationRail(
                             modifier = Modifier
                                 .vertical(enabled = !isLandscape)
                                 .rotate(if (isLandscape) 0f else -90f)
-                                .padding(horizontal = 16.dp),
+                                .padding(horizontal = if (isLandscape) 4.dp else 16.dp),
                             overflow = TextOverflow.Ellipsis,
                             maxLines = 2
                         )

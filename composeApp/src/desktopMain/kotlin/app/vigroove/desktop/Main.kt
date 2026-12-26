@@ -222,6 +222,8 @@ private fun ui() = application {
     ) {
         androidx.compose.runtime.DisposableEffect(window) {
             frame = window
+            // Más pequeña ya no cabrían ni los controles del reproductor.
+            window.minimumSize = java.awt.Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
             onDispose { frame = null }
         }
 
@@ -272,6 +274,9 @@ private fun ui() = application {
         }
     }
 }
+
+private const val MIN_WINDOW_WIDTH = 360
+private const val MIN_WINDOW_HEIGHT = 480
 
 /**
  * Ventana mínima para el único fallo que impide arrancar: no se pudo inicializar el audio (falta libVLC).

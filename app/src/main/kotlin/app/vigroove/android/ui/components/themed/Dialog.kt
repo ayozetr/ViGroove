@@ -48,6 +48,7 @@ import app.vigroove.android.utils.drawCircle
 import app.vigroove.android.utils.medium
 import app.vigroove.android.utils.semiBold
 import app.vigroove.core.ui.LocalAppearance
+import app.vigroove.core.ui.utils.dialogPadding
 import app.vigroove.core.ui.utils.roundedShape
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.delay
@@ -187,7 +188,10 @@ fun ColumnScope.ConfirmationDialogBody(
     BasicText(
         text = text,
         style = typography.xs.medium.center,
-        modifier = Modifier.padding(all = 16.dp)
+        modifier = Modifier
+            .weight(weight = 1f, fill = false)
+            .verticalScroll(rememberScrollState())
+            .padding(all = 16.dp)
     )
 
     Row(
@@ -224,7 +228,7 @@ fun DefaultDialog(
     Column(
         horizontalAlignment = horizontalAlignment,
         modifier = modifier
-            .padding(all = 48.dp)
+            .dialogPadding()
             .background(
                 color = LocalAppearance.current.colorPalette.background1,
                 shape = 8.dp.roundedShape
@@ -254,7 +258,7 @@ fun <T> ValueSelectorDialog(
         values = values,
         onValueSelect = onValueSelect,
         modifier = modifier
-            .padding(all = 48.dp)
+            .dialogPadding()
             .background(
                 color = LocalAppearance.current.colorPalette.background1,
                 shape = 8.dp.roundedShape
@@ -282,7 +286,12 @@ fun <T> ValueSelectorDialogBody(
         modifier = Modifier.padding(vertical = 8.dp, horizontal = 24.dp)
     )
 
-    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+    // Con peso, para que el botón de abajo no se quede fuera cuando la lista no cabe.
+    Column(
+        modifier = Modifier
+            .weight(weight = 1f, fill = false)
+            .verticalScroll(rememberScrollState())
+    ) {
         values.forEach { value ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -397,7 +406,7 @@ fun SliderDialog(
 
     Column(
         modifier = modifier
-            .padding(all = 48.dp)
+            .dialogPadding()
             .background(color = colorPalette.background1, shape = 8.dp.roundedShape)
             .padding(vertical = 16.dp)
     ) {
@@ -407,7 +416,12 @@ fun SliderDialog(
             modifier = Modifier.padding(vertical = 8.dp, horizontal = 24.dp)
         )
 
-        content()
+        Column(
+            modifier = Modifier
+                .weight(weight = 1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            content = content
+        )
 
         Box(
             modifier = Modifier

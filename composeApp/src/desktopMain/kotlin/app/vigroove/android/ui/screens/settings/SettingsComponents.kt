@@ -30,19 +30,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.center
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import app.vigroove.android.ui.components.themed.DialogTextButton
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.Switch
-import app.vigroove.android.utils.disabled
+import app.vigroove.android.ui.components.themed.TextFieldDialog
 import app.vigroove.android.utils.medium
-import app.vigroove.android.utils.primary
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.cancel
+import app.vigroove.composeapp.generated.resources.classic_player_layout_name
 import app.vigroove.composeapp.generated.resources.color_mode_dark
 import app.vigroove.composeapp.generated.resources.color_mode_light
 import app.vigroove.composeapp.generated.resources.color_mode_system
@@ -52,10 +51,8 @@ import app.vigroove.composeapp.generated.resources.color_source_material_you
 import app.vigroove.composeapp.generated.resources.darkness_amoled
 import app.vigroove.composeapp.generated.resources.darkness_normal
 import app.vigroove.composeapp.generated.resources.darkness_pureblack
-import app.vigroove.composeapp.generated.resources.classic_player_layout_name
 import app.vigroove.composeapp.generated.resources.new_player_layout_name
 import app.vigroove.composeapp.generated.resources.none
-import app.vigroove.desktop.data.PlayerPreferences
 import app.vigroove.composeapp.generated.resources.thumbnail_roundness_heavier
 import app.vigroove.composeapp.generated.resources.thumbnail_roundness_heaviest
 import app.vigroove.composeapp.generated.resources.thumbnail_roundness_heavy
@@ -64,10 +61,11 @@ import app.vigroove.composeapp.generated.resources.thumbnail_roundness_medium
 import app.vigroove.core.ui.ColorMode
 import app.vigroove.core.ui.ColorSource
 import app.vigroove.core.ui.Darkness
-import app.vigroove.android.ui.components.themed.TextFieldDialog
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.ThumbnailRoundness
+import app.vigroove.core.ui.utils.dialogPadding
 import app.vigroove.core.ui.utils.roundedShape
+import app.vigroove.desktop.data.PlayerPreferences
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -304,7 +302,7 @@ fun <T> ValueSelectorDialog(
 
     Column(
         modifier = modifier
-            .padding(all = 48.dp)
+            .dialogPadding()
             .background(color = colorPalette.background1, shape = 8.dp.roundedShape)
             .padding(vertical = 16.dp)
     ) {
@@ -314,7 +312,11 @@ fun <T> ValueSelectorDialog(
             modifier = Modifier.padding(vertical = 8.dp, horizontal = 24.dp)
         )
 
-        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+        Column(
+            modifier = Modifier
+                .weight(weight = 1f, fill = false)
+                .verticalScroll(rememberScrollState())
+        ) {
             values.forEach { value ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

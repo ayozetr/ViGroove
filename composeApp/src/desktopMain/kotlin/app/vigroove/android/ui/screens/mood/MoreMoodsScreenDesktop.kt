@@ -37,6 +37,8 @@ import app.vigroove.composeapp.generated.resources.globe
 import app.vigroove.composeapp.generated.resources.moods_and_genres
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
+import app.vigroove.core.ui.utils.columnCount
+import app.vigroove.core.ui.utils.windowSize
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.bodies.BrowseBody
 import app.vigroove.providers.innertube.requests.BrowseResult
@@ -80,7 +82,7 @@ fun MoreMoodsScreenDesktop(
 private fun MoreMoodsList(
     onMoodClick: (mood: Innertube.Mood.Item) -> Unit,
     modifier: Modifier = Modifier,
-    columns: Int = 2
+    columns: Int = columnCount(windowSize.width, minWidth = 240.dp, min = 2)
 ) {
     val (colorPalette, typography) = LocalAppearance.current
 

@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -98,10 +100,12 @@ import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.ThumbnailRoundness
 import app.vigroove.core.ui.collapsedPlayerProgressBar
-import app.vigroove.core.ui.utils.isLandscape
+import app.vigroove.core.ui.utils.LimitedFontScale
+import app.vigroove.core.ui.utils.maxContentWidth
 import app.vigroove.core.ui.utils.px
 import app.vigroove.core.ui.utils.roundedShape
 import app.vigroove.core.ui.utils.songBundle
+import app.vigroove.core.ui.utils.windowSize
 import app.vigroove.providers.innertube.models.NavigationEndpoint
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -248,42 +252,46 @@ fun Player(
                         .height(Dimensions.items.collapsedPlayerHeight)
                         .weight(1f)
                 ) {
-                    AnimatedContent(
-                        targetState = metadata?.title?.toString().orEmpty(),
-                        label = "",
-                        transitionSpec = { fadeIn() togetherWith fadeOut() }
-                    ) { text ->
-                        BasicText(
-                            text = text,
-                            style = typography.xs.semiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    AnimatedVisibility(visible = metadata?.artist != null) {
-                        AnimatedContent(
-                            targetState = metadata?.artist?.toString().orEmpty(),
-                            label = "",
-                            transitionSpec = { fadeIn() togetherWith fadeOut() }
-                        ) { text ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
+                    LimitedFontScale(max = 1.3f) {
+                        Column {
+                            AnimatedContent(
+                                targetState = metadata?.title?.toString().orEmpty(),
+                                label = "",
+                                transitionSpec = { fadeIn() togetherWith fadeOut() }
+                            ) { text ->
                                 BasicText(
                                     text = text,
-                                    style = typography.xs.semiBold.secondary,
+                                    style = typography.xs.semiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                            AnimatedVisibility(visible = metadata?.artist != null) {
+                                AnimatedContent(
+                                    targetState = metadata?.artist?.toString().orEmpty(),
+                                    label = "",
+                                    transitionSpec = { fadeIn() togetherWith fadeOut() }
+                                ) { text ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        BasicText(
+                                            text = text,
+                                            style = typography.xs.semiBold.secondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
 
-                                AnimatedVisibility(visible = extras?.explicit == true) {
-                                    Image(
-                                        painter = painterResource(R.drawable.explicit),
-                                        contentDescription = null,
-                                        colorFilter = ColorFilter.tint(colorPalette.text),
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                                        AnimatedVisibility(visible = extras?.explicit == true) {
+                                            Image(
+                                                painter = painterResource(R.drawable.explicit),
+                                                contentDescription = null,
+                                                colorFilter = ColorFilter.tint(colorPalette.text),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -419,17 +427,20 @@ fun Player(
             )
         }
 
-        if (isLandscape) Row(
+        // Aquí basta con que sea más ancha que alta: apilado, en una ventana baja no caben los controles.
+        if (windowSize.let { it.width >= it.height }) Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = containerModifier.padding(top = 32.dp)
         ) {
-            Box(
+            // La portada es cuadrada: se ajusta al lado que menos dé, o se saldría de su hueco.
+            BoxWithConstraints(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(0.66f)
                     .padding(bottom = 16.dp)
+                    .padding(horizontal = 16.dp)
             ) {
-                thumbnailContent(Modifier.padding(horizontal = 16.dp))
+                thumbnailContent(Modifier.widthIn(max = minOf(maxWidth, maxHeight)))
             }
 
             controlsContent(
@@ -440,18 +451,21 @@ fun Player(
             )
         } else Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = containerModifier.padding(top = 54.dp)
+            modifier = containerModifier.padding(top = 54.dp).fillMaxSize()
         ) {
-            Box(
+            BoxWithConstraints(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.weight(1.25f)
+                modifier = Modifier
+                    .weight(1.25f)
+                    .padding(horizontal = 32.dp, vertical = 8.dp)
             ) {
-                thumbnailContent(Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
+                thumbnailContent(Modifier.widthIn(max = minOf(maxWidth, maxHeight)))
             }
 
             controlsContent(
                 Modifier
                     .padding(vertical = 8.dp)
+                    .widthIn(max = maxContentWidth)
                     .fillMaxWidth()
                     .weight(1f)
             )

@@ -69,7 +69,7 @@ import app.vigroove.composeapp.generated.resources.trending
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.shimmer
-import app.vigroove.core.ui.utils.isLandscape
+import app.vigroove.core.ui.utils.columnFraction
 import app.vigroove.player.LocalPlayerController
 import app.vigroove.player.playingSong
 import app.vigroove.player.toPlayableItem
@@ -114,7 +114,7 @@ fun HomeDiscovery(
     }
 
     BoxWithConstraints {
-        val widthFactor = if (isLandscape && maxWidth * 0.475f >= 320.dp) 0.475f else 0.75f
+        val widthFactor = columnFraction(maxWidth)
         val moodSnapLayoutInfoProvider = rememberSnapLayoutInfo(
             lazyGridState = moodGridState,
             positionInLayout = { layoutSize, itemSize ->
@@ -273,7 +273,7 @@ fun HomeDiscovery(
                         contentPadding = endPaddingValues,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height((Dimensions.thumbnails.song + Dimensions.items.verticalPadding * 2) * 4)
+                            .height(Dimensions.items.songHeight * 4)
                     ) {
                         items(
                             items = page.trending.songs.distinctBy { it.key },

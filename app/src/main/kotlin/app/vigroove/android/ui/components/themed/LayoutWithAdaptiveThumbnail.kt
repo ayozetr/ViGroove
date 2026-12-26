@@ -8,19 +8,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import app.vigroove.android.utils.thumbnail
-import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.shimmer
+import app.vigroove.core.ui.utils.coverSize
 import app.vigroove.core.ui.utils.isLandscape
 import app.vigroove.core.ui.utils.px
+import app.vigroove.core.ui.utils.windowSize
 import coil3.compose.AsyncImage
 import com.valentinilk.shimmer.shimmer
 
@@ -31,13 +34,15 @@ fun LayoutWithAdaptiveThumbnail(
     content: @Composable () -> Unit
 ) {
     val content = remember { movableContentOf(content) }
-    val thumbnailContent = remember { movableContentOf(thumbnailContent) }
+    // La portada llega después de componer: quedándose con la primera, en horizontal salía vacía para siempre.
+    val currentThumbnailContent by rememberUpdatedState(thumbnailContent)
+    val movableThumbnail = remember { movableContentOf { currentThumbnailContent() } }
 
     if (isLandscape) Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
     ) {
-        thumbnailContent()
+        movableThumbnail()
         content()
     } else Box(modifier = modifier) { content() }
 }
@@ -53,9 +58,7 @@ fun adaptiveThumbnailContent(
         modifier = modifier.padding(horizontal = 8.dp, vertical = 16.dp)
     ) {
         val (colorPalette, _, _, thumbnailShape) = LocalAppearance.current
-        val thumbnailSize =
-            if (isLandscape) (maxHeight - 96.dp - Dimensions.items.collapsedPlayerHeight)
-            else maxWidth
+        val thumbnailSize = coverSize(maxWidth = maxWidth, maxHeight = maxHeight, window = windowSize)
 
         val innerModifier = Modifier
             .clip(shape ?: thumbnailShape)

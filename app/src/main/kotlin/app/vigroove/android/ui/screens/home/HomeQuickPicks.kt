@@ -73,7 +73,7 @@ import app.vigroove.android.utils.semiBold
 import app.vigroove.compose.persist.persist
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
-import app.vigroove.core.ui.utils.isLandscape
+import app.vigroove.core.ui.utils.columnFraction
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.NavigationEndpoint
 import app.vigroove.providers.innertube.models.bodies.NextBody
@@ -181,8 +181,7 @@ fun QuickPicks(
     val (currentMediaId, playing) = playingSong(binder)
 
     BoxWithConstraints {
-        val quickPicksLazyGridItemWidthFactor =
-            if (isLandscape && maxWidth * 0.475f >= 320.dp) 0.475f else 0.75f
+        val quickPicksLazyGridItemWidthFactor = columnFraction(maxWidth)
 
         val snapLayoutInfoProvider = rememberSnapLayoutInfo(
             lazyGridState = quickPicksLazyGridState,
@@ -217,7 +216,7 @@ fun QuickPicks(
                     contentPadding = endPaddingValues,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height((Dimensions.thumbnails.song + Dimensions.items.verticalPadding * 2) * 4)
+                        .height(Dimensions.items.songHeight * 4)
                 ) {
                     trending?.let { song ->
                         item {

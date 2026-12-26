@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +45,7 @@ import app.vigroove.composeapp.generated.resources.cancel
 import app.vigroove.composeapp.generated.resources.confirm
 import app.vigroove.composeapp.generated.resources.done
 import app.vigroove.core.ui.LocalAppearance
+import app.vigroove.core.ui.utils.dialogPadding
 import app.vigroove.core.ui.utils.roundedShape
 import app.vigroove.desktop.tracksTextFocus
 import kotlinx.coroutines.delay
@@ -77,7 +80,7 @@ fun DefaultDialog(
         // Un diálogo `wide` deja menos margen: en ventanas pequeñas, 48dp por lado se comen el alto
         // disponible y Compose comprime el contenido (los botones se quedan sin sitio y no se leen).
         modifier = modifier
-            .padding(all = if (wide) 20.dp else 48.dp)
+            .let { if (wide) it.padding(all = 20.dp) else it.dialogPadding() }
             .background(color = LocalAppearance.current.colorPalette.background1, shape = 8.dp.roundedShape)
             .padding(horizontal = horizontalPadding, vertical = 16.dp),
         content = content
@@ -169,7 +172,10 @@ fun ConfirmationDialog(
     BasicText(
         text = text,
         style = typography.xs.medium.center,
-        modifier = Modifier.padding(all = 16.dp)
+        modifier = Modifier
+            .weight(weight = 1f, fill = false)
+            .verticalScroll(rememberScrollState())
+            .padding(all = 16.dp)
     )
 
     Row(
