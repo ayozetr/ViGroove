@@ -10,6 +10,9 @@ import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import app.vigroove.android.utils.findCause
 import app.vigroove.core.data.RADIO_KEY_PREFIX
 import app.vigroove.core.data.isRadio
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -22,6 +25,28 @@ private const val MIN_SPONSORBLOCK_WAIT = 20L
 private const val MAX_SPONSORBLOCK_WAIT = 1_000L
 
 private const val LOCAL_AUDIO_URI = "content://media/external/audio/media/"
+
+/** Lo que se espera tras crear el servicio para preparar yt-dlp. */
+internal const val WARM_UP_DELAY = 1_500L
+
+/** Ventaja de la consulta a YouTube sobre yt-dlp. */
+internal const val RESOLVE_HEAD_START = 300L
+
+/**
+ * Hace [first] y [second] a la vez y devuelve los dos resultados. [second] no se puede cancelar una vez en marcha,
+ * así que sale cuando acaba [first] o pasan [headStart] ms: al saltar canciones deprisa no llega a empezar.
+ */
+internal suspend fun <A, B> overlapping(
+    headStart: Long,
+    first: suspend () -> A,
+    second: suspend () -> B
+): Pair<A, B> = coroutineScope {
+    val pending = async { first() }
+    withTimeoutOrNull(headStart) { pending.join() }
+    val result = second()
+
+    pending.await() to result
+}
 
 /** Espera antes del reintento número [attempt] (desde 0), o `null` cuando ya no tiene sentido insistir. */
 internal fun recoveryDelayMillis(attempt: Int): Long? = RECOVERY_DELAYS.getOrNull(attempt)

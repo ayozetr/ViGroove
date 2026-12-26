@@ -590,6 +590,11 @@ object Dependencies {
             .also { if (!it.canExecute()) it.setExecutable(true) }
     }
 
+    /** Arranca Python y carga yt-dlp, que tarda varios segundos, para que no los espere la primera canción. */
+    fun warmUp() {
+        runCatching { module }.onFailure { Log.w("Python", "Couldn't warm up yt-dlp", it) }
+    }
+
     fun runDownload(id: String): String = module
         .callAttr("download", quickjsPath.absolutePath, id)
         .toString()

@@ -368,6 +368,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         // Empieza a seguir el estado de Android Auto (para etiquetar dónde suena cada evento de escucha).
         carConnection.type.observeForever(carObserver)
 
+        coroutineScope.launch {
+            // Un respiro para que antes se dibuje la pantalla.
+            delay(WARM_UP_DELAY)
+            Dependencies.warmUp()
+        }
+
         cache = sharedCache(this)
         player = ExoPlayer.Builder(this, createRendersFactory(), createMediaSourceFactory())
             .setHandleAudioBecomingNoisy(true)
@@ -1926,16 +1932,19 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         .withUri(cachedUri.uri)
                         .ranged(cachedUri.meta)
                 } ?: run {
-                    val body = runBlocking(Dispatchers.IO) {
-                        Innertube.player(PlayerBody(videoId = mediaId))
-                    }?.getOrNull()
+                    val (body, download) = runBlocking(Dispatchers.IO) {
+                        overlapping(
+                            headStart = RESOLVE_HEAD_START,
+                            first = { Innertube.player(PlayerBody(videoId = mediaId))?.getOrNull() },
+                            second = {
+                                runCatching { Dependencies.runDownload(mediaId) }
+                                    .mapCatching { YouTubeDLResponse.fromString(it) }
+                                    .onFailure { it.printStackTrace() }
+                            }
+                        )
+                    }
                     val youtubeFormat = body?.streamingData?.highestQualityFormat
 
-                    val download = runCatching {
-                        Dependencies.runDownload(mediaId)
-                    }.mapCatching {
-                        YouTubeDLResponse.fromString(it)
-                    }.onFailure { it.printStackTrace() }
                     val info = download.getOrNull()
                     // No ha contestado NADIE: eso es la red, no la canción.
                     if (info == null && body == null) throw UnreachableSourceException(download.exceptionOrNull())

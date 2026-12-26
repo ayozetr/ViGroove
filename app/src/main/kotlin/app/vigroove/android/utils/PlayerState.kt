@@ -132,6 +132,38 @@ fun windowState(
     return state
 }
 
+/** ¿Se está esperando a que cargue? Las esperas muy cortas no cuentan, para que el aviso no parpadee. */
+@Composable
+fun isPlayerLoading(
+    binder: PlayerService.Binder? = LocalPlayerServiceBinder.current
+): Boolean {
+    var waiting by remember(binder) { mutableStateOf(binder?.player?.isWaiting == true) }
+    var loading by remember(binder) { mutableStateOf(false) }
+
+    binder?.player.DisposableListener {
+        object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                waiting = player.isWaiting
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                waiting = player.isWaiting
+            }
+        }
+    }
+
+    LaunchedEffect(waiting) {
+        if (waiting) delay(LOADING_NOTICE_DELAY)
+        loading = waiting
+    }
+
+    return loading
+}
+
+private val Player.isWaiting get() = playWhenReady && playbackState == Player.STATE_BUFFERING
+
+private const val LOADING_NOTICE_DELAY = 400L
+
 @Composable
 fun playingSong(
     binder: PlayerService.Binder? = LocalPlayerServiceBinder.current

@@ -2,6 +2,9 @@ package app.vigroove.android.ui.screens.player
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -10,14 +13,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.BlendModeColorFilterCompat
 import androidx.core.graphics.BlendModeCompat
 import app.vigroove.android.R
+import app.vigroove.android.utils.isPlayerLoading
 import app.vigroove.core.ui.LocalAppearance
 import com.airbnb.lottie.LottieComposition
 import com.airbnb.lottie.LottieProperty
@@ -28,6 +34,8 @@ import com.airbnb.lottie.compose.rememberLottieAnimatable
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.airbnb.lottie.compose.rememberLottieDynamicProperties
 import com.airbnb.lottie.compose.rememberLottieDynamicProperty
+
+private const val LOADING_ICON_SCALE = 0.6f
 
 @Composable
 fun AnimatedPlayPauseButton(
@@ -45,13 +53,26 @@ fun AnimatedPlayPauseButton(
         speed = 2f
     )
 
-    LottieAnimationWithPlaceholder(
-        lottieCompositionResult = result,
-        progress = progress,
-        tint = colorPalette.text,
-        placeholder = if (playing) R.drawable.play else R.drawable.pause,
-        modifier = modifier
-    )
+    val loading = isPlayerLoading()
+
+    // Mientras carga, un aro alrededor. El icono sigue ahí: se puede pausar igual.
+    Box(modifier = modifier) {
+        LottieAnimationWithPlaceholder(
+            lottieCompositionResult = result,
+            progress = progress,
+            tint = colorPalette.text,
+            placeholder = if (playing) R.drawable.play else R.drawable.pause,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxSize(if (loading) LOADING_ICON_SCALE else 1f)
+        )
+
+        if (loading) CircularProgressIndicator(
+            color = colorPalette.text,
+            strokeWidth = 2.dp,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
 }
 
 @Composable

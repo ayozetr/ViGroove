@@ -1,5 +1,11 @@
 package app.vigroove.android.service
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -106,5 +112,42 @@ class PlaybackRulesTest {
         assertEquals(3, queue.size)
 
         assertNull(queueStartingAt(songs, "c", stored = null))
+    }
+
+    @Test
+    fun `a slow first request does not hold back the second one`() = runBlocking {
+        val secondStarted = CompletableDeferred<Unit>()
+
+        // La primera no acaba hasta que arranca la segunda: una detrás de otra se quedarían esperando.
+        val result = withTimeout(10_000L) {
+            overlapping(
+                headStart = 1L,
+                first = { secondStarted.await().let { "first" } },
+                second = { secondStarted.complete(Unit).let { "second" } }
+            )
+        }
+
+        assertEquals("first" to "second", result)
+    }
+
+    @Test
+    fun `skipping during the head start never launches the second request`() = runBlocking {
+        val firstStarted = CompletableDeferred<Unit>()
+        var launched = false
+
+        val job = launch {
+            overlapping(
+                headStart = 60_000L,
+                first = {
+                    firstStarted.complete(Unit)
+                    awaitCancellation()
+                },
+                second = { launched = true }
+            )
+        }
+        firstStarted.await()
+        job.cancelAndJoin()
+
+        assertFalse(launched)
     }
 }
