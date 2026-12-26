@@ -103,11 +103,11 @@ if (-not (Test-Path (Join-Path $py "python.exe"))) {
 $ytdlp = Join-Path $AppDir "yt-dlp.pyz"
 if (-not (Test-Path $ytdlp)) {
     Invoke-WebRequest -UseBasicParsing -OutFile $ytdlp `
-        -Uri "https://github.com/yt-dlp/yt-dlp/releases/download/2026.07.04/yt-dlp"
+        -Uri "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp"
     # Mismo sha256 que fija Linux (fetch-python.sh YTDLP_SHA256): mismo fichero. Verifica cadena de suministro
     # y hace de tripwire si la versión de aquí y la de fetch-python.sh se desincronizan.
     $ytHash = (Get-FileHash $ytdlp -Algorithm SHA256).Hash.ToLower()
-    if ($ytHash -ne "495be29ff4d9d4e9be7eabdfef225221e5d5282e77f2f505abc6dca80349f3fd") {
+    if ($ytHash -ne "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf") {
         Remove-Item $ytdlp -Force
         throw "El sha256 de yt-dlp no cuadra (obtenido $ytHash)."
     }

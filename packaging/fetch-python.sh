@@ -41,9 +41,14 @@ PY_SHA256="459ed79967acc207bef2ff5124dac35d74d5108528e37b15395d14e2922f2c92"
 # yt-dlp caduca en semanas cuando YouTube lo rompe, así que este pin es solo la SEMILLA: la app se baja
 # zipapps nuevos a ~/.local/share/ViGroove (ver YtDlpUpdater.kt) y el wrapper los prefiere. Aquí se fija
 # porque el build tiene que ser reproducible, no porque esta versión vaya a durar.
-YTDLP_VERSION="2026.07.04"
+YTDLP_VERSION="2026.12.12"
 YTDLP_URL="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp"
-YTDLP_SHA256="495be29ff4d9d4e9be7eabdfef225221e5d5282e77f2f505abc6dca80349f3fd"
+YTDLP_SHA256="64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf"
+
+# Va atada a la de yt-dlp: cada yt-dlp solo acepta un rango de curl_cffi y con otra se queda sin
+# impersonation. Sin fijar, el build se rompió solo cuando salió la 0.17 (2026.07.04 llegaba a la 0.15).
+# El rango está en `yt_dlp/networking/_curlcffi.py`, dentro del zipapp.
+CURL_CFFI_VERSION="0.17.1"
 
 # Falla ANTES de usar nada: si el hash no cuadra, no se sabe QUÉ se ha bajado, así que no se toca.
 verify() {
@@ -82,7 +87,7 @@ echo "[3/4] Instalando curl_cffi..."
 # Sin esto, yt-dlp responde `curl_cffi (unavailable)` y se queda SIN impersonation — o sea, peor que el
 # binario de siempre. Es el motivo de que la versión de Python importe.
 "$TMP/py/bin/python3.13" -m ensurepip --default-pip > /dev/null 2>&1
-"$TMP/py/bin/python3.13" -m pip install --quiet --no-cache-dir --no-compile curl_cffi
+"$TMP/py/bin/python3.13" -m pip install --quiet --no-cache-dir --no-compile "curl_cffi==${CURL_CFFI_VERSION}"
 
 echo "[4/4] Podando (lo que no hace falta para ejecutar yt-dlp)..."
 cd "$TMP/py"
