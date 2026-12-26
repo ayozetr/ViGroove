@@ -127,8 +127,13 @@ afterEvaluate {
             it.first().uppercase() + it.substring(1)
         }
 
-        tasks.named("assemble${typeCapitalized}").configure {
-            doFirst {
+        // Entre compilar lo nativo y recoger las `jniLibs`. Colgado de `assemble` se copiaba DESPUÉS de
+        // empaquetar: en un checkout limpio el APK salía sin `libqjs.so`, y solo iba en máquinas con restos
+        // de un build anterior.
+        val copyQjs = tasks.register("copyQjs$typeCapitalized") {
+            dependsOn("externalNativeBuild$typeCapitalized")
+
+            doLast {
                 val cxxDir =
                     file("${layout.buildDirectory.get()}/intermediates/cxx/${if (typeCapitalized == "Debug") "Debug" else "RelWithDebInfo"}")
 
@@ -145,6 +150,8 @@ afterEvaluate {
                 }
             }
         }
+
+        tasks.named("merge${typeCapitalized}JniLibFolders").configure { dependsOn(copyQjs) }
     }
 }
 

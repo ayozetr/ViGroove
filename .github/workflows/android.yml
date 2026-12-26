@@ -36,6 +36,16 @@ jobs:
       - name: Compilar el APK
         run: ./gradlew --no-daemon -Pvigroove.enableAndroid=true :app:assembleDebug
 
+      # Sin QuickJS la app arranca pero yt-dlp no resuelve YouTube, y al compilar no se nota.
+      - name: Comprobar que el APK lleva QuickJS
+        run: |
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            unzip -l "$apk" > contenido.txt
+            for abi in arm64-v8a x86_64; do
+              grep -q "lib/$abi/libqjs.so" contenido.txt || { echo "::error::$apk no lleva libqjs.so para $abi"; exit 1; }
+            done
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: ViGroove-android-debug
