@@ -88,7 +88,7 @@ class RadioNowPlaying(
         val title = (if (parts.size > 1) parts[1] else parts[0]).trim()
         if (title.isEmpty()) return null
         return runCatching {
-            CoverArt.resolve(artworkUri = null, artist = artist, title = title, size = 512)
+            CoverArt.search(artist = artist, title = title)
         }.getOrNull()
     }
 

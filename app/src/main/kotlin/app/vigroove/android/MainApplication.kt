@@ -84,6 +84,7 @@ import app.vigroove.android.ui.screens.player.Thumbnail
 import app.vigroove.android.ui.screens.playlistRoute
 import app.vigroove.android.ui.screens.searchResultRoute
 import app.vigroove.android.ui.screens.settingsRoute
+import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.DisposableListener
 import app.vigroove.android.utils.KeyedCrossfade
 import app.vigroove.android.utils.LocalMonetCompat
@@ -541,6 +542,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // Las emisoras se cargan al arrancar: las necesitan tanto la pestaña Radio como Android Auto, y
         // Auto puede pedir su lista sin que el usuario haya abierto la app en el móvil.
         RadioLibrary.init(this)
+        CoverArt.init(this)
         AppUpdater.init(this)
 
         MonetCompat.debugLog = BuildConfig.DEBUG

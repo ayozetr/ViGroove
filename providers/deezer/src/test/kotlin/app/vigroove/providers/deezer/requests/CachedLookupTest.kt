@@ -46,4 +46,11 @@ class CachedLookupTest {
         )
         assertTrue(cache.isEmpty())
     }
+
+    @Test
+    fun `not being able to ask is not the same as finding nothing`() {
+        assertTrue(cache.lookup("a") { throw IOException("offline") }.isFailure)
+        assertEquals(Result.success(null), cache.lookup("a") { null })
+        assertEquals(Result.success(null), cache.lookup("a") { "asked again" })
+    }
 }

@@ -27,10 +27,11 @@ import app.vigroove.android.preferences.PlayerPreferences
 import app.vigroove.android.ui.modifiers.PinchDirection
 import app.vigroove.android.ui.modifiers.onSwipe
 import app.vigroove.android.ui.modifiers.pinchToToggle
+import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.FullScreenState
+import app.vigroove.android.utils.coverRequest
 import app.vigroove.android.utils.forceSeekToNext
 import app.vigroove.android.utils.forceSeekToPrevious
-import app.vigroove.android.utils.thumbnail
 import app.vigroove.android.utils.windowState
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.px
@@ -106,7 +107,7 @@ fun LyricsDialog(
                 )
         ) {
             if (currentWindow.mediaItem.mediaMetadata.artworkUri != null) AsyncImage(
-                model = currentWindow.mediaItem.mediaMetadata.artworkUri.thumbnail((maxHeight - 64.dp).px),
+                model = CoverArt.known(currentWindow.mediaItem.coverRequest, (maxHeight - 64.dp).px),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

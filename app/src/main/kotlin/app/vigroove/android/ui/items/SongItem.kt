@@ -30,6 +30,8 @@ import app.vigroove.android.R
 import app.vigroove.android.models.Song
 import app.vigroove.android.preferences.AppearancePreferences
 import app.vigroove.android.ui.components.themed.TextPlaceholder
+import app.vigroove.android.utils.CoverArt
+import app.vigroove.android.utils.coverRequest
 import app.vigroove.android.utils.medium
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
@@ -80,7 +82,7 @@ fun SongItem(
 
     SongItem(
         modifier = modifier,
-        thumbnailUrl = song.mediaMetadata.artworkUri.thumbnail(thumbnailSize.px)?.toString(),
+        thumbnailUrl = CoverArt.known(song.coverRequest, thumbnailSize.px),
         title = song.mediaMetadata.title?.toString(),
         authors = song.mediaMetadata.artist?.toString(),
         duration = extras?.durationText,
@@ -110,7 +112,7 @@ fun SongItem(
 ) = SongItem(
     modifier = modifier,
     index = index,
-    thumbnailUrl = song.thumbnailUrl?.thumbnail(thumbnailSize.px),
+    thumbnailUrl = CoverArt.known(song.coverRequest, thumbnailSize.px),
     title = song.title,
     authors = song.artistsText,
     duration = song.durationText,

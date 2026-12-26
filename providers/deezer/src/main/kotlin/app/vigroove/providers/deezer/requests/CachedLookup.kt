@@ -22,13 +22,14 @@ internal fun DeezerError?.throwIfPresent() {
  * la cuota o una cancelación no dicen nada del tema: guardarlos lo dejaba sin carátula hasta reiniciar, y
  * pasaba con solo saltar canciones deprisa.
  */
-internal inline fun MutableMap<String, String>.cachedLookup(key: String, block: () -> String?): String? {
-    this[key]?.let { return it.ifEmpty { null } }
+internal inline fun MutableMap<String, String>.cachedLookup(key: String, block: () -> String?): String? =
+    lookup(key, block).getOrNull()
 
-    val result = runCatching(block)
-    result.exceptionOrNull()?.let { if (it is CancellationException) throw it else return null }
+/** Como [cachedLookup], pero distinguiendo "no hay nada" de "no se pudo preguntar". */
+internal inline fun MutableMap<String, String>.lookup(key: String, block: () -> String?): Result<String?> {
+    this[key]?.let { return Result.success(it.ifEmpty { null }) }
 
-    val value = result.getOrNull()
-    this[key] = value.orEmpty()
-    return value
+    return runCatching(block)
+        .onSuccess { this[key] = it.orEmpty() }
+        .onFailure { if (it is CancellationException) throw it }
 }

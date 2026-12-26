@@ -3,7 +3,6 @@
 package app.vigroove.android.utils
 
 import android.content.ContentUris
-import android.net.Uri
 import android.provider.MediaStore
 import android.text.format.DateUtils
 import androidx.annotation.OptIn
@@ -148,16 +147,19 @@ val Duration.formatted
 fun String?.thumbnail(
     size: Int,
     maxSize: Int = AppearancePreferences.maxThumbnailSize
-): String? {
-    val actualSize = size.coerceAtMost(maxSize)
-    return when {
-        this?.startsWith("https://lh3.googleusercontent.com") == true -> "$this-w$actualSize-h$actualSize"
-        this?.startsWith("https://yt3.ggpht.com") == true -> "$this-w$actualSize-h$actualSize-s$actualSize"
-        else -> this
-    }
-}
+): String? = this?.resized(size.coerceAtMost(maxSize))
 
-fun Uri?.thumbnail(size: Int) = toString().thumbnail(size)?.toUri()
+/**
+ * Pide una imagen de Google a [size] píxeles. Se queda con el último tamaño de la dirección, así que basta con
+ * añadirlo detrás del que ya trae. `yt3.googleusercontent` es de donde salen hoy casi todas las de YouTube Music, y
+ * sin él se usaban como vienen: a 60×60.
+ */
+internal fun String.resized(size: Int) = when {
+    startsWith("https://lh3.googleusercontent.com") -> "$this-w$size-h$size"
+    startsWith("https://yt3.googleusercontent.com") -> "$this-w$size-h$size"
+    startsWith("https://yt3.ggpht.com") -> "$this-w$size-h$size-s$size"
+    else -> this
+}
 
 fun formatAsDuration(millis: Long) = DateUtils.formatElapsedTime(millis / 1000).removePrefix("0")
 

@@ -96,6 +96,7 @@ import app.vigroove.android.utils.YouTubeRadio
 import app.vigroove.android.utils.activityPendingIntent
 import app.vigroove.android.utils.asDataSource
 import app.vigroove.android.utils.broadcastPendingIntent
+import app.vigroove.android.utils.coverRequest
 import app.vigroove.android.utils.defaultDataSource
 import app.vigroove.android.utils.findCause
 import app.vigroove.android.utils.findNextMediaItemById
@@ -113,7 +114,6 @@ import app.vigroove.android.utils.readOnlyWhen
 import app.vigroove.android.utils.resume
 import app.vigroove.android.utils.setPlaybackPitch
 import app.vigroove.android.utils.shouldBePlaying
-import app.vigroove.android.utils.thumbnail
 import app.vigroove.android.utils.timer
 import app.vigroove.android.utils.toast
 import app.vigroove.compose.preferences.SharedPreferencesProperty
@@ -708,7 +708,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         with(bitmapProvider) {
             when {
                 mediaItem == null -> load(null)
-                mediaItem.mediaMetadata.artworkUri == lastUri -> bitmapProvider.load(lastUri)
+                mediaItem.mediaMetadata.artworkUri == lastUri -> load(mediaItem.coverRequest)
             }
         }
 
@@ -862,13 +862,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         .setMediaId(mediaItem.mediaId)
                         .setTitle(mediaItem.mediaMetadata.title)
                         .setSubtitle(mediaItem.mediaMetadata.artist)
-                        // La hi-res ya resuelta si la hay (ver [resolveQueueCovers]); si no, la propia
-                        // agrandada. El `?.` es necesario: sin él, `Uri?.thumbnail` hace toString() sobre
-                        // null y produce el URI literal "null".
-                        .setIconUri(
-                            queueCovers[mediaItem.mediaId]?.toUri()
-                                ?: mediaItem.mediaMetadata.artworkUri?.thumbnail(512)
-                        )
+                        .setIconUri(CoverArt.known(mediaItem.coverRequest, AUTO_COVER_SIZE)?.toUri())
                         .build(),
                     (index + startIndex).toLong()
                 )
@@ -878,71 +872,25 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         resolveQueueCovers(mediaItems)
     }
 
-    /**
-     * Portadas hi-res de la cola, por mediaId, y los temas que ya se intentaron resolver.
-     *
-     * La cola de Android Auto tenía el mismo problema que tenía su navegador: `thumbnail()` solo sabe
-     * agrandar los hosts `lh3`/`yt3`, así que las miniaturas de `i.ytimg` —las de los temas "Topic" de YT
-     * Music— se quedaban en ~120 px. Se resuelven con `CoverArt`, igual que la notificación y el player.
-     *
-     * El set de intentados evita repetir el trabajo (y las peticiones a Deezer) con los temas para los que
-     * no hay nada mejor: sin él, cada actualización de la cola volvería a pedirlos.
-     */
-    // ACOTADOS (LRU): la ventana son 15 temas, pero una radio encadena temas nuevos indefinidamente y estos
-    // dos mapas nunca se vacían — en una sesión larga crecerían sin tope, que es justo el patrón que se
-    // acaba de quitar de las cachés del escritorio.
-    private val queueCovers = java.util.Collections.synchronizedMap(
-        object : LinkedHashMap<String, String>(16, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 300
-        }
-    )
-    private val queueCoversTried = java.util.Collections.newSetFromMap(
-        java.util.Collections.synchronizedMap(
-            object : LinkedHashMap<String, Boolean>(16, 0.75f, true) {
-                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>) = size > 300
-            }
-        )
-    )
+    private var queueCoversJob: Job? = null
 
     /**
-     * Resuelve en segundo plano las portadas que falten de la ventana de cola visible y, si alguna cambió,
-     * vuelve a publicar la cola para que Auto la repinte.
-     *
-     * La cola son 15 temas como mucho (±7 alrededor del actual), así que esto no se desmadra. Solo se
-     * republica si de verdad cambió algo: hacerlo en balde dejaría a `updateMediaSessionQueue` llamándose a
-     * sí misma sin fin.
+     * Busca las portadas que falten de la cola y, si llega alguna, la vuelve a publicar. Lo que no se pudo
+     * preguntar (sin cobertura) sigue pendiente para la próxima vez que cambie la cola.
      */
     private fun resolveQueueCovers(mediaItems: List<MediaItem>) {
-        val pending = mediaItems.filter { queueCoversTried.add(it.mediaId) }
+        val pending = mediaItems.map { it.coverRequest }.filter(CoverArt::needsLookup)
         if (pending.isEmpty()) return
 
-        coroutineScope.launch {
-            var changed = false
-            pending.forEach { item ->
-                val artworkUri = item.mediaMetadata.artworkUri?.toString()
-                val artist = item.mediaMetadata.artist?.toString()
-                val album = runCatching { Database.albumOfSong(item.mediaId) }.getOrNull()
-                val attempt = runCatching {
-                    CoverArt.resolve(
-                        artworkUri = artworkUri,
-                        artist = artist,
-                        title = item.mediaMetadata.title?.toString(),
-                        size = 512,
-                        albumTitle = album?.title,
-                        albumArtist = album?.authorsText ?: artist,
-                        allowRemoteLookup = artworkUri?.startsWith("http") == true
-                    )
-                }
-                // Un fallo (típicamente la red) NO cuenta como intento: se desmarca para reintentarlo luego.
-                // Importa justo en el coche, que es donde peor cobertura hay: si no, un túnel al conectar
-                // dejaba la cola entera con las miniaturas pequeñas para el resto de la sesión. Un `null`
-                // limpio sí cuenta — significa que no hay nada mejor y no tiene sentido volver a pedirlo.
-                if (attempt.isFailure) queueCoversTried.remove(item.mediaId)
-                val resolved = attempt.getOrNull()
-                if (resolved != null && queueCovers.put(item.mediaId, resolved) != resolved) changed = true
+        queueCoversJob?.cancel()
+        queueCoversJob = coroutineScope.launch {
+            // `count` y no `any`: hay que pasar por todas.
+            val found = pending.count { request ->
+                CoverArt.forSong(request, AUTO_COVER_SIZE)
+                !CoverArt.needsLookup(request)
             }
             // `player` y `mediaSession` solo se tocan desde el hilo de la aplicación.
-            if (changed) withContext(Dispatchers.Main) {
+            if (found > 0) withContext(Dispatchers.Main) {
                 runCatching { updateMediaSessionQueue(player.currentTimeline) }
             }
         }
@@ -1266,7 +1214,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         } else {
             null
         }
-        val uri = player.mediaMetadata.artworkUri?.toString()?.thumbnail(512)
+        // La misma que el bitmap: el coche prefiere la dirección, y con la original salía otra, y pequeña.
+        val uri = bitmapProvider.coverUrl
 
         metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, bitmap)
         metadataBuilder.putString(MediaMetadata.METADATA_KEY_ART_URI, uri)
@@ -1468,10 +1417,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         val mediaMetadata = player.mediaMetadata
 
         bitmapProvider.load(
-            uri = mediaMetadata.artworkUri,
-            artist = mediaMetadata.artist?.toString(),
-            title = mediaMetadata.title?.toString(),
-            mediaId = player.currentMediaItem?.mediaId
+            request = player.currentMediaItem?.coverRequest?.copy(
+                artworkUri = mediaMetadata.artworkUri?.toString()
+            )
         ) {
             maybeShowSongCoverInLockScreen()
             updateNotification()

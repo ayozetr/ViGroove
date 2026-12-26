@@ -19,11 +19,13 @@ private val albumCoverCache = lruCache<String, String>(512)
  * artista como desempate — así un álbum con artista principal distinto pero mismo título (p. ej. "Live From
  * Las Vegas") también se resuelve. Devuelve `null` si no hay nada razonable.
  */
-suspend fun Deezer.albumCover(artist: String?, title: String?): String? {
+suspend fun Deezer.albumCover(artist: String?, title: String?): String? = albumCoverLookup(artist, title).getOrNull()
+
+internal suspend fun Deezer.albumCoverLookup(artist: String?, title: String?): Result<String?> {
     val cleanTitle = title?.trim().orEmpty()
-    if (cleanTitle.isBlank()) return null
+    if (cleanTitle.isBlank()) return Result.success(null)
     val query = "${artist?.trim().orEmpty()} $cleanTitle".trim()
-    return albumCoverCache.cachedLookup(query) {
+    return albumCoverCache.lookup(query) {
         httpClient.get("/search/album") {
             parameter("limit", 15)
             parameter("q", query)

@@ -79,8 +79,10 @@ import app.vigroove.android.ui.components.themed.SliderDialogBody
 import app.vigroove.android.ui.modifiers.PinchDirection
 import app.vigroove.android.ui.modifiers.onSwipe
 import app.vigroove.android.ui.modifiers.pinchToToggle
+import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.DisposableListener
 import app.vigroove.android.utils.Pip
+import app.vigroove.android.utils.coverRequest
 import app.vigroove.android.utils.forceSeekToNext
 import app.vigroove.android.utils.forceSeekToPrevious
 import app.vigroove.android.utils.positionAndDurationState
@@ -90,7 +92,6 @@ import app.vigroove.android.utils.seamlessPlay
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
 import app.vigroove.android.utils.shouldBePlaying
-import app.vigroove.android.utils.thumbnail
 import app.vigroove.compose.persist.PersistMapCleanup
 import app.vigroove.compose.routing.OnGlobalRoute
 import app.vigroove.core.ui.Dimensions
@@ -231,7 +232,7 @@ fun Player(
                     modifier = Modifier.height(Dimensions.items.collapsedPlayerHeight)
                 ) {
                     AsyncImage(
-                        model = metadata?.artworkUri?.thumbnail(Dimensions.thumbnails.song.px),
+                        model = mediaItem?.let { CoverArt.known(it.coverRequest, Dimensions.thumbnails.song.px) },
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

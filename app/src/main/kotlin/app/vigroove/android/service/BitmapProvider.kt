@@ -8,9 +8,8 @@ import android.os.SystemClock
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
-import app.vigroove.android.Database
 import app.vigroove.android.utils.CoverArt
-import app.vigroove.core.data.isRadio
+import app.vigroove.android.utils.CoverRequest
 import coil3.imageLoader
 import coil3.request.Disposable
 import coil3.request.ImageRequest
@@ -38,6 +37,12 @@ class BitmapProvider(
             field = value
             listener?.invoke(value)
         }
+
+    /** De dónde sale la portada puesta, o `null` mientras no se sepa. */
+    @Volatile
+    var coverUrl: String? = null
+        private set
+
     private var lastIsSystemInDarkMode = false
     @Volatile private var currentTask: Disposable? = null
     @Volatile private var loadJob: Job? = null
@@ -73,21 +78,20 @@ class BitmapProvider(
     }
 
     fun load(
-        uri: Uri?,
-        artist: String? = null,
-        title: String? = null,
-        mediaId: String? = null,
+        request: CoverRequest?,
         onDone: (Bitmap) -> Unit = { }
     ) {
+        val uri = request?.artworkUri?.toUri()
         if (lastUri == uri && !retryGate.shouldRetry(SystemClock.elapsedRealtime())) {
             listener?.invoke(lastBitmap)
             return
         }
 
+        if (lastUri != uri) coverUrl = null
         lastUri = uri
         retryGate.reset()
 
-        if (uri == null) {
+        if (request == null || uri == null) {
             // También aquí hay que cancelar la resolución/carga en vuelo: si no, la portada del tema anterior
             // (aún resolviéndose) se pintaba encima al saltar a un tema sin artwork.
             loadJob?.cancel()
@@ -101,28 +105,11 @@ class BitmapProvider(
         // para no apilar corrutinas al saltar de tema rápido.
         loadJob?.cancel()
         currentTask?.dispose()
-        // Se resuelve la mejor portada con CoverArt (mismo orden que el player): la propia del tema si es
-        // reescalable, luego la del álbum del tema (como el escritorio), y Deezer por artista+título como
-        // último recurso. El álbum se busca en la BD dentro de esta corrutina de IO (no en el hilo UI).
-        // Solo se consulta a Deezer si la portada es remota (http/https); las locales se quedan con la suya.
         loadJob = scope.launch {
-            val album = mediaId?.let { runCatching { Database.albumOfSong(it) }.getOrNull() }
-            val resolved = CoverArt.resolve(
-                artworkUri = uri.toString(),
-                artist = artist,
-                title = title,
-                size = getBitmapSize(),
-                albumTitle = album?.title,
-                albumArtist = album?.authorsText ?: artist,
-                // Para una radio la portada YA viene resuelta por `RadioNowPlaying` a partir del título
-                // ICY, que es quien sabe partir "Artista - Título". Volver a buscarla aquí mandaría a
-                // Deezer el nombre de la emisora como artista y el texto ICY entero como título, una
-                // consulta que no acierta y que además cuesta una petición por canción.
-                allowRemoteLookup = uri.scheme?.startsWith("http") == true &&
-                    mediaId?.isRadio() != true
-            )
-            val data = resolved?.toUri() ?: uri
+            val cover = CoverArt.forSong(request, getBitmapSize())
             if (lastUri != uri) return@launch // el tema cambió mientras resolvíamos la portada
+            coverUrl = cover.url
+            val data = cover.url?.toUri() ?: uri
             currentTask = context.applicationContext.imageLoader.enqueue(
                 ImageRequest.Builder(context.applicationContext)
                     .data(data)
@@ -142,6 +129,8 @@ class BitmapProvider(
                             // Guarda igual que onError: el tema pudo cambiar mientras cargaba la imagen, así que
                             // no se pinta una portada obsoleta encima del tema actual.
                             if (lastUri == uri) {
+                                // La que hay sirve, pero faltó preguntar por una mejor: se intenta luego.
+                                if (!cover.settled) retryGate.onFailure(SystemClock.elapsedRealtime())
                                 lastBitmap = result.image.run { toBitmap(width, height) }
                                 onDone(bitmap)
                             }

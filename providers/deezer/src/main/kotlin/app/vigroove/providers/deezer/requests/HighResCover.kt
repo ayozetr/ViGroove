@@ -20,11 +20,13 @@ private val coverCache = lruCache<String, String>(512)
  * queda con el mejor que (1) sea del **mismo artista**, (2) NO sea recopilatorio/karaoke/remix/directo y
  * (3) tenga el título más parecido. Si nada cuadra devuelve `null` y el llamador conserva su portada.
  */
-suspend fun Deezer.highResCover(artist: String?, title: String?): String? {
+suspend fun Deezer.highResCover(artist: String?, title: String?): String? = highResCoverLookup(artist, title).getOrNull()
+
+internal suspend fun Deezer.highResCoverLookup(artist: String?, title: String?): Result<String?> {
     val cleanTitle = title?.trim().orEmpty()
-    if (cleanTitle.isBlank()) return null
+    if (cleanTitle.isBlank()) return Result.success(null)
     val query = "${artist?.trim().orEmpty()} $cleanTitle".trim()
-    return coverCache.cachedLookup(query) {
+    return coverCache.lookup(query) {
         httpClient.get("/search") {
             parameter("limit", 15)
             parameter("q", query)

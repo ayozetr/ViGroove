@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -66,20 +65,18 @@ import app.vigroove.android.service.VideoIdMismatchException
 import app.vigroove.android.service.isLocal
 import app.vigroove.android.ui.modifiers.onSwipe
 import app.vigroove.android.utils.CoverArt
+import app.vigroove.android.utils.coverRequest
 import app.vigroove.android.utils.findCause
 import app.vigroove.android.utils.forceSeekToNext
 import app.vigroove.android.utils.forceSeekToPrevious
 import app.vigroove.android.utils.isInPip
-import app.vigroove.android.utils.thumbnail
 import app.vigroove.android.utils.windowState
 import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.px
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.nio.channels.UnresolvedAddressException
@@ -189,45 +186,14 @@ fun Thumbnail(
         ) {
             var height by remember { mutableIntStateOf(0) }
 
-            // Miniatura que ya trae el tema (YouTube, reescalada). Es el punto de partida y el fallback.
             // `.px` es @Composable, así que el tamaño se calcula aquí (no dentro del LaunchedEffect).
             val coverSize = (Dimensions.thumbnails.player.song - 64.dp).px
-            val bundledThumbnail = currentWindow.mediaItem.mediaMetadata.artworkUri
-                ?.toString()?.thumbnail(coverSize)
-
-            // Se resuelve la mejor portada con CoverArt: si la propia del tema es reescalable (YouTube
-            // Music) esa gana; Deezer (1000×1000) solo entra si la propia es una miniatura cruda no
-            // reescalable — así no se pisa la carátula correcta con la de un recopilatorio ajeno.
-            // La clave incluye la portada del `MediaItem`, no solo su id: en una radio el id NO cambia al
-            // cambiar de canción —es siempre la misma emisora— y con la clave anterior la carátula se
-            // quedaba congelada en la del primer tema durante toda la emisión.
-            val artworkKey = currentWindow.mediaItem.mediaMetadata.artworkUri
-            var cover by remember(currentWindow.mediaItem.mediaId, artworkKey) {
-                mutableStateOf(bundledThumbnail)
-            }
-            LaunchedEffect(currentWindow.mediaItem.mediaId, artworkKey) {
-                val metadata = currentWindow.mediaItem.mediaMetadata
-                // Álbum del tema (de la BD): su portada manda, como en el escritorio (p. ej. "Linda Eh" →
-                // portada de "Esta De Moda"). Si el tema no está mapeado a un álbum, se usa la de la metadata.
-                val album = withContext(Dispatchers.IO) {
-                    Database.albumOfSong(currentWindow.mediaItem.mediaId)
-                }
-                cover = CoverArt.resolve(
-                    artworkUri = metadata.artworkUri?.toString(),
-                    artist = metadata.artist?.toString(),
-                    title = metadata.title?.toString(),
-                    size = coverSize,
-                    albumTitle = album?.title ?: metadata.albumTitle?.toString(),
-                    albumArtist = album?.authorsText ?: metadata.artist?.toString(),
-                    // En una radio la portada ya la resolvió `RadioNowPlaying` desde el título ICY; buscarla
-                    // otra vez aquí mandaría a Deezer el nombre de la emisora como artista.
-                    allowRemoteLookup = !currentWindow.mediaItem.isLocal &&
-                        !currentWindow.mediaItem.mediaId.isRadio()
-                )
-            }
+            // La clave incluye la portada: en una radio el id no cambia de una canción a otra.
+            val coverRequest = currentWindow.mediaItem.coverRequest
+            LaunchedEffect(coverRequest.id, coverRequest.artworkUri) { CoverArt.forSong(coverRequest, coverSize) }
 
             AsyncImage(
-                model = cover,
+                model = CoverArt.known(coverRequest, coverSize),
                 placeholder = painterResource(id = R.drawable.ic_launcher_foreground),
                 error = painterResource(id = R.drawable.ic_launcher_foreground),
                 contentDescription = null,

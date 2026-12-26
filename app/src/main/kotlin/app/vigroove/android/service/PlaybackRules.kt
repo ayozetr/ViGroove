@@ -26,6 +26,9 @@ private const val MAX_SPONSORBLOCK_WAIT = 1_000L
 
 private const val LOCAL_AUDIO_URI = "content://media/external/audio/media/"
 
+/** Lado de las portadas de las listas del coche. */
+internal const val AUTO_COVER_SIZE = 512
+
 /** Lo que se espera tras crear el servicio para preparar yt-dlp. */
 internal const val WARM_UP_DELAY = 1_500L
 
