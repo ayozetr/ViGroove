@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +26,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
-import androidx.core.net.toUri
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -33,8 +33,10 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.vigroove.android.MainActivity
 import app.vigroove.android.R
 import app.vigroove.android.preferences.DataPreferences
+import app.vigroove.android.service.ACTION_CHECK_UPDATE
 import app.vigroove.android.service.AppUpdater
 import app.vigroove.android.service.ServiceNotifications
 import app.vigroove.android.service.appVersion
@@ -68,7 +70,11 @@ class VersionCheckWorker(
     companion object {
         private const val WORK_TAG = "version_check_worker"
 
-        fun upsert(context: Context, period: Duration?) = runCatching {
+        fun upsert(
+            context: Context,
+            period: Duration?,
+            policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE
+        ) = runCatching {
             val workManager = WorkManager.getInstance(context)
 
             if (period == null) {
@@ -90,7 +96,7 @@ class VersionCheckWorker(
                 /* uniqueWorkName = */
                 WORK_TAG,
                 /* existingPeriodicWorkPolicy = */
-                ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+                policy,
                 /* periodicWork = */
                 request
             )
@@ -100,27 +106,23 @@ class VersionCheckWorker(
     }
 
     override suspend fun doWork(): Result = with(applicationContext) {
-        if (isAtLeastAndroid13 && !hasPermission(permission)) return Result.retry()
+        if (isAtLeastAndroid13 && !hasPermission(permission)) return Result.success()
 
         val result = AppUpdater.updater.find().onFailure { it.printStackTrace() }
 
-        result.getOrNull()?.let { update ->
+        // Un aviso por versión, no uno al día.
+        result.getOrNull()?.takeIf { it.version != DataPreferences.lastNotifiedVersion }?.let { update ->
+            DataPreferences.lastNotifiedVersion = update.version
             ServiceNotifications.version.sendNotification(applicationContext) {
                 this
                     .setSmallIcon(R.drawable.download)
                     .setContentTitle(getString(R.string.new_version_available))
-                    .setContentText(getString(R.string.redirect_github))
-                    .also {
-                        runCatching { update.pageUrl.toUri() }.getOrNull()
-                            ?.let { url ->
-                                it.setContentIntent(pendingIntent(Intent(Intent.ACTION_VIEW, url)))
-                            }
-                        it.setStyle(
-                            NotificationCompat
-                                .BigTextStyle(it)
-                                .bigText(getString(R.string.new_version_available))
+                    .setContentText(getString(R.string.format_update_version, update.version))
+                    .setContentIntent(
+                        pendingIntent(
+                            Intent(applicationContext, MainActivity::class.java).setAction(ACTION_CHECK_UPDATE)
                         )
-                    }
+                    )
                     .setAutoCancel(true)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
             }
@@ -132,7 +134,7 @@ class VersionCheckWorker(
 
 @Route
 @Composable
-fun About() = SettingsCategoryScreen(
+fun About(checkForUpdate: Boolean = false) = SettingsCategoryScreen(
     title = stringResource(R.string.about),
     description = stringResource(
         R.string.format_version_credits,
@@ -191,7 +193,10 @@ fun About() = SettingsCategoryScreen(
         )
     }
 
-    var newVersionDialogOpened by rememberSaveable { mutableStateOf(false) }
+    var newVersionDialogOpened by rememberSaveable { mutableStateOf(checkForUpdate) }
+    LaunchedEffect(Unit) {
+        if (newVersionDialogOpened && AppUpdater.updater.state.value == Updater.State.Idle) AppUpdater.updater.check()
+    }
 
     SettingsGroup(title = stringResource(R.string.version)) {
         SettingsEntry(

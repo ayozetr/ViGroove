@@ -49,6 +49,7 @@
     <string name="pause">Pausa</string>
     <string name="like">Mi piace</string>
     <string name="shuffle">Casuale</string>
+    <string name="search">Cerca</string>
     <string name="sync">Sincronizza</string>
     <string name="start_radio">Avvia radio</string>
     <string name="play_next">Riproduci dopo</string>

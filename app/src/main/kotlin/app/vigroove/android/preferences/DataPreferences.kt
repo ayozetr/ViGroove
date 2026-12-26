@@ -22,11 +22,13 @@ object DataPreferences : GlobalPreferencesHolder() {
     val topListPeriodProperty = enum(TopListPeriod.AllTime)
     var topListPeriod by topListPeriodProperty
     var quickPicksSource by enum(QuickPicksSource.Trending)
-    var versionCheckPeriod by enum(VersionCheckPeriod.Off)
+    var versionCheckPeriod by enum(VersionCheckPeriod.Daily)
     var shouldCacheQuickPicks by boolean(true)
     var cachedQuickPicks by json(Innertube.RelatedPage())
     var autoSyncPlaylists by boolean(true)
     var lastYtDlpCheck by long(0L)
+    var askedForNotifications by boolean(false)
+    var lastNotifiedVersion by string("")
 
     /** Volúmenes de almacenamiento vistos al escanear: si falta uno, no se poda la biblioteca local. */
     var knownMediaVolumes by stringSet(emptySet())

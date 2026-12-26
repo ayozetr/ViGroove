@@ -58,9 +58,9 @@ import kotlinx.collections.immutable.toImmutableList
 
 @Route
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(checkForUpdate: Boolean = false) {
     val saveableStateHolder = rememberSaveableStateHolder()
-    val (tabIndex, onTabChanged) = rememberSaveable { mutableIntStateOf(0) }
+    val (tabIndex, onTabChanged) = rememberSaveable { mutableIntStateOf(if (checkForUpdate) 6 else 0) }
 
     PersistMapCleanup("settings/")
 
@@ -93,7 +93,7 @@ fun SettingsScreen() {
                         3 -> DatabaseSettings()
                         4 -> SyncSettings()
                         5 -> OtherSettings()
-                        6 -> About()
+                        6 -> About(checkForUpdate)
                         7 -> StatsScreen()
                     }
                 }

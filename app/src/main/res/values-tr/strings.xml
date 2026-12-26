@@ -43,6 +43,7 @@
     <string name="pause">Duraklat</string>
     <string name="like">Beğen</string>
     <string name="shuffle">Karıştır</string>
+    <string name="search">Ara</string>
     <string name="sync">Eşitle</string>
     <string name="start_radio">Radyoyu başlat</string>
     <string name="play_next">Sonrakini oyna</string>

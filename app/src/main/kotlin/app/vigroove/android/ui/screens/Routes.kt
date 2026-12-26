@@ -48,6 +48,7 @@ val moodRoute = Route1<Mood>("moodRoute")
 val searchResultRoute = Route1<String>("searchResultRoute")
 val searchRoute = Route1<String>("searchRoute")
 val settingsRoute = Route0("settingsRoute")
+val updateRoute = Route0("updateRoute")
 
 @Composable
 fun RouteHandlerScope.GlobalRoutes() {
@@ -88,6 +89,10 @@ fun RouteHandlerScope.GlobalRoutes() {
 
     settingsRoute {
         SettingsScreen()
+    }
+
+    updateRoute {
+        SettingsScreen(checkForUpdate = true)
     }
 
     searchRoute { initialTextInput ->

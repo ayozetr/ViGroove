@@ -44,6 +44,7 @@
     <string name="pause">Pauzeren</string>
     <string name="like">Like</string>
     <string name="shuffle">Shuffle</string>
+    <string name="search">Zoeken</string>
     <string name="sync">Synchroniseer</string>
     <string name="start_radio">Start radio</string>
     <string name="play_next">Als volgende afspelen</string>

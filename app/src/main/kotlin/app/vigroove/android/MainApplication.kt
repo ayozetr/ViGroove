@@ -1,5 +1,6 @@
 package app.vigroove.android
 
+import android.Manifest
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
@@ -68,7 +69,12 @@ import androidx.media3.common.Player
 import androidx.work.Configuration
 import app.vigroove.android.preferences.AppearancePreferences
 import app.vigroove.android.preferences.DataPreferences
+import app.vigroove.android.service.ACTION_CHECK_UPDATE
+import app.vigroove.android.service.ACTION_PLAY_FAVORITES
+import app.vigroove.android.service.ACTION_SEARCH_MUSIC
+import app.vigroove.android.service.ACTION_SHUFFLE
 import app.vigroove.android.service.AppUpdater
+import app.vigroove.android.service.MediaId
 import app.vigroove.android.service.PlayerService
 import app.vigroove.android.service.RadioLibrary
 import app.vigroove.android.service.ServiceNotifications
@@ -85,7 +91,9 @@ import app.vigroove.android.ui.screens.player.Player
 import app.vigroove.android.ui.screens.player.Thumbnail
 import app.vigroove.android.ui.screens.playlistRoute
 import app.vigroove.android.ui.screens.searchResultRoute
+import app.vigroove.android.ui.screens.searchRoute
 import app.vigroove.android.ui.screens.settingsRoute
+import app.vigroove.android.ui.screens.updateRoute
 import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.DisposableListener
 import app.vigroove.android.utils.KeyedCrossfade
@@ -93,6 +101,7 @@ import app.vigroove.android.utils.LocalMonetCompat
 import app.vigroove.android.utils.asMediaItem
 import app.vigroove.android.utils.collectProvidedBitmapAsState
 import app.vigroove.android.utils.forcePlay
+import app.vigroove.android.utils.hasPermission
 import app.vigroove.android.utils.intent
 import app.vigroove.android.utils.invokeOnReady
 import app.vigroove.android.utils.isInPip
@@ -112,6 +121,7 @@ import app.vigroove.core.ui.SystemBarAppearance
 import app.vigroove.core.ui.amoled
 import app.vigroove.core.ui.appearance
 import app.vigroove.core.ui.isAtLeastAndroid12
+import app.vigroove.core.ui.isAtLeastAndroid13
 import app.vigroove.core.ui.isAtLeastAndroid17
 import app.vigroove.core.ui.rippleConfiguration
 import app.vigroove.core.ui.shimmerTheme
@@ -205,6 +215,17 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (!isReplay) intent?.let { handleIntent(it) }
         addOnNewIntentListener(::handleIntent)
+
+        askForNotifications()
+    }
+
+    /** Una sola vez: sin este permiso no llegan los avisos de versiones nuevas ni se ve el avance de las descargas. */
+    private fun askForNotifications() {
+        if (!isAtLeastAndroid13 || DataPreferences.askedForNotifications) return
+        DataPreferences.askedForNotifications = true
+
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (!hasPermission(permission)) requestPermissions(arrayOf(permission), 0)
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
@@ -391,6 +412,14 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             }
 
             Intent.ACTION_APPLICATION_PREFERENCES -> settingsRoute.ensureGlobal()
+
+            ACTION_CHECK_UPDATE -> updateRoute.ensureGlobal()
+
+            ACTION_SEARCH_MUSIC -> searchRoute.ensureGlobal("")
+
+            ACTION_PLAY_FAVORITES -> vm.awaitBinder().playFromMediaId(MediaId.FAVORITES.id)
+
+            ACTION_SHUFFLE -> vm.awaitBinder().playFromMediaId(MediaId.SHUFFLE.id)
 
             Intent.ACTION_VIEW, Intent.ACTION_SEND -> {
                 val uri = intent.data

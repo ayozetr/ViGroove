@@ -8,12 +8,16 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
 import androidx.core.content.IntentCompat
+import androidx.work.ExistingPeriodicWorkPolicy
 import app.vigroove.android.BuildConfig
+import app.vigroove.android.preferences.DataPreferences
+import app.vigroove.android.ui.screens.settings.VersionCheckWorker
 import app.vigroove.core.data.utils.version
 import app.vigroove.providers.github.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -31,13 +35,14 @@ val appVersion = BuildConfig.VERSION_NAME.substringBeforeLast("-")
 @Suppress("InjectDispatcher")
 object AppUpdater {
     private lateinit var context: Context
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Solo la versión publicada: las de depuración y nightly tienen otro id, y se instalarían al lado. */
     @Suppress("KotlinConstantConditions")
     val canInstall = BuildConfig.BUILD_TYPE == "release"
 
     val updater = Updater(
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        scope = scope,
         isNewer = { it.version > appVersion.version },
         matches = { it.endsWith(".apk") },
         destination = { File(context.cacheDir, "update.apk") },
@@ -46,6 +51,17 @@ object AppUpdater {
 
     fun init(context: Context) {
         this.context = context.applicationContext
+
+        scope.launch {
+            runCatching { this@AppUpdater.context.publishShortcuts() }
+                .onFailure { Log.w(TAG, "Couldn't publish the shortcuts", it) }
+
+            if (canInstall) VersionCheckWorker.upsert(
+                context = this@AppUpdater.context,
+                period = DataPreferences.versionCheckPeriod.period,
+                policy = ExistingPeriodicWorkPolicy.KEEP
+            )
+        }
     }
 
     private suspend fun install(apk: File) = withContext(Dispatchers.IO) {

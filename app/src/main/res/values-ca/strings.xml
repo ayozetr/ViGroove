@@ -44,6 +44,7 @@
     <string name="pause">Pausar</string>
     <string name="like">M\'agrada</string>
     <string name="shuffle">Aleatori</string>
+    <string name="search">Cerca</string>
     <string name="sync">Sincronitzar</string>
     <string name="start_radio">Iniciar ràdio</string>
     <string name="play_next">Reproduir a continuació</string>
