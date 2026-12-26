@@ -73,6 +73,8 @@ credentials = { module = "androidx.credentials:credentials", version.ref = "cred
 #noinspection LoginCredentials
 credentials_play = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
 
+kotlin_test_junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
+
 ktor_http = { module = "io.ktor:ktor-http", version.ref = "ktor" }
 
 ktor_client_core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }

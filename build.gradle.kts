@@ -25,6 +25,13 @@ tasks.register<Delete>("clean") {
 
 val topLevelLibs = libs
 
+// Todos los tests de una vez, sin compilar las variantes de release de Android (que es lo que haría un
+// `./gradlew test` a secas): `./gradlew -Pvigroove.enableAndroid=true unitTests`.
+val unitTests = tasks.register("unitTests") {
+    group = "verification"
+    description = "Runs the unit tests of every module"
+}
+
 allprojects {
     group = "app.vigroove"
     // Versión del proyecto (la usa `:app` como `versionName` de Android). Alineada con la del
@@ -32,6 +39,17 @@ allprojects {
     version = "1.0.0"
 
     apply(plugin = "dev.detekt")
+
+    plugins.withId("org.jetbrains.kotlin.jvm") {
+        dependencies.add("testImplementation", topLevelLibs.kotlin.test.junit)
+        unitTests.configure { dependsOn(tasks.named("test")) }
+    }
+    plugins.withId("org.jetbrains.kotlin.multiplatform") {
+        unitTests.configure { dependsOn(tasks.matching { it.name == "desktopTest" }) }
+    }
+    plugins.withId("com.android.application") {
+        unitTests.configure { dependsOn(tasks.matching { it.name == "testDebugUnitTest" }) }
+    }
 
     detekt {
         buildUponDefaultConfig = true

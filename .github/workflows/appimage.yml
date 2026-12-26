@@ -6,7 +6,7 @@ name: AppImage
 #
 # Lo importante es que aquí se corren las mismas comprobaciones que en local, y no otras: los fallos que
 # tiene este empaquetado NO se ven al construir (el AppImage se genera tan feliz y revienta en la máquina
-# ajena), así que un CI que solo construya da una falsa sensación de seguridad. Ver docs/packaging.md.
+# ajena), así que un CI que solo construya da una falsa sensación de seguridad. Ver docs/packaging-linux.md.
 
 on:
   workflow_dispatch:
@@ -14,6 +14,10 @@ on:
     branches: [master]
     tags: ["v*"]
   pull_request:
+
+# Solo lectura: por aquí pasan plugins de Gradle y paquetes de pip. El job que publica pide lo suyo aparte.
+permissions:
+  contents: read
 
 # Un push nuevo a la misma rama deja obsoleto el build anterior. Los tags no se cancelan: publican.
 concurrency:
@@ -24,12 +28,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # La caché es la del CONTENEDOR (`build/.gradle-container`), no `~/.gradle`: el build corre dentro de
       # Docker con su propio GRADLE_USER_HOME. Cachear la del host no serviría de nada aquí.
       - name: Caché de Gradle
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: build/.gradle-container
           key: gradle-container-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml') }}
@@ -39,7 +45,7 @@ jobs:
       # cambian salvo que se toque el script. La clave lleva su hash, así que al fijar otra versión se
       # rehace solo.
       - name: Caché del Python embebido
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: packaging/python
           key: embedded-python-${{ hashFiles('packaging/fetch-python.sh') }}
@@ -72,7 +78,7 @@ jobs:
           sha256sum ViGroove-x86_64.AppImage > SHA256SUMS
           cat SHA256SUMS
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ViGroove-x86_64.AppImage
           path: |
@@ -88,10 +94,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ViGroove-x86_64.AppImage
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: |
             ViGroove-x86_64.AppImage

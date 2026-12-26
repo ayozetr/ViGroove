@@ -39,7 +39,7 @@ if (-not (Test-Path (Join-Path $VlcDir "libvlc.dll"))) {
     throw "No se encontró libvlc.dll en $VlcDir. Instala VLC (choco install vlc) o pasa -VlcDir."
 }
 
-Write-Host "[1/4] libVLC ->  $AppDir\vlc"
+Write-Host "[1/5] libVLC ->  $AppDir\vlc"
 # `<raíz>\vlc\` porque es donde mira `VlcDiscovery.kt`. Cambiar esta ruta rompe el arranque en Windows.
 $dest = Join-Path $AppDir "vlc"
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
@@ -53,7 +53,7 @@ Copy-Item (Join-Path $VlcDir "plugins") $dest -Recurse -Force
 # carpeta y funciona.
 Remove-Item (Join-Path $dest "plugins\plugins.dat") -Force -EA SilentlyContinue
 
-Write-Host "[2/4] Podando plugins (esto es un reproductor SOLO de audio)"
+Write-Host "[2/5] Podando plugins (esto es un reproductor SOLO de audio)"
 # Mismo criterio que en Linux, y por los mismos dos motivos: **licencias** (x264/x265 y dvdnav son GPL; sin
 # ellos lo que se distribuye de VLC es LGPL) y **peso**. Ante la duda se CONSERVA: `codec`, `demux`,
 # `access`, `audio_*`… se quedan enteros porque el audio los usa.
@@ -76,7 +76,7 @@ foreach ($must in @("codec\libmpg123_plugin.dll","codec\libfaad_plugin.dll","cod
     if (-not (Test-Path (Join-Path $plugins $must))) { throw "La poda se llevó $must. Abortando." }
 }
 
-Write-Host "[3/4] Python + yt-dlp"
+Write-Host "[3/5] Python + yt-dlp"
 # Igual que en Linux: el zipapp de yt-dlp (3 MB) sobre un Python embebido, en vez del binario de 39 MB que
 # es un PyInstaller ya comprimido. Aquí se usa el **embeddable** oficial de Windows, que es justo esto:
 # un intérprete mínimo pensado para empotrar.
@@ -98,6 +98,38 @@ if (-not (Test-Path (Join-Path $py "python.exe"))) {
     Expand-Archive -Path $pyZip -DestinationPath $py -Force
     Remove-Item $pyZip -Force
 }
+# curl_cffi (el impersonation que esquiva los 403 anti-bot) y lo que necesita. Son las mismas versiones que en
+# `fetch-python.sh`, con los sha256 que publica PyPI de las wheels de Windows: subir las dos a la vez.
+$site = Join-Path $py "Lib\site-packages"
+if (-not (Test-Path (Join-Path $site "curl_cffi"))) {
+    New-Item -ItemType Directory -Force -Path $site | Out-Null
+    $ProgressPreference = "SilentlyContinue"
+    $wheels = @(
+        @{ Path = "8f/b0/ace1d6fc05e822b854f9fb0a4a1ce5105f0bad1c19e34653f79bec096ea7/curl_cffi-0.17.1-cp310-abi3-win_amd64.whl"
+           Sha256 = "ee47c4c8ae6a5e5893f99008648a6f1cc744ba5d8a42526395597775de589dd6" },
+        @{ Path = "60/a6/8b149b2c3f2e11aaa1618ef64500b45f50f22c57a977a4dff1aff1f91042/cffi-2.1.1-cp313-cp313-win_amd64.whl"
+           Sha256 = "1aa5645c30469b09530c4ebca77ebf8f17618293c58f8549cb1a543a50236e7d" },
+        @{ Path = "6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl"
+           Sha256 = "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f" },
+        @{ Path = "0c/c3/44f3fbbfa403ea2a7c779186dc20772604442dde72947e7d01069cbe98e3/pycparser-3.0-py3-none-any.whl"
+           Sha256 = "b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992" }
+    )
+    foreach ($wheel in $wheels) {
+        # Una wheel es un zip, pero `Expand-Archive` solo acepta la extensión `.zip`.
+        $wheelZip = Join-Path $env:TEMP "vigroove-wheel.zip"
+        Invoke-WebRequest -UseBasicParsing -OutFile $wheelZip -Uri "https://files.pythonhosted.org/packages/$($wheel.Path)"
+        $wheelHash = (Get-FileHash $wheelZip -Algorithm SHA256).Hash.ToLower()
+        if ($wheelHash -ne $wheel.Sha256) {
+            Remove-Item $wheelZip -Force
+            throw "El sha256 de $($wheel.Path) no cuadra (obtenido $wheelHash)."
+        }
+        Expand-Archive -Path $wheelZip -DestinationPath $site -Force
+        Remove-Item $wheelZip -Force
+    }
+}
+# El embeddable solo mira las rutas de este fichero: sin la última línea, ni ve `site-packages`.
+Set-Content -Path (Join-Path $py "python313._pth") -Encoding ASCII -Value @("python313.zip", ".", "Lib\site-packages")
+
 # El zipapp, con su versión FIJADA (igual que `fetch-python.sh`): un build reproducible no puede depender de
 # qué se publicó hoy.
 $ytdlp = Join-Path $AppDir "yt-dlp.pyz"
@@ -141,6 +173,11 @@ Write-Host "      yt-dlp:  $(Test-Path $ytdlp)"
 $ficheros = (Get-ChildItem $AppDir -Recurse -File).Count
 Write-Host "      tamaño:  $([math]::Round((Get-ChildItem $AppDir -Recurse | Measure-Object Length -Sum).Sum / 1MB)) MB · $ficheros ficheros"
 if (-not ($vlcOk -and $pyOk)) { throw "Falta algo del bundle." }
+# Si yt-dlp no acepta el curl_cffi instalado no falla: sigue sin él, y los 403 aparecen ya en casa del usuario.
+# Las filas que sirven acaban en `curl_cffi`; las que no, en `curl_cffi (unavailable)`.
+$targets = & (Join-Path $py "python.exe") $ytdlp --list-impersonate-targets
+if (-not ($targets -match 'curl_cffi\s*$')) { throw "yt-dlp no puede usar curl_cffi: se quedaria sin impersonation." }
+Write-Host "      curl_cffi: True"
 
 Write-Host "[5/5] Instalador .exe con jpackage --app-image"
 # **NO se usa `gradlew packageMsi`**, y esto es lo importante de todo el script: esa tarea **reconstruye el

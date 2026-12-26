@@ -36,11 +36,14 @@ echo "$SYMBOLS" | tail -5 | sed 's/^/  /'
 
 echo
 echo "=> Mínimo necesario: ${MAX:-desconocido}"
-case "${MAX:-}" in
-    GLIBC_2.3[0-9]|GLIBC_2.2*|GLIBC_2.1*)
-        echo "   OK: arranca en Ubuntu 22.04+, Debian 12+, Fedora 36+ y derivadas." ;;
-    *)
-        echo "   ⚠ ALTO: solo arrancará en distros con esa glibc o más nueva."
-        echo "     Si sale 2.4x, se ha construido en el host (Arch) en vez de en el contenedor."
-        echo "     Usa: ./packaging/build-in-container.sh" ;;
-esac
+# La del contenedor de build (Ubuntu 22.04), que es la que se promete. Si sale más alta es que algo se ha
+# enlazado fuera de él, y ese AppImage no arranca donde decimos que arranca.
+LIMIT="GLIBC_2.35"
+if [ "$(printf '%s\n' "$MAX" "$LIMIT" | sort -V | tail -1)" = "$LIMIT" ]; then
+    echo "   OK: arranca en Ubuntu 22.04+, Debian 12+, Fedora 36+ y derivadas."
+else
+    echo "   ⚠ ALTO: el máximo es $LIMIT; solo arrancará en distros con esa glibc o más nueva."
+    echo "     Seguramente se ha construido en el host en vez de en el contenedor."
+    echo "     Usa: ./packaging/build-in-container.sh"
+    exit 1
+fi

@@ -8,13 +8,15 @@ set(QUICKJS_CACHE_DIR ${CMAKE_SOURCE_DIR}/.quickjs_cache)
 file(MAKE_DIRECTORY ${QUICKJS_CACHE_DIR})
 
 set(QUICKJS_ZIP ${QUICKJS_CACHE_DIR}/quickjs-${QUICKJS_VERSION}.zip)
+# bellard.org no publica sumas: esta se calculó del archivo bajado por HTTPS. Al subir de versión, cambiarla.
+set(QUICKJS_SHA256 996c6b5018fc955ad4d06426d0e9cb713685a00c825aa5c0418bd53f7df8b0b4)
 
-if (NOT EXISTS ${QUICKJS_ZIP})
-    message(STATUS "Downloading QuickJS ${QUICKJS_VERSION} ...")
-    file(DOWNLOAD ${QUICKJS_URL} ${QUICKJS_ZIP} SHOW_PROGRESS)
-else ()
-    message(STATUS "Using cached QuickJS archive: ${QUICKJS_ZIP}")
-endif ()
+# Con el hash puesto, CMake no vuelve a bajar lo que ya está bien, repite una descarga que quedó a medias y
+# falla si lo que llega es otra cosa. El cerrojo es porque cada ABI se configura en su propio proceso y
+# todos comparten esta carpeta.
+file(LOCK ${QUICKJS_CACHE_DIR} DIRECTORY GUARD PROCESS TIMEOUT 300)
+file(DOWNLOAD ${QUICKJS_URL} ${QUICKJS_ZIP} EXPECTED_HASH SHA256=${QUICKJS_SHA256} SHOW_PROGRESS)
+file(LOCK ${QUICKJS_CACHE_DIR} DIRECTORY RELEASE)
 
 set(SRC_EXTRACT_DIR ${CMAKE_BINARY_DIR}/quickjs-src)
 set(SRC_DIR ${SRC_EXTRACT_DIR}/quickjs-${QUICKJS_VERSION})
@@ -25,7 +27,11 @@ if (NOT EXISTS ${SRC_DIR}/quickjs.c)
     execute_process(
             COMMAND ${CMAKE_COMMAND} -E tar xzf ${QUICKJS_ZIP}
             WORKING_DIRECTORY ${SRC_EXTRACT_DIR}
+            RESULT_VARIABLE EXTRACT_RESULT
     )
+    if (NOT EXTRACT_RESULT EQUAL 0)
+        message(FATAL_ERROR "Could not extract ${QUICKJS_ZIP}: ${EXTRACT_RESULT}")
+    endif ()
 endif ()
 
 file(COPY ${CMAKE_SOURCE_DIR}/repl.c DESTINATION ${SRC_DIR} NO_SOURCE_PERMISSIONS)

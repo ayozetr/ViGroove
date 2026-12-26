@@ -124,6 +124,9 @@ android {
         jniLibs.useLegacyPackaging = true
     }
 
+    // Las clases de Android son huecas en los tests de JVM: sin esto, rozar una (un `Log.d`) los tumba.
+    testOptions.unitTests.isReturnDefaultValues = true
+
     androidResources {
         @Suppress("UnstableApiUsage")
         generateLocaleConfig = true
@@ -200,9 +203,11 @@ chaquopy {
     defaultConfig {
         version = "3.14"
         pip {
-            install("yt-dlp>=2026.07.04")
-            install("yt-dlp-ejs>=0.8.0")
-            install("pip")
+            // Exactas, para que el mismo commit dé siempre el mismo APK. Las dos primeras van a la par: cada
+            // yt-dlp pide una versión concreta de yt-dlp-ejs.
+            install("yt-dlp==2026.12.12")
+            install("yt-dlp-ejs==0.9.0")
+            install("pip==26.3.1")
         }
     }
 }
@@ -276,4 +281,6 @@ dependencies {
     implementation(projects.core.data)
     implementation(projects.core.musicimport)
     implementation(projects.core.ui)
+
+    testImplementation(libs.kotlin.test.junit)
 }

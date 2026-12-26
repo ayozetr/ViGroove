@@ -37,6 +37,7 @@ kotlin {
                 implementation(projects.providers.deezer)
                 implementation(projects.providers.radiobrowser)
                 implementation(projects.core.database)
+                implementation(projects.core.musicimport)
                 implementation(projects.compose.preferences)
                 implementation(projects.compose.reordering)
                 // Provee Dispatchers.Main (Swing EDT) en escritorio; lo usa compose:reordering (onDragEnd).
@@ -53,6 +54,10 @@ kotlin {
                 implementation("com.github.hypfvieh:dbus-java-core:5.1.1")
                 implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.1.1")
             }
+        }
+
+        val desktopTest by getting {
+            dependencies { implementation(libs.kotlin.test.junit) }
         }
     }
 }

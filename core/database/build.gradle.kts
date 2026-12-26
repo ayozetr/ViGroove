@@ -29,6 +29,10 @@ kotlin {
             api(libs.ktor.http)
             api(projects.core.data)
         }
+
+        val desktopTest by getting {
+            dependencies { implementation(libs.kotlin.test.junit) }
+        }
     }
 }
 

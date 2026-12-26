@@ -2,8 +2,13 @@
 # AppRun para ViGroove: apunta al libVLC y yt-dlp embebidos antes de lanzar la app.
 HERE="$(dirname "$(readlink -f "${0}")")"
 
-# libVLC empaquetado (JNA/vlcj lo resuelve vía el enlazador dinámico) + sus plugins
-export LD_LIBRARY_PATH="${HERE}/usr/lib:${LD_LIBRARY_PATH}"
+# El valor del sistema, para devolvérselo a los programas de fuera que lance la app (ver Browser.kt).
+export VIGROOVE_HOST_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
+
+# libVLC empaquetado (JNA/vlcj lo resuelve vía el enlazador dinámico) + sus plugins.
+# Los dos puntos solo si había algo detrás: un elemento vacío significa "el directorio actual", y ahí
+# cualquier `libX11.so.6` que hubiera en Descargas se cargaría antes que la del sistema.
+export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export VLC_PLUGIN_PATH="${HERE}/usr/lib/vlc/plugins"
 
 # yt-dlp empaquetado (fallback al del sistema si no estuviera)
