@@ -371,6 +371,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             // Un respiro para que antes se dibuje la pantalla.
             delay(WARM_UP_DELAY)
             Dependencies.warmUp()
+            // El que se baje se usa la próxima vez que se abra la app: cambiarlo ahora podría cortar una carga.
+            Dependencies.ytDlp.updateIfStale()
         }
         coroutineScope.launch {
             runCatching {

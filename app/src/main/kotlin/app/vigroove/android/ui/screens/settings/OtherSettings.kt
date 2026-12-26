@@ -290,14 +290,12 @@ fun OtherSettings() {
                         context.toast(R.string.please_wait)
                         val job = troubleshootScope.launch {
                             val success = runCatching {
-                                withContext(Dispatchers.IO) {
-                                    Dependencies.upgradeYoutubeDl()
-                                }
-                            }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
+                                withContext(Dispatchers.IO) { Dependencies.upgradeYtDlp() }
+                            }.onFailure { it.printStackTrace() }.isSuccess
 
                             withContext(Dispatchers.Main) {
                                 context.toast(
-                                    if (success == true) R.string.yt_dlp_success
+                                    if (success) R.string.yt_dlp_success
                                     else R.string.yt_dlp_fail
                                 )
                             }

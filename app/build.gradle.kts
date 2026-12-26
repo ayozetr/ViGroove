@@ -13,6 +13,9 @@ plugins {
     alias(libs.plugins.chaquo)
 }
 
+/** El que va dentro del APK. La app se baja otro más nuevo cuando lo hay (ver `YtDlp`). */
+val ytDlpVersion = "2026.12.12"
+
 android {
     val appId = "${project.group}.android"
 
@@ -53,6 +56,8 @@ android {
             // 1.2.3 -> 10203. Tiene que crecer con cada versión, o Android no la acepta como actualización.
             .let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
         versionName = project.version.toString()
+
+        buildConfigField("String", "YT_DLP_VERSION", "\"$ytDlpVersion\"")
 
         multiDexEnabled = true
 
@@ -222,9 +227,8 @@ chaquopy {
         pip {
             // Exactas, para que el mismo commit dé siempre el mismo APK. Las dos primeras van a la par: cada
             // yt-dlp pide una versión concreta de yt-dlp-ejs.
-            install("yt-dlp==2026.12.12")
+            install("yt-dlp==$ytDlpVersion")
             install("yt-dlp-ejs==0.9.0")
-            install("pip==26.3.1")
         }
     }
 }

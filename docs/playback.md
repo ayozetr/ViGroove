@@ -49,6 +49,12 @@ counts them towards the limit; `Downloads` knows which ones they are from media3
 `noBackupFilesDir`, because Android empties `cacheDir` whenever it needs room. The one from older versions is moved
 there with a rename, before the cache is opened.
 
+## Keeping yt-dlp alive (Android)
+
+Once a day, and from **Settings → Other**, `YtDlp` asks PyPI for a newer yt-dlp. It checks the SHA-256, unpacks it
+together with the exact `yt-dlp-ejs` it asks for, and `download.py` puts that folder ahead of the bundled one. It is
+pure Python, so nothing is installed. If it does not import, it is deleted and the bundled one is used.
+
 ## Volume normalization
 
 Per-track gain applied through `LoudnessEnhancer`, on top of a configurable base gain. A track whose

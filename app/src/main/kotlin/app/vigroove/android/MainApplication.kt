@@ -72,6 +72,8 @@ import app.vigroove.android.service.AppUpdater
 import app.vigroove.android.service.PlayerService
 import app.vigroove.android.service.RadioLibrary
 import app.vigroove.android.service.ServiceNotifications
+import app.vigroove.android.service.YtDlp
+import app.vigroove.android.service.compareVersions
 import app.vigroove.android.service.downloadState
 import app.vigroove.android.ui.components.BottomSheetMenu
 import app.vigroove.android.ui.components.rememberBottomSheetState
@@ -129,6 +131,7 @@ import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import coil3.util.DebugLogger
+import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.kieronquinn.monetcompat.core.MonetActivityAccessException
@@ -585,7 +588,12 @@ object Dependencies {
         Python.getInstance()
     }
 
-    private val module by lazy { py.getModule("download") }
+    val ytDlp by lazy { YtDlp(application) }
+
+    private val module by lazy {
+        ytDlp.cleanUp()
+        py.getModule("download").also { it.loadYtDlp(ytDlp.installed()) }
+    }
 
     val quickjsPath by lazy {
         File(application.applicationInfo.nativeLibraryDir, "libqjs.so")
@@ -601,12 +609,20 @@ object Dependencies {
         .callAttr("download", quickjsPath.absolutePath, id)
         .toString()
 
-    fun upgradeYoutubeDl(packageName: String = "yt-dlp"): Boolean {
-        val success = runCatching { module.callAttr("upgrade", packageName) }
-            .also { it.exceptionOrNull()?.printStackTrace() }
-            .isSuccess
-        if (!success) Log.e("Python", "Upgrading $packageName resulted in non-zero exit code!")
-        return success
+    /** Busca un yt-dlp más nuevo y lo pone ya. Lanza si no se pudo. */
+    suspend fun upgradeYtDlp() {
+        val updated = ytDlp.update() ?: ytDlp.installed() ?: return
+        check(module.loadYtDlp(updated)) { "yt-dlp ${updated.name} doesn't load" }
+    }
+
+    /** `false` si el descargado no carga: entonces se queda puesto el del APK. */
+    private fun PyObject.loadYtDlp(updated: File?): Boolean {
+        val version = callAttr("load", updated?.absolutePath).toString()
+        Log.i("Python", "Using yt-dlp $version, updated: ${updated?.name}")
+        if (updated == null || compareVersions(version, updated.name) == 0) return true
+
+        updated.deleteRecursively()
+        return false
     }
 
     val credentialManager by lazy { CredentialManager.create(application) }
