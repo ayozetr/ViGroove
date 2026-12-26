@@ -66,7 +66,8 @@ changing anything.
 
 ### Android
 
-Built from this same codebase, gated behind a flag so the desktop build does not need the Android SDK:
+Download the APK from the [releases page](https://github.com/ayozetr/ViGroove/releases). It needs Android 7 or
+later on a 64-bit device. To build it yourself, it is gated behind a flag so the desktop build does not need the Android SDK:
 
 ```bash
 ./gradlew -Pvigroove.enableAndroid=true :app:assembleDebug
@@ -74,6 +75,8 @@ Built from this same codebase, gated behind a flag so the desktop build does not
 
 Add `-Pvigroove.abi=arm64-v8a` for a single-ABI APK, roughly 8 MB smaller. See
 [`docs/packaging-android.md`](./docs/packaging-android.md).
+
+Once installed, every version updates itself from **Settings → About → Check for updates**.
 
 ## Building
 
