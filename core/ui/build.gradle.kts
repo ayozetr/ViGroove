@@ -39,6 +39,7 @@ if (enableAndroid) {
     configure<com.android.build.gradle.LibraryExtension> {
         namespace = "app.vigroove.core.ui"
         compileSdk = 37
+        compileSdkMinor = 1
 
         defaultConfig {
             minSdk = 21

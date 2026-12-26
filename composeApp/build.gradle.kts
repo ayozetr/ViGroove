@@ -44,15 +44,15 @@ kotlin {
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
                 // Parseo JSON en árbol (parseToJsonElement) para los resolvers de import de playlists
                 // (Spotify/Deezer). No necesita el plugin del compilador: no hay clases @Serializable.
-                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
                 implementation(libs.compose.shimmer)
                 implementation(libs.coil.compose)
-                implementation("io.coil-kt.coil3:coil-network-okhttp:3.5.0")
+                implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
                 implementation("uk.co.caprica:vlcj:4.12.1")
                 implementation("net.jthink:jaudiotagger:3.0.1")
                 // MPRIS (D-Bus) para teclas multimedia + control desde el panel de escritorio (Linux).
-                implementation("com.github.hypfvieh:dbus-java-core:5.1.1")
-                implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.1.1")
+                implementation("com.github.hypfvieh:dbus-java-core:5.2.2")
+                implementation("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.2")
             }
         }
 

@@ -18,6 +18,7 @@ android {
 
     namespace = appId
     compileSdk = 37
+    compileSdkMinor = 1
 
     /**
      * ABIs que entran en el APK.
@@ -252,7 +253,7 @@ dependencies {
 
     // Detectar cuándo se reproduce por Android Auto (CarConnection), para el desglose por dispositivo del
     // Grooveback (tiempo en el coche).
-    implementation("androidx.car.app:app:1.4.0")
+    implementation("androidx.car.app:app:1.8.0")
 
     implementation(libs.credentials)
     implementation(libs.credentials.play)
