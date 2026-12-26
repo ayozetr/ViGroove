@@ -35,8 +35,17 @@ object RadioBrowser {
     /** Nombre más largo que esto = spam. Ver [looksLikeSpam]. */
     private const val MAX_SENSIBLE_NAME = 70
 
-    /** Emisoras del mismo host que se admiten en una búsqueda. Ver [looksLikeSpam]. */
+    /** Emisoras del mismo host que se admiten en una búsqueda. Ver [clean]. */
     private const val MAX_PER_HOST = 2
+
+    /**
+     * Alojamientos compartidos: ahí emiten cadenas que no tienen nada que ver entre sí, así que el tope por host
+     * no se les aplica. Con él, de todas las que usan StreamTheWorld (la SER, LOS40, Dial…) solo salían dos.
+     */
+    private val sharedHosts = listOf(
+        "streamtheworld.com", "flumotion.com", "zeno.fm", "radio.co", "radiojar.com", "streamguys1.com",
+        "shoutcast.com", "akamaized.net", "cloudfront.net", "infomaniak.ch"
+    )
 
     private val httpClient by lazy {
         HttpClient(CIO) {
@@ -142,19 +151,21 @@ object RadioBrowser {
      * resultados eran la misma red (rautemusik/breakz) con nombres de 300 caracteres llenos de palabras
      * clave para colarse en todas las búsquedas. Sin esto, una lista de emisoras se llena de basura.
      */
-    private fun List<Station>.clean(): List<Station> {
+    internal fun List<Station>.clean(): List<Station> {
         val perHost = mutableMapOf<String, Int>()
         return asSequence()
             .filter { it.url.isNotBlank() && it.name.isNotBlank() }
             .filterNot { looksLikeSpam(it.name) }
+            // Antes del tope: si no, una emisora repetida gastaba el hueco de otra distinta del mismo host.
+            .distinctBy { it.url.trimEnd('/').lowercase() }
             .filter { station ->
                 // Tope por host: una misma red no puede acaparar la lista aunque cada entrada parezca legítima.
-                val host = station.url.substringAfter("://").substringBefore('/').lowercase()
+                val host = station.url.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+                if (sharedHosts.any { host == it || host.endsWith(".$it") }) return@filter true
                 val count = perHost.getOrDefault(host, 0)
                 perHost[host] = count + 1
                 count < MAX_PER_HOST
             }
-            .distinctBy { it.url.trimEnd('/').lowercase() }
             .toList()
     }
 

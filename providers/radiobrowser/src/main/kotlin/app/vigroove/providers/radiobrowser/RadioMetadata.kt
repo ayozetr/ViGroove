@@ -1,7 +1,13 @@
 package app.vigroove.providers.radiobrowser
 
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.ProtocolException
 import java.net.URI
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
 
 /**
  * Lee los metadatos ICY de un stream de radio: el nombre de la emisora y **lo que está sonando ahora**.
@@ -58,6 +64,14 @@ object RadioMetadata {
     /** Una lista de reproducción son unas líneas; más que esto es que no lo era. */
     private const val MAX_PLAYLIST_BYTES = 64 * 1024
 
+    private const val MAX_REDIRECTS = 5
+    private val redirectCodes = setOf(301, 302, 303, 307, 308)
+
+    /** Entrada de un `.pls`: `File1=http://…`. */
+    private val plsEntry = Regex("""^File\d+\s*=\s*(.+)$""", RegexOption.IGNORE_CASE)
+
+    private val streamTitle = Regex("StreamTitle='(.*?)'(?:;|$)")
+
     /**
      * Comprueba una URL antes de guardarla: si responde y si es audio, y de paso saca nombre y género.
      *
@@ -70,7 +84,7 @@ object RadioMetadata {
             val type = conn.contentType.orEmpty().lowercase()
             val icyName = conn.getHeaderField("icy-name")?.trim()
             Probe(
-                reachable = true,
+                reachable = statusOf(conn) < 400,
                 // Un servidor de radio a veces responde sin content-type; las cabeceras `icy-` ya delatan
                 // que es audio, así que se aceptan como prueba.
                 isAudio = type.startsWith("audio/") || type.contains("mpegurl") || icyName != null,
@@ -114,7 +128,7 @@ object RadioMetadata {
                     if (read < 0) break
                     got += read
                 }
-                parseStreamTitle(String(meta, 0, got, Charsets.UTF_8))
+                parseStreamTitle(decodeIcy(meta.copyOf(got)))
             }
         } finally {
             conn.disconnect()
@@ -142,7 +156,7 @@ object RadioMetadata {
         return runCatching {
             val conn = open(url, PROBE_TIMEOUT_MS)
             try {
-                val body = conn.inputStream.use { it.readNBytes(MAX_PLAYLIST_BYTES) }
+                val body = conn.inputStream.use { readAtMost(it, MAX_PLAYLIST_BYTES) }
                 firstStreamIn(String(body, Charsets.UTF_8)) ?: url
             } finally {
                 conn.disconnect()
@@ -160,25 +174,77 @@ object RadioMetadata {
      * Primera URL reproducible de un `.pls` (`File1=http://…`) o de un `.m3u` (una URL por línea, los
      * comentarios empiezan por `#`).
      */
-    internal fun firstStreamIn(text: String): String? = text.lineSequence()
+    internal fun firstStreamIn(text: String): String? = text.removePrefix("\uFEFF").lineSequence()
         .map { it.trim() }
         .filter { it.isNotEmpty() && !it.startsWith("#") }
-        .mapNotNull { line ->
-            // En un .pls la línea es `File1=<url>`; en un .m3u es la URL pelada.
-            val candidate = if (line.contains('=')) line.substringAfter('=').trim() else line
-            candidate.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-        }
-        .firstOrNull()
+        // La URL pelada se mira ANTES que el `File1=`: muchas llevan un `=` dentro (`?token=…`), y partir por
+        // él las descartaba.
+        .map { line -> if (isHttp(line)) line else plsEntry.find(line)?.groupValues?.get(1).orEmpty() }
+        .firstOrNull(::isHttp)
 
-    /** `StreamTitle='Artista - Título';` -> `Artista - Título`. */
-    internal fun parseStreamTitle(raw: String): String? {
-        val match = Regex("StreamTitle='(.*?)';").find(raw.trimEnd(' '))
-        return match?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+    private fun isHttp(url: String) =
+        url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
+
+    /**
+     * Hasta [limit] bytes de [input]. A mano porque `InputStream.readNBytes` no existe en Android hasta el 13,
+     * y ahí fallaba en silencio: ninguna lista llegaba a resolverse.
+     */
+    internal fun readAtMost(input: InputStream, limit: Int): ByteArray {
+        val buffer = ByteArray(limit)
+        var got = 0
+        while (got < limit) {
+            val read = input.read(buffer, got, limit - got)
+            if (read < 0) break
+            got += read
+        }
+        return buffer.copyOf(got)
     }
 
-    private fun open(url: String, timeout: Int): HttpURLConnection =
-        (URI(url).toURL().openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
+    /**
+     * Texto de un bloque ICY. El protocolo no dice en qué codificación va: lo habitual hoy es UTF-8, pero
+     * muchas emisoras siguen en Latin-1, y leído como UTF-8 cada tilde sale como un rombo.
+     *
+     * Se prueba UTF-8 en estricto porque un texto Latin-1 con tildes casi nunca es UTF-8 válido.
+     */
+    internal fun decodeIcy(bytes: ByteArray): String = try {
+        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+    } catch (expected: CharacterCodingException) {
+        String(bytes, Charset.forName("windows-1252"))
+    }
+
+    /** `StreamTitle='Artista - Título';` -> `Artista - Título`. */
+    internal fun parseStreamTitle(raw: String): String? =
+        streamTitle.find(raw.trimEnd('\u0000'))?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * Abre [url] siguiendo las redirecciones a mano: `HttpURLConnection` no sigue las que cambian de `http` a
+     * `https`, y es justo lo que hacen las emisoras que se han pasado a HTTPS sin retirar la dirección vieja.
+     */
+    private fun open(url: String, timeout: Int): HttpURLConnection {
+        var target = URI(url)
+        repeat(MAX_REDIRECTS + 1) {
+            val conn = connect(target, timeout)
+            val location = if (statusOf(conn) in redirectCodes) conn.getHeaderField("Location") else null
+            if (location == null) return conn
+            conn.disconnect()
+            target = target.resolve(location.trim())
+        }
+        throw IOException("Too many redirects")
+    }
+
+    /**
+     * Código de la respuesta, o -1 si no la encabeza una línea HTTP: los SHOUTcast viejos contestan `ICY 200 OK`,
+     * que Java devuelve como -1 y Android rechaza con una excepción. No por eso están caídos.
+     */
+    private fun statusOf(conn: HttpURLConnection): Int = try {
+        conn.responseCode
+    } catch (expected: ProtocolException) {
+        -1
+    }
+
+    private fun connect(target: URI, timeout: Int): HttpURLConnection =
+        (target.toURL().openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             connectTimeout = timeout
             readTimeout = timeout
             // Sin este User-Agent hay servidores que cortan, y el `Icy-MetaData` es lo que hace que el

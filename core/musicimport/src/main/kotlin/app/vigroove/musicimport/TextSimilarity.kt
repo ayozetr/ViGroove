@@ -27,10 +27,14 @@ internal object TextSimilarity {
         'đ' to 'd'
     )
     private val COMBINING_MARKS = Regex("\\p{Mn}+")
-    private val NON_ALNUM = Regex("[^a-z0-9]+")
+
+    // Letras y números de CUALQUIER alfabeto: con `[^a-z0-9]` un título en cirílico, japonés o árabe quedaba
+    // vacío, puntuaba 0 y no se importaba nunca. `Mc` son las vocales de escrituras como el devanagari, que
+    // van detrás de su consonante y sin las que cada palabra se partiría en trozos.
+    private val NON_ALNUM = Regex("[^\\p{L}\\p{N}\\p{Mc}]+")
     private val SPACES = Regex("\\s+")
 
-    /** Minúsculas, sin acentos ni símbolos: cadena de tokens comparable. */
+    /** Minúsculas, sin acentos ni símbolos, en su propio alfabeto: cadena de tokens comparable. */
     fun slug(text: String): String {
         val folded = buildString { for (c in text) append(LOOKALIKES[c] ?: c) }
         val deaccented = COMBINING_MARKS.replace(Normalizer.normalize(folded, Normalizer.Form.NFKD), "")

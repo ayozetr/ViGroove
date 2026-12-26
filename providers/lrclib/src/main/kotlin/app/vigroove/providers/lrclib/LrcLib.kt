@@ -114,7 +114,7 @@ object LrcLib {
 }
 
 object LrcParser {
-    private val lyricRegex = "^\\[(\\d{2,}):(\\d{2}).(\\d{2,3})](.*)$".toRegex()
+    private val lyricRegex = "^\\[(\\d{2,}):(\\d{2})[.:](\\d{2,3})](.*)$".toRegex()
     private val metadataRegex = "^\\[(.+?):(.*?)]$".toRegex()
 
     sealed interface Line {
@@ -148,7 +148,8 @@ object LrcParser {
         raw: String,
         logging: Boolean = false
     ) = raw.lines().mapNotNull { line ->
-        line.substringBefore('#').trim().takeIf { it.isNotBlank() }
+        // `#` solo es comentario al principio de la línea: dentro de la letra es texto ("We're #1").
+        line.trim().takeIf { it.isNotBlank() && !it.startsWith('#') }
     }.map { line ->
         runCatching {
             val results = lyricRegex.find(line)?.groups ?: error("Invalid lyric")

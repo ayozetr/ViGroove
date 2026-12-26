@@ -42,7 +42,7 @@ private suspend fun Innertube.tryContexts(
             }.body<PlayerResponse>().also { logger.info("Got $it") }
         }
             ?.getOrNull()
-            ?.takeIf { checkIsValid && it.isValid }
+            ?.takeIf { !checkIsValid || it.isValid }
             ?.let {
                 return it.copy(
                     cpn = cpn,

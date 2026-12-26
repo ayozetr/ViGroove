@@ -106,4 +106,4 @@ fun MusicTwoRowItemRenderer.toNewReleaseAlbumPage() = Innertube.AlbumItem(
     },
     year = subtitle?.runs?.lastOrNull()?.text,
     thumbnail = thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails?.firstOrNull()
-)
+).takeIf { it.info?.endpoint?.browseId != null }

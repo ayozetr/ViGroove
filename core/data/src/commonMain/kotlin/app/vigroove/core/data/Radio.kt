@@ -73,30 +73,6 @@ fun parseStationLines(
     .toList()
 
 /**
- * `icy-name` genéricos que valen menos que el host de la URL: los pone el software de streaming por
- * defecto y el operador nunca los cambia. Comprobado en vivo con Rumberos FM ("My Station name").
- */
-private val GENERIC_STATION_NAMES = setOf(
-    "my station name",
-    "no name",
-    "unnamed station",
-    "unspecified name",
-    "shoutcast server",
-    "icecast server",
-    "stream",
-    "default"
-)
-
-/** ¿Sirve de algo este `icy-name`, o es el que trae el servidor de fábrica? */
-fun isUsefulStationName(name: String?): Boolean =
-    !name.isNullOrBlank() && name.trim().lowercase() !in GENERIC_STATION_NAMES
-
-/** `StreamTitle='Artista - Título';` -> `Artista - Título`. */
-fun parseStreamTitle(raw: String): String? =
-    Regex("StreamTitle='(.*?)';").find(raw.trimEnd(' '))
-        ?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
-
-/**
  * Emisora venida de un directorio online.
  *
  * [directoryId] guarda el identificador de origen: hace falta para avisar al directorio de que la emisora

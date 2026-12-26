@@ -1,7 +1,6 @@
 package app.vigroove.providers.deezer.requests
 
 import app.vigroove.providers.deezer.Deezer
-import app.vigroove.providers.utils.runCatchingCancellable
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -21,24 +20,23 @@ private val artistImageCache = lruCache<String, String>(512)
 suspend fun Deezer.artistImage(name: String?): String? {
     val query = name?.trim().orEmpty()
     if (query.isBlank()) return null
-    artistImageCache[query]?.let { return it.ifEmpty { null } }
-
-    val image = runCatchingCancellable {
+    return artistImageCache.cachedLookup(query) {
         httpClient.get("/search/artist") {
             parameter("limit", 1)
             parameter("q", query)
         }.body<ArtistSearchResponse>()
+            .also { it.error.throwIfPresent() }
             .data.firstOrNull()
             ?.pictureXl
             ?.takeIf { it.isNotBlank() }
-    }?.getOrNull()
-
-    artistImageCache[query] = image.orEmpty()
-    return image
+    }
 }
 
 @Serializable
-private data class ArtistSearchResponse(val data: List<Artist> = emptyList())
+private data class ArtistSearchResponse(
+    val data: List<Artist> = emptyList(),
+    val error: DeezerError? = null
+)
 
 @Serializable
 private data class Artist(

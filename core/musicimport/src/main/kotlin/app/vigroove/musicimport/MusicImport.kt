@@ -128,8 +128,24 @@ object MusicImport {
 
     fun isSupported(url: String) = detectSource(url) != null
 
+    /**
+     * La URL lista para descargar: siempre con esquema y siempre HTTPS.
+     *
+     * Los patrones aceptan enlaces pegados sin `https://`, pero la página de Apple se pide con la URL tal
+     * cual, y sin esquema el cliente la toma por una ruta relativa y la busca en localhost.
+     */
+    internal fun canonicalUrl(url: String): String {
+        val trimmed = url.trim()
+        return when {
+            trimmed.startsWith("spotify:", ignoreCase = true) -> trimmed
+            trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+            trimmed.startsWith("http://", ignoreCase = true) -> "https://" + trimmed.substring("http://".length)
+            else -> "https://$trimmed"
+        }
+    }
+
     /** Resuelve la URL a su lista de temas. **Bloqueante**: llamar desde `Dispatchers.IO`. */
-    fun resolve(url: String): ImportInfo = url.trim().let { u ->
+    fun resolve(url: String): ImportInfo = canonicalUrl(url).let { u ->
         when (detectSource(u)) {
             MusicSource.Spotify -> resolveSpotify(u)
 
@@ -170,18 +186,18 @@ object MusicImport {
     // Bloqueante a propósito (runBlocking): todo MusicImport es síncrono y se invoca desde Dispatchers.IO,
     // así que se mantiene la firma en vez de propagar `suspend` por todo el scraping. Ktor GET + body.
     private fun httpGet(url: String, headers: Map<String, String> = emptyMap()): String = runBlocking {
-        val resp = try {
-            http.get(url) {
+        // El cuerpo se lee dentro del `try`: la conexión también se puede cortar a mitad de la página.
+        val (status, body) = try {
+            val resp = http.get(url) {
                 header("User-Agent", USER_AGENT)
                 headers.forEach { (k, v) -> header(k, v) }
             }
+            resp.status.value to resp.bodyAsText()
         } catch (e: Exception) {
             throw MusicImportException("Could not reach the music service: ${e.message}")
         }
-        if (resp.status.value !in 200..299) {
-            throw MusicImportException("The music service answered ${resp.status.value}.")
-        }
-        resp.bodyAsText()
+        if (status !in 200..299) throw MusicImportException("The music service answered $status.")
+        body
     }
 
     private fun getJson(url: String, headers: Map<String, String> = emptyMap()): JsonElement =

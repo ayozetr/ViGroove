@@ -1,7 +1,6 @@
 package app.vigroove.providers.deezer.requests
 
 import app.vigroove.providers.deezer.Deezer
-import app.vigroove.providers.utils.runCatchingCancellable
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -9,7 +8,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // Caché en memoria por (artista|título): evita repetir la búsqueda al navegar A→B→A y protege del rate-limit
-// de la API keyless (que al superar cuota devuelve HTTP 200 con `{"error":...}` → resultado vacío silencioso).
+// de la API keyless.
 // "" = ya se buscó y no había nada (para no reintentar en bucle).
 private val coverCache = lruCache<String, String>(512)
 
@@ -25,13 +24,11 @@ suspend fun Deezer.highResCover(artist: String?, title: String?): String? {
     val cleanTitle = title?.trim().orEmpty()
     if (cleanTitle.isBlank()) return null
     val query = "${artist?.trim().orEmpty()} $cleanTitle".trim()
-    coverCache[query]?.let { return it.ifEmpty { null } }
-
-    val cover = runCatchingCancellable {
+    return coverCache.cachedLookup(query) {
         httpClient.get("/search") {
             parameter("limit", 15)
             parameter("q", query)
-        }.body<CoverSearch>().data
+        }.body<CoverSearch>().also { it.error.throwIfPresent() }.data
             .asSequence()
             .filter { it.album?.coverXl?.isNotBlank() == true }
             .filter { Matching.artistMatches(artist, it.artist?.name) }
@@ -44,14 +41,14 @@ suspend fun Deezer.highResCover(artist: String?, title: String?): String? {
             .filter { Matching.titleScore(cleanTitle, it.title) >= 0.5 }
             .maxByOrNull { Matching.titleScore(cleanTitle, it.title) }
             ?.album?.coverXl
-    }?.getOrNull()
-
-    coverCache[query] = cover.orEmpty()
-    return cover
+    }
 }
 
 @Serializable
-private data class CoverSearch(val data: List<CoverTrack> = emptyList())
+private data class CoverSearch(
+    val data: List<CoverTrack> = emptyList(),
+    val error: DeezerError? = null
+)
 
 @Serializable
 private data class CoverTrack(

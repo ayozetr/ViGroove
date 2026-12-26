@@ -12,40 +12,34 @@ import app.vigroove.providers.utils.runCatchingCancellable
 import io.ktor.client.call.body
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
-import kotlinx.coroutines.currentCoroutineContext
 
 suspend fun Innertube.artistPage(body: BrowseBody) = runCatchingCancellable {
-    val ctx = currentCoroutineContext()
     val response = client.post(BROWSE) {
         setBody(body)
         mask("contents,header")
     }.body<BrowseResponse>()
 
-    val responseNoLang by lazy {
-        CoroutineScope(ctx).async(start = CoroutineStart.LAZY) {
-            client.post(BROWSE) {
-                setBody(body.copy(context = Context.DefaultWebNoLang))
-                mask("contents,header")
-            }.body<BrowseResponse>()
-        }
-    }
+    // Se pide solo si hace falta y como llamada normal: en un `async` colgado del Job de quien llama, un fallo
+    // de red cancelaba a ese Job y tumbaba la app, sin pasar por este `runCatchingCancellable`.
+    var cachedNoLang: BrowseResponse? = null
+    suspend fun responseNoLang() = cachedNoLang ?: client.post(BROWSE) {
+        setBody(body.copy(context = Context.DefaultWebNoLang))
+        mask("contents,header")
+    }.body<BrowseResponse>().also { cachedNoLang = it }
 
     suspend fun findSectionByTitle(text: String) = response
         .contents
         ?.singleColumnBrowseResultsRenderer
         ?.tabs
-        ?.get(0)
+        ?.firstOrNull()
         ?.tabRenderer
         ?.content
         ?.sectionListRenderer
-        ?.findSectionByTitle(text) ?: responseNoLang.await()
+        ?.findSectionByTitle(text) ?: responseNoLang()
         .contents
         ?.singleColumnBrowseResultsRenderer
         ?.tabs
-        ?.get(0)
+        ?.firstOrNull()
         ?.tabRenderer
         ?.content
         ?.sectionListRenderer

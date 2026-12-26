@@ -46,7 +46,8 @@ suspend fun Innertube.nextPage(body: NextBody): Result<Innertube.NextPage>? =
                 ?.navigationEndpoint
                 ?.watchPlaylistEndpoint
 
-            if (endpoint != null) return nextPage(
+            // Sin `playlistId` la petición saldría idéntica a esta y se repetiría sin fin.
+            if (endpoint?.playlistId != null) return nextPage(
                 body.copy(
                     playlistId = endpoint.playlistId,
                     params = endpoint.params

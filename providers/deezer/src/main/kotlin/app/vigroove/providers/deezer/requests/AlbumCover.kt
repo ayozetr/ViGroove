@@ -1,7 +1,6 @@
 package app.vigroove.providers.deezer.requests
 
 import app.vigroove.providers.deezer.Deezer
-import app.vigroove.providers.utils.runCatchingCancellable
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -24,13 +23,11 @@ suspend fun Deezer.albumCover(artist: String?, title: String?): String? {
     val cleanTitle = title?.trim().orEmpty()
     if (cleanTitle.isBlank()) return null
     val query = "${artist?.trim().orEmpty()} $cleanTitle".trim()
-    albumCoverCache[query]?.let { return it.ifEmpty { null } }
-
-    val cover = runCatchingCancellable {
+    return albumCoverCache.cachedLookup(query) {
         httpClient.get("/search/album") {
             parameter("limit", 15)
             parameter("q", query)
-        }.body<AlbumSearch>().data
+        }.body<AlbumSearch>().also { it.error.throwIfPresent() }.data
             .asSequence()
             .filter { it.coverXl?.isNotBlank() == true }
             .filterNot { Matching.hasUnwantedMarker(it.title, cleanTitle) }
@@ -40,14 +37,14 @@ suspend fun Deezer.albumCover(artist: String?, title: String?): String? {
                     if (Matching.artistMatches(artist, it.artist?.name)) 1.0 else 0.0
             }
             ?.coverXl
-    }?.getOrNull()
-
-    albumCoverCache[query] = cover.orEmpty()
-    return cover
+    }
 }
 
 @Serializable
-private data class AlbumSearch(val data: List<AlbumResult> = emptyList())
+private data class AlbumSearch(
+    val data: List<AlbumResult> = emptyList(),
+    val error: DeezerError? = null
+)
 
 @Serializable
 private data class AlbumResult(

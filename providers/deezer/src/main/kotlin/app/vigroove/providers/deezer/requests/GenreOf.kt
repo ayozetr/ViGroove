@@ -1,7 +1,6 @@
 package app.vigroove.providers.deezer.requests
 
 import app.vigroove.providers.deezer.Deezer
-import app.vigroove.providers.utils.runCatchingCancellable
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -20,24 +19,26 @@ suspend fun Deezer.genreOf(artist: String?, title: String?): String? {
     val cleanTitle = title?.trim().orEmpty()
     if (cleanTitle.isBlank()) return null
     val key = "${artist?.trim().orEmpty()}|$cleanTitle"
-    genreCache[key]?.let { return it.ifEmpty { null } }
-
-    val genre = runCatchingCancellable {
+    return genreCache.cachedLookup(key) {
         val albumId = httpClient.get("/search") {
             parameter("limit", 1)
             parameter("q", "${artist?.trim().orEmpty()} $cleanTitle".trim())
-        }.body<GenreSearch>().data.firstOrNull()?.album?.id ?: return@runCatchingCancellable null
+        }.body<GenreSearch>()
+            .also { it.error.throwIfPresent() }
+            .data.firstOrNull()?.album?.id ?: return@cachedLookup null
 
-        httpClient.get("/album/$albumId").body<GenreAlbum>().genres?.data?.firstOrNull()?.name
+        httpClient.get("/album/$albumId").body<GenreAlbum>()
+            .also { it.error.throwIfPresent() }
+            .genres?.data?.firstOrNull()?.name
             ?.takeIf { it.isNotBlank() }
-    }?.getOrNull()
-
-    genreCache[key] = genre.orEmpty()
-    return genre
+    }
 }
 
 @Serializable
-private data class GenreSearch(val data: List<GenreTrack> = emptyList())
+private data class GenreSearch(
+    val data: List<GenreTrack> = emptyList(),
+    val error: DeezerError? = null
+)
 
 @Serializable
 private data class GenreTrack(val album: GenreAlbumRef? = null)
@@ -46,7 +47,10 @@ private data class GenreTrack(val album: GenreAlbumRef? = null)
 private data class GenreAlbumRef(val id: Long? = null)
 
 @Serializable
-private data class GenreAlbum(val genres: GenreList? = null)
+private data class GenreAlbum(
+    val genres: GenreList? = null,
+    val error: DeezerError? = null
+)
 
 @Serializable
 private data class GenreList(val data: List<GenreName> = emptyList())
