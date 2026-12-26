@@ -3,6 +3,7 @@ package app.vigroove.player
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,9 +29,10 @@ import androidx.compose.ui.unit.dp
 import app.vigroove.android.utils.align
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
-import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.synchronized_lyrics_not_available
+import app.vigroove.core.data.isRadio
+import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.desktop.data.Database
 import app.vigroove.desktop.data.PlayerPreferences
 import app.vigroove.providers.kugou.KuGou
@@ -46,7 +48,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import androidx.compose.foundation.layout.BoxWithConstraints
 
 private sealed interface LyricsState {
     data object Loading : LyricsState
@@ -139,13 +140,27 @@ fun Lyrics(
     val current = item ?: return
     val position by controller.positionMs.collectAsState()
 
-    var state by remember(current.id) { mutableStateOf<LyricsState>(LyricsState.Loading) }
+    // En una radio la búsqueda va con lo que SUENA, no con el nombre de la emisora: pedirle a LRCLIB la
+    // letra de "Rock FM" no devuelve nada nunca. El texto ICY viene como "Artista - Título", así que se
+    // parte por el primer " - "; sin guion se manda entero como título, que es peor pista pero mejor que
+    // repartir por donde no toca.
+    val liveTitle by RadioNowPlaying.title.collectAsState()
+    val live = if (current.id.isRadio()) liveTitle?.trim()?.takeIf { it.isNotEmpty() } else null
+    val liveParts = live?.split(" - ", limit = 2)
+    val searchArtist = liveParts?.getOrNull(0)?.trim()?.takeIf { liveParts.size > 1 } ?: current.artist
+    val searchTitle = liveParts?.let { if (it.size > 1) it[1] else it[0] }?.trim() ?: current.title
+
+    // La clave incluye el título en vivo: el id de una radio NO cambia al cambiar de canción, así que sin
+    // esto la letra se quedaba clavada en el primer tema durante toda la emisión.
+    val lyricsKey = current.id + (live?.let { "|$it" } ?: "")
+
+    var state by remember(lyricsKey) { mutableStateOf<LyricsState>(LyricsState.Loading) }
     // Fuerza una re-descarga ignorando la caché (lo dispara "Re-descargar" y "Elegir de LRCLIB").
-    var reloadToken by remember(current.id) { mutableStateOf(0) }
+    var reloadToken by remember(lyricsKey) { mutableStateOf(0) }
     val cached by remember(current.id) { Database.lyrics(current.id) }.collectAsState(initial = null)
     val showSynced = PlayerPreferences.isShowingSynchronizedLyrics
 
-    LaunchedEffect(current.id, reloadToken) {
+    LaunchedEffect(lyricsKey, reloadToken) {
         state = LyricsState.Loading
         // 0) Tema local: la letra del propio disco manda (`.lrc` hermano o incrustada en el tag). No se
         //    cachea en BD a propósito: el fichero es la fuente de verdad y así se recoge al editarlo.
@@ -169,13 +184,23 @@ fun Lyrics(
         //    guarda, así que la próxima reproducción la vuelve a buscar (si la publican después, aparecerá).
         val (synced, plain) = runCatching {
             fetchLyrics(
-                artist = current.artist.orEmpty(),
-                title = current.title.orEmpty(),
+                artist = searchArtist.orEmpty(),
+                title = searchTitle.orEmpty(),
+                // Un directo no trae `durationText`, así que esto da `ZERO` y LRCLIB elige por parecido de
+                // título en vez de por duración exacta (ver `bestMatchingFor`). Es justo lo que hace falta:
+                // no sabemos cuánto dura el tema que está sonando.
                 duration = parseDurationText(current.durationText)
             )
         }.getOrNull() ?: (null to null)
 
         if (synced != null || plain != null) {
+            // Igual que en el móvil: la de una RADIO no se guarda. Su id es el de la emisora y no cambia
+            // de canción a canción, así que la letra de un tema se quedaría pegada a "Rock FM" y saldría
+            // encima de todo lo que sonara después.
+            if (current.id.isRadio()) {
+                state = LyricsState.Loaded(synced = synced, plain = plain)
+                return@LaunchedEffect
+            }
             Database.upsertLyrics(
                 app.vigroove.core.database.models.Lyrics(
                     songId = current.id,
@@ -220,8 +245,13 @@ fun Lyrics(
 
             is LyricsState.Loaded -> {
                 // El toggle manda, pero si la versión pedida no existe se usa la otra (mejor enseñar algo).
-                val syncedLines = remember(s.synced, showSynced) {
-                    if (showSynced) s.synced?.let { syncedLines(it) } else null
+                // En una radio NUNCA se sincroniza. La posición del reproductor en un directo es el tiempo
+                // que llevas conectado, no el punto de la canción, así que las marcas de tiempo señalan
+                // cualquier cosa; y peor: pulsando una línea se saltaba en el stream, lo que te saca de la
+                // emisión y ya no hay forma de volver al directo. Se enseña el texto plano, que sí sirve.
+                val live = current.id.isRadio()
+                val syncedLines = remember(s.synced, showSynced, live) {
+                    if (showSynced && !live) s.synced?.let { syncedLines(it) } else null
                 }
                 val plainText = remember(s, showSynced, syncedLines) {
                     if (syncedLines != null) null else s.plain ?: s.synced

@@ -108,6 +108,27 @@ object LibraryPreferences : PreferencesHolder(FilePreferencesStorage("library"))
     var fetchLocalCovers by boolean(true)
 }
 
+/** Emisoras de radio. La lista vive en `radios.tsv`; aquí solo van sus ajustes. */
+object RadioPreferences : PreferencesHolder(FilePreferencesStorage("radio")) {
+    /**
+     * Buscar la carátula del tema que suena en directo.
+     *
+     * Apagable porque implica contarle a Deezer lo que estás escuchando en cada cambio de canción — el
+     * mismo compromiso que `fetchLocalCovers`, y por eso se decide igual: a la vista y en manos del
+     * usuario. Con esto apagado se sigue viendo el TÍTULO (eso sale del propio stream, no de terceros);
+     * lo único que se pierde es la portada.
+     */
+    var fetchLiveCovers by boolean(true)
+
+    /**
+     * Emisoras en rejilla (con portada) o en lista.
+     *
+     * Empieza en LISTA, al revés que otras pantallas: una emisora sin `favicon` en el directorio solo tiene
+     * el cuadro con su inicial, y una rejilla de iniciales dice bastante menos que una lista de nombres.
+     */
+    var asGrid by boolean(false)
+}
+
 /** Discord Rich Presence (persistido en `~/.config/ViGroove/discord.properties`). El Client ID es fijo (en `DiscordRpc`). */
 /**
  * Control sobre los datos que la app registra de ti. Los tres "pause" existen en el original

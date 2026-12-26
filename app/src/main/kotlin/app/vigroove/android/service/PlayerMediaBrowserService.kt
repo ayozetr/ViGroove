@@ -20,18 +20,20 @@ import app.vigroove.android.models.Song
 import app.vigroove.android.models.SongWithContentLength
 import app.vigroove.android.preferences.DataPreferences
 import app.vigroove.android.preferences.OrderPreferences
+import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.asMediaItem
 import app.vigroove.android.utils.forcePlayAtIndex
 import app.vigroove.android.utils.forceSeekToNext
 import app.vigroove.android.utils.forceSeekToPrevious
 import app.vigroove.android.utils.intent
-import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.thumbnail
+import app.vigroove.core.data.RadioStation
 import app.vigroove.core.data.utils.CallValidator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.cancellable
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -88,6 +90,27 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     override fun onCreate() {
         super.onCreate()
         bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
+
+        // El coche tiene que enterarse de los cambios en la lista de emisoras, y hay dos motivos:
+        //
+        //  1. La lista se carga del fichero en IO, así que Auto puede pedir la raíz ANTES de que esté
+        //     lista y no ver la carpeta "Radio". Sin este aviso, no la vería en toda la sesión.
+        //  2. Añadir o borrar una emisora desde el móvil con el coche conectado tiene que reflejarse allí.
+        //
+        // Se notifica la RAÍZ además de la carpeta porque la carpeta solo existe cuando hay emisoras: al
+        // añadir la primera, lo que cambia es la raíz.
+        coroutineScope.launch {
+            RadioLibrary.stations
+                .map { it.size }
+                .distinctUntilChanged()
+                .drop(1) // el valor inicial ya se sirve en la primera consulta; avisar de él sería en balde
+                .collect {
+                    runCatching {
+                        notifyChildrenChanged(MediaId.ROOT.id)
+                        notifyChildrenChanged(MediaId.RADIO.id)
+                    }
+                }
+        }
     }
 
     override fun onServiceConnected(className: ComponentName, service: IBinder) {
@@ -147,7 +170,11 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                     songsBrowserMediaItem,
                     playlistsBrowserMediaItem,
                     albumsBrowserMediaItem
-                )
+                ).apply {
+                    // La carpeta de radio solo aparece si hay emisoras: una carpeta vacía en el coche es
+                    // un callejón sin salida, y ahí no se puede añadir ninguna.
+                    if (RadioLibrary.stations.value.isNotEmpty()) add(radioBrowserMediaItem)
+                }
 
                 MediaId.SONGS ->
                     Database
@@ -181,6 +208,13 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                         .map { it.asBrowserMediaItem }
                         .toMutableList()
 
+                // Las emisoras salen de la lista en memoria, no de Room: no hay consulta que esperar, así
+                // que la carpeta abre al instante en el coche.
+                MediaId.RADIO ->
+                    RadioLibrary.stations.value
+                        .map { it.asBrowserMediaItem }
+                        .toMutableList()
+
                 else -> mutableListOf()
             }
         )
@@ -199,6 +233,33 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setMediaId(MediaId.SHUFFLE.id)
                 .setTitle(getString(R.string.shuffle))
                 .setIconUri(uriFor(R.drawable.shuffle))
+                .build(),
+            BrowserMediaItem.FLAG_PLAYABLE
+        )
+
+    private val radioBrowserMediaItem
+        inline get() = BrowserMediaItem(
+            BrowserMediaDescription.Builder()
+                .setMediaId(MediaId.RADIO.id)
+                .setTitle(getString(R.string.radio))
+                .setIconUri(uriFor(R.drawable.radio))
+                .build(),
+            BrowserMediaItem.FLAG_BROWSABLE
+        )
+
+    /**
+     * Una emisora en el navegador del coche.
+     *
+     * El id de navegación lleva el **UUID** de la emisora, no su URL: `onPlayFromMediaId` parte el id por
+     * `/` y una URL está llena de barras, así que el reparto saldría mal a la primera.
+     */
+    private val RadioStation.asBrowserMediaItem
+        inline get() = BrowserMediaItem(
+            BrowserMediaDescription.Builder()
+                .setMediaId((MediaId.RADIO / id).id)
+                .setTitle(name)
+                .setSubtitle(tags)
+                .setIconUri(imageUrl?.toUri())
                 .build(),
             BrowserMediaItem.FLAG_PLAYABLE
         )
@@ -381,6 +442,21 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             val data = mediaId?.split('/') ?: return
             var index = 0
 
+            // Radio: va por su lado porque una emisora NO es un `Song` (el resto del `when` acaba en
+            // `map(Song::asMediaItem)`). Se pone la lista entera en la cola para que "siguiente" en el
+            // volante salte de emisora en emisora, que es lo que se espera conduciendo.
+            if (data.getOrNull(0)?.let { MediaId(it) } == MediaId.RADIO) {
+                val stations = RadioLibrary.stations.value
+                val stationIndex = data.getOrNull(1)?.let { id -> stations.indexOfFirst { it.id == id } }
+                    ?.takeIf { it >= 0 } ?: 0
+                if (stations.isEmpty()) return
+                val items = stations.map { it.asMediaItem() }
+                coroutineScope.launch(Dispatchers.Main) {
+                    binder.player.forcePlayAtIndex(items, stationIndex)
+                }
+                return
+            }
+
             coroutineScope.launch {
                 val mediaItems = when (data.getOrNull(0)?.let { MediaId(it) }) {
                     MediaId.SHUFFLE -> lastSongs
@@ -469,6 +545,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             val OFFLINE = MediaId("offline")
             val TOP = MediaId("top")
             val LOCAL = MediaId("local")
+            val RADIO = MediaId("radio")
             val SHUFFLE = MediaId("shuffle")
         }
 

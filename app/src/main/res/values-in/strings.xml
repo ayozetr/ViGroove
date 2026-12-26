@@ -436,4 +436,20 @@
     <string name="yt_dlp_success">yt-dlp berhasil diperbarui</string>
     <string name="yt_dlp_fail">Gagal memperbarui yt-dlp</string>
     <string name="upgrade_yt_dlp">Perbarui yt-dlp</string>
+    <string name="radio">Radio</string>
+    <string name="no_stations">Belum ada stasiun. Cari di direktori atau tempel URL stream.</string>
+    <string name="mark_as_favorite">Tandai sebagai favorit</string>
+    <string name="unmark_as_favorite">Hapus dari favorit</string>
+    <string name="edit_station">Edit stasiun</string>
+    <string name="station_name">Nama stasiun</string>
+    <string name="station_image_url">URL gambar sampul (opsional)</string>
+    <string name="copy_stream_url">Salin URL stream</string>
+    <string name="copied_to_clipboard">Disalin ke papan klip</string>
+    <string name="format_delete_station_confirm">Hapus \u0022%1$s\u0022 dari stasiunmu?</string>
+    <string name="paste_many_urls">Tempel satu URL stream per baris</string>
+    <string name="search_stations">Cari stasiun</string>
+    <string name="no_directory_results">Stasiun tidak ditemukan. Kalau punyamu tidak ada, tambahkan lewat URL.</string>
+    <string name="format_error_response_code">Stasiun menjawab %1$d</string>
+    <string name="error_unsupported_stream">Format stream ini tidak didukung</string>
+    <string name="format_error_detail">Pemutaran gagal: %1$s</string>
 </resources>

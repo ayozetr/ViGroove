@@ -439,4 +439,20 @@
     <string name="yt_dlp_success">yt-dlp uuendati</string>
     <string name="yt_dlp_fail">yt-dlp uuendamine ebaõnnestus</string>
     <string name="upgrade_yt_dlp">Uuenda yt-dlp</string>
+    <string name="radio">Raadio</string>
+    <string name="no_stations">Jaamu pole veel. Otsi kataloogist või kleebi voo URL.</string>
+    <string name="mark_as_favorite">Märgi lemmikuks</string>
+    <string name="unmark_as_favorite">Eemalda lemmikutest</string>
+    <string name="edit_station">Muuda jaama</string>
+    <string name="station_name">Jaama nimi</string>
+    <string name="station_image_url">Kaanepildi URL (valikuline)</string>
+    <string name="copy_stream_url">Kopeeri voo URL</string>
+    <string name="copied_to_clipboard">Kopeeritud lõikelauale</string>
+    <string name="format_delete_station_confirm">Kas kustutada \u0022%1$s\u0022 sinu jaamade seast?</string>
+    <string name="paste_many_urls">Kleebi üks voo URL rea kohta</string>
+    <string name="search_stations">Otsi jaamu</string>
+    <string name="no_directory_results">Jaamu ei leitud. Kui sinu oma pole loendis, lisa see URL-i kaudu.</string>
+    <string name="format_error_response_code">Jaam vastas %1$d</string>
+    <string name="error_unsupported_stream">See voovorming ei ole toetatud</string>
+    <string name="format_error_detail">Esitus ebaõnnestus: %1$s</string>
 </resources>

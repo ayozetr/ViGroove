@@ -442,4 +442,20 @@
     </plurals>
     <string name="retry">Reintentar</string>
     <string name="no_quick_picks">No se pudieron cargar las selecciones rápidas</string>
+    <string name="radio">Radio</string>
+    <string name="no_stations">Todavía no hay emisoras. Busca en el directorio o pega la URL de un stream.</string>
+    <string name="mark_as_favorite">Marcar como favorita</string>
+    <string name="unmark_as_favorite">Quitar de favoritas</string>
+    <string name="edit_station">Editar emisora</string>
+    <string name="station_name">Nombre de la emisora</string>
+    <string name="station_image_url">URL de la carátula (opcional)</string>
+    <string name="copy_stream_url">Copiar la URL del stream</string>
+    <string name="copied_to_clipboard">Copiado al portapapeles</string>
+    <string name="format_delete_station_confirm">¿Borrar \u0022%1$s\u0022 de tus emisoras?</string>
+    <string name="paste_many_urls">Pega la URL de un stream por línea</string>
+    <string name="search_stations">Buscar emisoras</string>
+    <string name="no_directory_results">No se encontraron emisoras. Si la tuya no está, añádela por URL.</string>
+    <string name="format_error_response_code">La emisora respondió %1$d</string>
+    <string name="error_unsupported_stream">Este formato de stream no es compatible</string>
+    <string name="format_error_detail">Falló la reproducción: %1$s</string>
 </resources>

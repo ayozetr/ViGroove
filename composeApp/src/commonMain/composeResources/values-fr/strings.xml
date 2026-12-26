@@ -429,4 +429,25 @@
     <string name="yt_dlp_success">yt-dlp a été mis à jour</string>
     <string name="yt_dlp_fail">Échec de la mise à jour de yt-dlp</string>
     <string name="upgrade_yt_dlp">Mettre à jour yt-dlp</string>
+    <string name="live">EN DIRECT</string>
+    <string name="fetch_live_covers">Pochettes pour la radio</string>
+    <string name="fetch_live_covers_description">Cherche la pochette du titre que la station est en train de diffuser. Le titre s\u0027affiche même sans ça : il vient du flux lui-même.</string>
+    <string name="radio">Radio</string>
+    <string name="add_station">Ajouter une station</string>
+    <string name="station_url">URL du flux</string>
+    <string name="station_name">Nom (facultatif)</string>
+    <string name="station_image">URL de l\u0027image (facultatif)</string>
+    <string name="paste_many_urls">Ou colle une URL par ligne</string>
+    <string name="search_stations">Rechercher des stations</string>
+    <string name="add_station_manually">Ajouter par URL</string>
+    <string name="no_directory_results">Aucune station trouvée. Si la tienne n\u0027y est pas, ajoute-la par URL.</string>
+    <string name="edit_station">Modifier la station</string>
+    <string name="remove_station">Retirer la station</string>
+    <string name="mark_as_favorite">Marquer comme favorite</string>
+    <string name="unmark_as_favorite">Retirer des favorites</string>
+    <string name="copy_stream_url">Copier l\u0027URL du flux</string>
+    <string name="format_delete_station_confirm">Retirer \u0022%1$s\u0022 de tes stations ?</string>
+    <string name="no_stations">Aucune station pour le moment. Cherche dans l\u0027annuaire ou colle l\u0027URL d\u0027un flux.</string>
+    <string name="format_stations_added">%1$s ajoutées</string>
+    <string name="station_unreachable">Cette URL n\u0027a pas répondu. L\u0027ajouter quand même ?</string>
 </resources>

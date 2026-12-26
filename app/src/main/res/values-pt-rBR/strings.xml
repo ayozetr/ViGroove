@@ -442,4 +442,20 @@
     <string name="yt_dlp_success">O yt-dlp foi atualizado</string>
     <string name="yt_dlp_fail">Falha ao atualizar o yt-dlp</string>
     <string name="upgrade_yt_dlp">Atualizar o yt-dlp</string>
+    <string name="radio">Rádio</string>
+    <string name="no_stations">Ainda não há estações. Busque no diretório ou cole a URL de um stream.</string>
+    <string name="mark_as_favorite">Marcar como favorita</string>
+    <string name="unmark_as_favorite">Remover dos favoritos</string>
+    <string name="edit_station">Editar estação</string>
+    <string name="station_name">Nome da estação</string>
+    <string name="station_image_url">URL da capa (opcional)</string>
+    <string name="copy_stream_url">Copiar a URL do stream</string>
+    <string name="copied_to_clipboard">Copiado para a área de transferência</string>
+    <string name="format_delete_station_confirm">Excluir \u0022%1$s\u0022 das suas estações?</string>
+    <string name="paste_many_urls">Cole uma URL de stream por linha</string>
+    <string name="search_stations">Buscar estações</string>
+    <string name="no_directory_results">Nenhuma estação encontrada. Se a sua não estiver na lista, adicione por URL.</string>
+    <string name="format_error_response_code">A estação respondeu %1$d</string>
+    <string name="error_unsupported_stream">Este formato de stream não é compatível</string>
+    <string name="format_error_detail">Falha na reprodução: %1$s</string>
 </resources>

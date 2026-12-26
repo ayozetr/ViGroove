@@ -49,6 +49,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
+import androidx.media3.common.ParserException
+import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import app.vigroove.android.Database
 import app.vigroove.android.LocalPlayerServiceBinder
 import app.vigroove.android.R
@@ -66,6 +69,7 @@ import app.vigroove.android.utils.forceSeekToPrevious
 import app.vigroove.android.utils.isInPip
 import app.vigroove.android.utils.thumbnail
 import app.vigroove.android.utils.windowState
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.px
@@ -73,8 +77,12 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.nio.channels.UnresolvedAddressException
+
+/** Tope del texto crudo de una excepción en pantalla: lo justo para identificarla, no una traza. */
+private const val MAX_ERROR_DETAIL = 120
 
 @Composable
 fun Thumbnail(
@@ -185,8 +193,14 @@ fun Thumbnail(
             // Se resuelve la mejor portada con CoverArt: si la propia del tema es reescalable (YouTube
             // Music) esa gana; Deezer (1000×1000) solo entra si la propia es una miniatura cruda no
             // reescalable — así no se pisa la carátula correcta con la de un recopilatorio ajeno.
-            var cover by remember(currentWindow.mediaItem.mediaId) { mutableStateOf(bundledThumbnail) }
-            LaunchedEffect(currentWindow.mediaItem.mediaId) {
+            // La clave incluye la portada del `MediaItem`, no solo su id: en una radio el id NO cambia al
+            // cambiar de canción —es siempre la misma emisora— y con la clave anterior la carátula se
+            // quedaba congelada en la del primer tema durante toda la emisión.
+            val artworkKey = currentWindow.mediaItem.mediaMetadata.artworkUri
+            var cover by remember(currentWindow.mediaItem.mediaId, artworkKey) {
+                mutableStateOf(bundledThumbnail)
+            }
+            LaunchedEffect(currentWindow.mediaItem.mediaId, artworkKey) {
                 val metadata = currentWindow.mediaItem.mediaMetadata
                 // Álbum del tema (de la BD): su portada manda, como en el escritorio (p. ej. "Linda Eh" →
                 // portada de "Esta De Moda"). Si el tema no está mapeado a un álbum, se usa la de la metadata.
@@ -200,7 +214,10 @@ fun Thumbnail(
                     size = coverSize,
                     albumTitle = album?.title ?: metadata.albumTitle?.toString(),
                     albumArtist = album?.authorsText ?: metadata.artist?.toString(),
-                    allowRemoteLookup = !currentWindow.mediaItem.isLocal
+                    // En una radio la portada ya la resolvió `RadioNowPlaying` desde el título ICY; buscarla
+                    // otra vez aquí mandaría a Deezer el nombre de la emisora como artista.
+                    allowRemoteLookup = !currentWindow.mediaItem.isLocal &&
+                        !currentWindow.mediaItem.mediaId.isRadio()
                 )
             }
 
@@ -292,7 +309,30 @@ fun Thumbnail(
 
                         is VideoIdMismatchException -> stringResource(R.string.error_id_mismatch)
 
-                        else -> stringResource(R.string.error_unknown_playback)
+                        // Lo que sigue vale para todo, pero se añadió por las radios: su URL la elige el
+                        // usuario, así que el fallo casi siempre es de ESE servidor —caído, mudado, o
+                        // sirviendo algo que no es audio— y "error desconocido" no deja ni empezar a
+                        // mirarlo. Con el código de respuesta delante se sabe si la emisora ya no existe
+                        // (404), si te está bloqueando (403) o si es el formato lo que no encaja.
+                        is InvalidResponseCodeException -> stringResource(
+                            R.string.format_error_response_code,
+                            (error.cause?.cause as InvalidResponseCodeException).responseCode
+                        )
+
+                        is UnrecognizedInputFormatException, is ParserException ->
+                            stringResource(R.string.error_unsupported_stream)
+
+                        is SocketTimeoutException -> stringResource(R.string.error_network)
+
+                        else -> {
+                            val detail = error?.cause?.cause ?: error?.cause
+                            if (detail == null) stringResource(R.string.error_unknown_playback)
+                            else stringResource(
+                                R.string.format_error_detail,
+                                detail.message?.take(MAX_ERROR_DETAIL)
+                                    ?: detail::class.java.simpleName
+                            )
+                        }
                     }
                 },
                 onDismiss = { binder?.player?.prepare() },

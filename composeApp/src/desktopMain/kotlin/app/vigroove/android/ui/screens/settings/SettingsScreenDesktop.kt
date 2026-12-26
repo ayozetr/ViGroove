@@ -86,6 +86,8 @@ import app.vigroove.composeapp.generated.resources.equalizer
 import app.vigroove.composeapp.generated.resources.equalizer_description
 import app.vigroove.composeapp.generated.resources.fade_between_tracks
 import app.vigroove.composeapp.generated.resources.fade_off
+import app.vigroove.composeapp.generated.resources.fetch_live_covers
+import app.vigroove.composeapp.generated.resources.fetch_live_covers_description
 import app.vigroove.composeapp.generated.resources.fetch_local_covers
 import app.vigroove.composeapp.generated.resources.fetch_local_covers_description
 import app.vigroove.composeapp.generated.resources.font
@@ -173,6 +175,7 @@ import app.vigroove.desktop.data.Database
 import app.vigroove.desktop.data.DiscordPreferences
 import app.vigroove.desktop.data.LibraryPreferences
 import app.vigroove.desktop.data.PlayerPreferences
+import app.vigroove.desktop.data.RadioPreferences
 import app.vigroove.desktop.data.UI_SCALE_RANGE
 import app.vigroove.player.AudioEffects
 import kotlinx.coroutines.Dispatchers
@@ -358,6 +361,7 @@ private fun AppearanceSettingsSection() = with(AppearancePreferences) {
                 onCheckedChange = { hideExplicit = it }
             )
             LocalCoversSwitch()
+            LiveCoversSwitch()
         }
     }
 }
@@ -369,6 +373,21 @@ private fun LocalCoversSwitch() = SwitchSettingsEntry(
     text = stringResource(Res.string.fetch_local_covers_description),
     isChecked = LibraryPreferences.fetchLocalCovers,
     onCheckedChange = { LibraryPreferences.fetchLocalCovers = it }
+)
+
+/**
+ * Buscar la portada del tema que suena en una RADIO.
+ *
+ * Apagable por lo mismo que su vecino de arriba: pedirla implica contarle a Deezer lo que estás
+ * escuchando, y aquí además en cada cambio de canción. Con esto apagado se sigue viendo el título —eso
+ * sale del propio stream, no de terceros—; lo único que se pierde es la carátula.
+ */
+@Composable
+private fun LiveCoversSwitch() = SwitchSettingsEntry(
+    title = stringResource(Res.string.fetch_live_covers),
+    text = stringResource(Res.string.fetch_live_covers_description),
+    isChecked = RadioPreferences.fetchLiveCovers,
+    onCheckedChange = { RadioPreferences.fetchLiveCovers = it }
 )
 
 /* --------------------------------- Player --------------------------------- */

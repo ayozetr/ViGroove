@@ -429,4 +429,25 @@
     <string name="yt_dlp_success">yt-dlp è stato aggiornato</string>
     <string name="yt_dlp_fail">Aggiornamento di yt-dlp non riuscito</string>
     <string name="upgrade_yt_dlp">Aggiorna yt-dlp</string>
+    <string name="live">IN DIRETTA</string>
+    <string name="fetch_live_covers">Copertine per la radio</string>
+    <string name="fetch_live_covers_description">Cerca la copertina del brano che l\u0027emittente sta trasmettendo. Il titolo si vede lo stesso senza questo: arriva dallo stream stesso.</string>
+    <string name="radio">Radio</string>
+    <string name="add_station">Aggiungi emittente</string>
+    <string name="station_url">URL dello stream</string>
+    <string name="station_name">Nome (facoltativo)</string>
+    <string name="station_image">URL dell\u0027immagine (facoltativo)</string>
+    <string name="paste_many_urls">Oppure incolla un URL per riga</string>
+    <string name="search_stations">Cerca emittenti</string>
+    <string name="add_station_manually">Aggiungi tramite URL</string>
+    <string name="no_directory_results">Nessuna emittente trovata. Se la tua non c\u0027è, aggiungila tramite URL.</string>
+    <string name="edit_station">Modifica emittente</string>
+    <string name="remove_station">Rimuovi emittente</string>
+    <string name="mark_as_favorite">Segna come preferita</string>
+    <string name="unmark_as_favorite">Togli dai preferiti</string>
+    <string name="copy_stream_url">Copia l\u0027URL dello stream</string>
+    <string name="format_delete_station_confirm">Vuoi rimuovere \u0022%1$s\u0022 dalle tue emittenti?</string>
+    <string name="no_stations">Ancora nessuna emittente. Cerca nella directory o incolla l\u0027URL di uno stream.</string>
+    <string name="format_stations_added">Aggiunte %1$s</string>
+    <string name="station_unreachable">Questo URL non ha risposto. Vuoi aggiungerlo lo stesso?</string>
 </resources>

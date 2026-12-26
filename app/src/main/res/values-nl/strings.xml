@@ -439,4 +439,20 @@
     <string name="yt_dlp_success">yt-dlp is bijgewerkt</string>
     <string name="yt_dlp_fail">Bijwerken van yt-dlp mislukt</string>
     <string name="upgrade_yt_dlp">yt-dlp bijwerken</string>
+    <string name="radio">Radio</string>
+    <string name="no_stations">Nog geen zenders. Zoek in de gids of plak een stream-URL.</string>
+    <string name="mark_as_favorite">Als favoriet markeren</string>
+    <string name="unmark_as_favorite">Uit favorieten verwijderen</string>
+    <string name="edit_station">Zender bewerken</string>
+    <string name="station_name">Naam van de zender</string>
+    <string name="station_image_url">URL van de hoes (optioneel)</string>
+    <string name="copy_stream_url">Stream-URL kopiëren</string>
+    <string name="copied_to_clipboard">Gekopieerd naar het klembord</string>
+    <string name="format_delete_station_confirm">\u0022%1$s\u0022 uit je zenders verwijderen?</string>
+    <string name="paste_many_urls">Plak één stream-URL per regel</string>
+    <string name="search_stations">Zenders zoeken</string>
+    <string name="no_directory_results">Geen zenders gevonden. Staat die van jou er niet bij, voeg hem dan toe via URL.</string>
+    <string name="format_error_response_code">De zender antwoordde %1$d</string>
+    <string name="error_unsupported_stream">Dit streamformaat wordt niet ondersteund</string>
+    <string name="format_error_detail">Afspelen mislukt: %1$s</string>
 </resources>

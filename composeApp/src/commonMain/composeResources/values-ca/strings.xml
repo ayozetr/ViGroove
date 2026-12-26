@@ -429,4 +429,25 @@
     <string name="yt_dlp_success">yt-dlp s'ha actualitzat correctament</string>
     <string name="yt_dlp_fail">No s'ha pogut actualitzar yt-dlp</string>
     <string name="upgrade_yt_dlp">Actualitza yt-dlp</string>
+    <string name="live">EN DIRECTE</string>
+    <string name="fetch_live_covers">Caràtules de la ràdio</string>
+    <string name="fetch_live_covers_description">Cerca la caràtula del tema que sona a l\u0027emissora. El títol es veu igual sense això: el mana el mateix flux.</string>
+    <string name="radio">Ràdio</string>
+    <string name="add_station">Afegeix una emissora</string>
+    <string name="station_url">URL del flux</string>
+    <string name="station_name">Nom (opcional)</string>
+    <string name="station_image">URL de la imatge (opcional)</string>
+    <string name="paste_many_urls">O enganxa una URL per línia</string>
+    <string name="search_stations">Cerca emissores</string>
+    <string name="add_station_manually">Afegeix per URL</string>
+    <string name="no_directory_results">No s\u0027ha trobat cap emissora. Si la teva no hi és, afegeix-la per URL.</string>
+    <string name="edit_station">Edita l\u0027emissora</string>
+    <string name="remove_station">Treu l\u0027emissora</string>
+    <string name="mark_as_favorite">Marca com a preferida</string>
+    <string name="unmark_as_favorite">Treu de preferides</string>
+    <string name="copy_stream_url">Copia l\u0027URL del flux</string>
+    <string name="format_delete_station_confirm">Vols treure \u0022%1$s\u0022 de les teves emissores?</string>
+    <string name="no_stations">Encara no hi ha emissores. Cerca al directori o enganxa l\u0027URL d\u0027un flux.</string>
+    <string name="format_stations_added">Afegides %1$s</string>
+    <string name="station_unreachable">Aquesta URL no ha respost. L\u0027afegeixes igualment?</string>
 </resources>

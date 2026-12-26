@@ -69,6 +69,7 @@ import androidx.work.Configuration
 import app.vigroove.android.preferences.AppearancePreferences
 import app.vigroove.android.preferences.DataPreferences
 import app.vigroove.android.service.PlayerService
+import app.vigroove.android.service.RadioLibrary
 import app.vigroove.android.service.ServiceNotifications
 import app.vigroove.android.service.downloadState
 import app.vigroove.android.ui.components.BottomSheetMenu
@@ -106,11 +107,11 @@ import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.SystemBarAppearance
 import app.vigroove.core.ui.amoled
 import app.vigroove.core.ui.appearance
+import app.vigroove.core.ui.isAtLeastAndroid12
+import app.vigroove.core.ui.isAtLeastAndroid17
 import app.vigroove.core.ui.rippleConfiguration
 import app.vigroove.core.ui.shimmerTheme
 import app.vigroove.core.ui.utils.activityIntentBundle
-import app.vigroove.core.ui.isAtLeastAndroid12
-import app.vigroove.core.ui.isAtLeastAndroid17
 import app.vigroove.core.ui.utils.songBundle
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.bodies.BrowseBody
@@ -535,6 +536,9 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                 .build()
         )
         Dependencies.init(this)
+        // Las emisoras se cargan al arrancar: las necesitan tanto la pestaña Radio como Android Auto, y
+        // Auto puede pedir su lista sin que el usuario haya abierto la app en el móvil.
+        RadioLibrary.init(this)
 
         MonetCompat.debugLog = BuildConfig.DEBUG
         super.onCreate()

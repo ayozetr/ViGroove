@@ -99,6 +99,7 @@ import app.vigroove.composeapp.generated.resources.person
 import app.vigroove.composeapp.generated.resources.playlist
 import app.vigroove.composeapp.generated.resources.playlists
 import app.vigroove.composeapp.generated.resources.quick_picks
+import app.vigroove.composeapp.generated.resources.radio
 import app.vigroove.composeapp.generated.resources.retry
 import app.vigroove.composeapp.generated.resources.search
 import app.vigroove.composeapp.generated.resources.settings
@@ -149,7 +150,8 @@ private val HOME_TABS = listOf(
     HomeTab(Res.string.playlists, Res.drawable.playlist),
     HomeTab(Res.string.artists, Res.drawable.person),
     HomeTab(Res.string.albums, Res.drawable.disc),
-    HomeTab(Res.string.local, Res.drawable.download)
+    HomeTab(Res.string.local, Res.drawable.download),
+    HomeTab(Res.string.radio, Res.drawable.radio)
 )
 
 @Composable
@@ -182,6 +184,7 @@ fun HomeScreenDesktop() {
             Box(modifier = Modifier.fillMaxSize()) {
                 when (tab) {
                     0 -> QuickPicksTab()
+
                     1 -> HomeDiscovery(
                         onMoodClick = { navigator.push(Destination.Mood(it)) },
                         onNewReleaseAlbumClick = { navigator.push(Destination.Album(it)) },
@@ -190,14 +193,22 @@ fun HomeScreenDesktop() {
                         onMoreAlbumsClick = { navigator.push(Destination.MoreAlbums) },
                         onPlaylistClick = { navigator.push(Destination.Playlist(it)) }
                     )
+
                     2 -> SongsTab()
+
                     3 -> PlaylistsTab()
+
                     4 -> ArtistsTab()
+
                     5 -> AlbumsTab()
+
                     6 -> LocalSongsTab()
+
+                    7 -> HomeRadio()
                 }
                 // FAB de búsqueda en todas las pestañas (Discovery ya trae el suyo dentro).
-                if (tab != 1) {
+                // Radio queda fuera: sus emisoras no se buscan en YouTube, y ya tiene su propio FAB.
+                if (tab != 1 && tab != 7) {
                     FloatingActionsContainerWithScrollToTop(
                         icon = Res.drawable.search,
                         onClick = {

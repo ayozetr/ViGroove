@@ -19,7 +19,24 @@ android {
     namespace = appId
     compileSdk = 37
 
-    val abis = listOf("arm64-v8a", "x86_64")
+    /**
+     * ABIs que entran en el APK.
+     *
+     * Por defecto van las dos: `arm64-v8a` (cualquier móvil actual) y `x86_64` (emuladores). Cada una mete
+     * ~12 MB de librerías nativas —Python de Chaquopy, QuickJS, SQLite—, así que **un APK con las dos pesa
+     * unos 24 MB solo en `lib/`**, y la mitad no sirve en el teléfono.
+     *
+     * Para una build de andar por casa, se acota con:
+     *
+     *     ./gradlew :app:assembleDebug -Pvigroove.enableAndroid=true -Pvigroove.abi=arm64-v8a
+     *
+     * Se deja el valor por defecto con las dos porque una release sí tiene que servir para ambas.
+     */
+    val abis = providers.gradleProperty("vigroove.abi").orNull
+        ?.split(',')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?: listOf("arm64-v8a", "x86_64")
     val cmakeVersion = "4.1.2"
     ndkVersion = "29.0.14206865"
 
@@ -218,6 +235,10 @@ dependencies {
 
     implementation(libs.exoplayer)
     implementation(libs.exoplayer.workmanager)
+    // HLS: muchas emisoras de radio se sirven como `.m3u8`, y el módulo base de ExoPlayer NO lo soporta —
+    // sin esto fallan con un "error de reproducción desconocido" que no dice de qué va. El directorio da
+    // varias así (Rock FM, sin ir más lejos, ofrece tres variantes HLS).
+    implementation(libs.exoplayer.hls)
     implementation(libs.media3.session)
     implementation(libs.media)
 
@@ -243,6 +264,8 @@ dependencies {
     implementation(libs.logback)
 
     implementation(projects.providers.deezer)
+
+    implementation(projects.providers.radiobrowser)
     implementation(projects.providers.github)
     implementation(projects.providers.innertube)
     implementation(projects.providers.kugou)

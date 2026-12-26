@@ -436,4 +436,20 @@
     <string name="yt_dlp_success">yt-dlp を更新しました</string>
     <string name="yt_dlp_fail">yt-dlp の更新に失敗しました</string>
     <string name="upgrade_yt_dlp">yt-dlp を更新</string>
+    <string name="radio">ラジオ</string>
+    <string name="no_stations">まだ局がありません。ディレクトリを検索するか、ストリームの URL を貼り付けてください。</string>
+    <string name="mark_as_favorite">お気に入りに追加</string>
+    <string name="unmark_as_favorite">お気に入りから削除</string>
+    <string name="edit_station">局を編集</string>
+    <string name="station_name">局の名前</string>
+    <string name="station_image_url">カバー画像の URL（任意）</string>
+    <string name="copy_stream_url">ストリームの URL をコピー</string>
+    <string name="copied_to_clipboard">クリップボードにコピーしました</string>
+    <string name="format_delete_station_confirm">「%1$s」を局から削除しますか？</string>
+    <string name="paste_many_urls">1 行に 1 つずつストリームの URL を貼り付けてください</string>
+    <string name="search_stations">局を検索</string>
+    <string name="no_directory_results">局が見つかりませんでした。目的の局がなければ URL で追加してください。</string>
+    <string name="format_error_response_code">局が %1$d を返しました</string>
+    <string name="error_unsupported_stream">このストリーム形式には対応していません</string>
+    <string name="format_error_detail">再生に失敗しました: %1$s</string>
 </resources>

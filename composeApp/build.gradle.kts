@@ -31,6 +31,11 @@ kotlin {
                 implementation(projects.providers.innertube)
                 implementation(projects.providers.lrclib)
                 implementation(projects.providers.kugou)
+                // Deezer con matching verificado (`Matching`): el escritorio traía una búsqueda propia que
+                // se quedaba con el PRIMER resultado, que es justo el bug que en Android puso la portada de
+                // un recopilatorio de Elvis Crespo en "Linda Eh" de Grupo Manía.
+                implementation(projects.providers.deezer)
+                implementation(projects.providers.radiobrowser)
                 implementation(projects.core.database)
                 implementation(projects.compose.preferences)
                 implementation(projects.compose.reordering)
@@ -54,7 +59,7 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "app.vigroove.desktop.MainKt"
+        mainClass = providers.gradleProperty("vigroove.mainClass").getOrElse("app.vigroove.desktop.MainKt")
 
         // jpackage/jlink necesitan un JDK con `jmods`; el JDK 25 de foojay no los trae, el 26 del sistema sí.
         //

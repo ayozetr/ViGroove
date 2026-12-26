@@ -44,16 +44,13 @@ import app.vigroove.android.DatabaseInitializer.From8To9Migration
 import app.vigroove.android.models.Album
 import app.vigroove.android.models.Artist
 import app.vigroove.android.models.DeviceStat
-import app.vigroove.android.models.HourStat
-import app.vigroove.android.models.MonthStat
-import app.vigroove.android.models.StatAlbum
-import app.vigroove.android.models.StatArtist
-import app.vigroove.android.models.StatSong
 import app.vigroove.android.models.Event
 import app.vigroove.android.models.EventWithSong
 import app.vigroove.android.models.Format
+import app.vigroove.android.models.HourStat
 import app.vigroove.android.models.Info
 import app.vigroove.android.models.Lyrics
+import app.vigroove.android.models.MonthStat
 import app.vigroove.android.models.PipedSession
 import app.vigroove.android.models.Playlist
 import app.vigroove.android.models.PlaylistPreview
@@ -66,12 +63,16 @@ import app.vigroove.android.models.SongArtistMap
 import app.vigroove.android.models.SongPlaylistMap
 import app.vigroove.android.models.SongWithContentLength
 import app.vigroove.android.models.SortedSongPlaylistMap
+import app.vigroove.android.models.StatAlbum
+import app.vigroove.android.models.StatArtist
+import app.vigroove.android.models.StatSong
 import app.vigroove.android.service.LOCAL_KEY_PREFIX
 import app.vigroove.core.data.enums.AlbumSortBy
 import app.vigroove.core.data.enums.ArtistSortBy
 import app.vigroove.core.data.enums.PlaylistSortBy
 import app.vigroove.core.data.enums.SongSortBy
 import app.vigroove.core.data.enums.SortOrder
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.utils.songBundle
 import io.ktor.http.Url
 import kotlinx.coroutines.flow.Flow
@@ -873,6 +874,12 @@ interface DatabaseAccessor {
 
     @Transaction
     fun insert(mediaItem: MediaItem, block: (Song) -> Song = { it }) {
+        // Una RADIO no entra en la tabla `Song`. Aquí convergen "me gusta", "añadir a playlist" y el
+        // precache, y ninguna tiene sentido para una emisora: crearían una fila `radio:…` que saldría en
+        // Canciones y en Favoritos, porque las consultas solo filtran `local:`. El guard va en este punto,
+        // que es por donde pasan todas, y no en cada botón.
+        if (mediaItem.mediaId.isRadio()) return
+
         val extras = mediaItem.mediaMetadata.extras?.songBundle
         val song = Song(
             id = mediaItem.mediaId,

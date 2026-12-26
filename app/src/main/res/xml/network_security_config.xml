@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Permite HTTP sin cifrar.
+
+    Hace falta por las radios. Desde Android 9 (API 28) el tráfico en claro está prohibido por defecto, y
+    la plataforma corta la conexión antes de que ExoPlayer llegue a la red: el reproductor solo ve un fallo
+    de origen y lo enseña como "error de reproducción desconocido", sin decir en ningún sitio que ha sido
+    una política del sistema.
+
+    Buena parte de las emisoras del directorio de Radio Browser —y varias de las URLs que la gente pega a
+    mano— son `http://` (Rock FM, sin ir más lejos: http://flucast-bl01.flumotion.com/cope/rockfm-low.mp3).
+    No hay forma de autorizar solo esas: los hosts los elige el usuario en tiempo de ejecución, y esta
+    configuración se resuelve al instalar.
+
+    Lo que NO cambia: todo lo que ya iba por HTTPS —Innertube, Deezer, LRCLIB, Radio Browser— sigue yendo
+    por HTTPS, porque sus URLs están escritas así en el código y no se negocian. Esto solo deja de bloquear
+    una URL que el propio usuario ha pedido reproducir.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

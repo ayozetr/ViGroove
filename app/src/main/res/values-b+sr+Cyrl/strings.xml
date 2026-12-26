@@ -439,4 +439,20 @@
     <string name="yt_dlp_success">yt-dlp је ажуриран</string>
     <string name="yt_dlp_fail">Ажурирање yt-dlp-а није успело</string>
     <string name="upgrade_yt_dlp">Ажурирај yt-dlp</string>
+    <string name="radio">Радио</string>
+    <string name="no_stations">Још нема станица. Претражи каталог или налепи везу ка стриму.</string>
+    <string name="mark_as_favorite">Означи као омиљену</string>
+    <string name="unmark_as_favorite">Уклони из омиљених</string>
+    <string name="edit_station">Измени станицу</string>
+    <string name="station_name">Назив станице</string>
+    <string name="station_image_url">Веза ка омоту (необавезно)</string>
+    <string name="copy_stream_url">Копирај везу ка стриму</string>
+    <string name="copied_to_clipboard">Копирано у оставу</string>
+    <string name="format_delete_station_confirm">Обрисати \u0022%1$s\u0022 из твојих станица?</string>
+    <string name="paste_many_urls">Налепи по једну везу ка стриму у сваком реду</string>
+    <string name="search_stations">Претражи станице</string>
+    <string name="no_directory_results">Ниједна станица није пронађена. Ако твоје нема на списку, додај је преко везе.</string>
+    <string name="format_error_response_code">Станица је одговорила %1$d</string>
+    <string name="error_unsupported_stream">Овај формат стрима није подржан</string>
+    <string name="format_error_detail">Репродукција није успела: %1$s</string>
 </resources>

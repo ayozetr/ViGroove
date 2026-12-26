@@ -439,4 +439,20 @@
     <string name="yt_dlp_success">yt-dlp güncellendi</string>
     <string name="yt_dlp_fail">yt-dlp güncellenemedi</string>
     <string name="upgrade_yt_dlp">yt-dlp\'yi güncelle</string>
+    <string name="radio">Radyo</string>
+    <string name="no_stations">Henüz istasyon yok. Dizinde ara ya da bir yayın bağlantısı yapıştır.</string>
+    <string name="mark_as_favorite">Favorilere ekle</string>
+    <string name="unmark_as_favorite">Favorilerden çıkar</string>
+    <string name="edit_station">İstasyonu düzenle</string>
+    <string name="station_name">İstasyon adı</string>
+    <string name="station_image_url">Kapak görseli bağlantısı (isteğe bağlı)</string>
+    <string name="copy_stream_url">Yayın bağlantısını kopyala</string>
+    <string name="copied_to_clipboard">Panoya kopyalandı</string>
+    <string name="format_delete_station_confirm">\u0022%1$s\u0022 istasyonlarından silinsin mi?</string>
+    <string name="paste_many_urls">Her satıra bir yayın bağlantısı yapıştır</string>
+    <string name="search_stations">İstasyon ara</string>
+    <string name="no_directory_results">İstasyon bulunamadı. Seninki listede yoksa bağlantıyla ekle.</string>
+    <string name="format_error_response_code">İstasyon %1$d yanıtı verdi</string>
+    <string name="error_unsupported_stream">Bu yayın biçimi desteklenmiyor</string>
+    <string name="format_error_detail">Oynatma başarısız: %1$s</string>
 </resources>

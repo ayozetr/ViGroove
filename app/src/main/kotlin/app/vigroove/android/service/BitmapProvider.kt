@@ -9,6 +9,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import app.vigroove.android.Database
 import app.vigroove.android.utils.CoverArt
+import app.vigroove.core.data.isRadio
 import coil3.imageLoader
 import coil3.request.Disposable
 import coil3.request.ImageRequest
@@ -112,7 +113,12 @@ class BitmapProvider(
                 size = getBitmapSize(),
                 albumTitle = album?.title,
                 albumArtist = album?.authorsText ?: artist,
-                allowRemoteLookup = uri.scheme?.startsWith("http") == true
+                // Para una radio la portada YA viene resuelta por `RadioNowPlaying` a partir del título
+                // ICY, que es quien sabe partir "Artista - Título". Volver a buscarla aquí mandaría a
+                // Deezer el nombre de la emisora como artista y el texto ICY entero como título, una
+                // consulta que no acierta y que además cuesta una petición por canción.
+                allowRemoteLookup = uri.scheme?.startsWith("http") == true &&
+                    mediaId?.isRadio() != true
             )
             val data = resolved?.toUri() ?: uri
             if (lastUri != uri) return@launch // el tema cambió mientras resolvíamos la portada

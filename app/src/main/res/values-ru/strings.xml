@@ -442,4 +442,20 @@
     <string name="yt_dlp_success">yt-dlp обновлён</string>
     <string name="yt_dlp_fail">Не удалось обновить yt-dlp</string>
     <string name="upgrade_yt_dlp">Обновить yt-dlp</string>
+    <string name="radio">Радио</string>
+    <string name="no_stations">Радиостанций пока нет. Найдите в каталоге или вставьте ссылку на поток.</string>
+    <string name="mark_as_favorite">В избранное</string>
+    <string name="unmark_as_favorite">Убрать из избранного</string>
+    <string name="edit_station">Изменить станцию</string>
+    <string name="station_name">Название станции</string>
+    <string name="station_image_url">Ссылка на обложку (необязательно)</string>
+    <string name="copy_stream_url">Копировать ссылку на поток</string>
+    <string name="copied_to_clipboard">Скопировано в буфер обмена</string>
+    <string name="format_delete_station_confirm">Удалить \u0022%1$s\u0022 из ваших станций?</string>
+    <string name="paste_many_urls">Вставляйте по одной ссылке на поток в строке</string>
+    <string name="search_stations">Поиск станций</string>
+    <string name="no_directory_results">Станции не найдены. Если вашей нет в списке, добавьте её по ссылке.</string>
+    <string name="format_error_response_code">Станция ответила %1$d</string>
+    <string name="error_unsupported_stream">Этот формат потока не поддерживается</string>
+    <string name="format_error_detail">Ошибка воспроизведения: %1$s</string>
 </resources>

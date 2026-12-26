@@ -1,14 +1,10 @@
 package app.vigroove.player
 
 import app.vigroove.android.utils.thumbnail
+import app.vigroove.providers.deezer.Deezer
+import app.vigroove.providers.deezer.requests.highResCover
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.URI
-import java.time.Duration
-import java.net.URLEncoder
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 
 /**
  * Resuelve la carátula en ALTA RESOLUCIÓN (1000x1000) usando la API keyless de Deezer
@@ -16,15 +12,8 @@ import java.net.http.HttpResponse
  * verse pixeladas en el player. Cachea por artista+título y usa el cliente HTTP del JDK.
  */
 object CoverArt {
-    // CON timeouts: `http.send` es bloqueante y `withContext(Dispatchers.IO)` NO puede interrumpirlo. Sin
-    // esto, un Deezer lento dejaba el spinner de la portada girando para siempre, se quedaba un hilo IO
-    // atascado por tema, y bloqueaba el bucle de envío de Discord (que también llama aquí).
-    private val http: HttpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(5))
-        .build()
-    // Acotada: ver `lruCache`. Antes crecía sin tope durante toda la sesión.
-    private val cache = lruCache<String, String>(maxSize = 500)
-    private val coverRegex = Regex("\"cover_xl\":\"(.*?)\"")
+    // El cliente HTTP, la caché y el parseo los pone ahora `providers:deezer` (ver `highRes`): tenía su
+    // propia copia de los tres, con timeouts y caché aparte de los del provider.
 
     /** Lado de la portada grande (player/mini-player). El `cover_xl` de Deezer también es 1000×1000. */
     private const val BIG_COVER_SIZE = 1200
@@ -54,25 +43,17 @@ object CoverArt {
         return highRes(artist, title)
     }
 
+    /**
+     * Carátula en alta resolución por artista+título, **con el matcher verificado** de `providers:deezer`.
+     *
+     * Antes esto era una búsqueda propia con `limit=1` que se quedaba con el primer resultado. Ese es
+     * exactamente el fallo que en Android puso la portada de un recopilatorio de Elvis Crespo en "Linda Eh"
+     * de Grupo Manía: `/search` devuelve recopilatorios y karaokes antes que el disco bueno. `highResCover`
+     * ya exige que coincida el artista, descarta marcadores de recopilatorio y puntúa el parecido del
+     * título — estaba escrito y probado, y el escritorio no lo usaba.
+     */
     suspend fun highRes(artist: String?, title: String?): String? = withContext(Dispatchers.IO) {
-        val t = title?.trim().orEmpty()
-        if (t.isBlank()) return@withContext null
-        val query = "${artist?.trim().orEmpty()} $t".trim()
-        cache[query]?.let { return@withContext it.ifEmpty { null } }
-        val cover = try {
-            val url = "https://api.deezer.com/search?limit=1&q=" + URLEncoder.encode(query, "UTF-8")
-            val request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(6))
-                .GET()
-                .build()
-            val body = http.send(request, HttpResponse.BodyHandlers.ofString()).body()
-            coverRegex.find(body)?.groupValues?.get(1)?.replace("\\/", "/")
-        } catch (e: Exception) {
-            // Fallo transitorio (timeout, host caído): NO se cachea, para reintentar en la próxima. Cachear ""
-            // aquí dejaba el tema sin portada TODA la sesión por un corte de red puntual.
-            return@withContext null
-        }
-        cache[query] = cover ?: "" // solo se llega aquí si la petición fue OK (con o sin portada)
-        cover
+        if (title?.trim().isNullOrBlank()) return@withContext null
+        runCatching { Deezer.highResCover(artist, title) }.getOrNull()
     }
 }

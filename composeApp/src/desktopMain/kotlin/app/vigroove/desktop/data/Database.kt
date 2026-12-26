@@ -5,6 +5,7 @@ import app.vigroove.core.data.enums.ArtistSortBy
 import app.vigroove.core.data.enums.PlaylistSortBy
 import app.vigroove.core.data.enums.SongSortBy
 import app.vigroove.core.data.enums.SortOrder
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.database.DatabaseAccessor
 import app.vigroove.core.database.buildDatabase
 import app.vigroove.core.database.models.Album
@@ -141,6 +142,11 @@ object Database {
      * es lo que hace el original (`if (Database.like(...) != 0) return; Database.insert(...)`).
      */
     fun like(song: Song, likedAt: Long?) {
+        // Una RADIO no se marca como favorita: insertaría una fila `Song` con id `radio:…` que saldría en
+        // Canciones y en Favoritos, y las consultas solo filtran `local:`. Para eso está su propia lista.
+        // El guard va aquí y no solo en la interfaz porque al like se llega por cuatro sitios: el botón del
+        // reproductor, el menú del tema, el de la cola y el atajo de teclado.
+        if (song.id.isRadio()) return
         scope.launch {
             if (dao.like(song.id, likedAt) == 0) dao.insert(song.copy(likedAt = likedAt))
         }
@@ -154,6 +160,7 @@ object Database {
      * van en la MISMA corrutina, así que no hay ventana entre consultar y decidir.
      */
     fun toggleLike(song: Song) {
+        if (song.id.isRadio()) return
         scope.launch {
             val liked = dao.likedAt(song.id).first() != null
             val likedAt = if (liked) null else System.currentTimeMillis()

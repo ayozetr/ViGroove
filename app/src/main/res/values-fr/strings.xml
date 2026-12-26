@@ -442,4 +442,20 @@
     <string name="yt_dlp_success">yt-dlp a été mis à jour</string>
     <string name="yt_dlp_fail">Échec de la mise à jour de yt-dlp</string>
     <string name="upgrade_yt_dlp">Mettre à jour yt-dlp</string>
+    <string name="radio">Radio</string>
+    <string name="no_stations">Aucune station pour le moment. Cherche dans l\u0027annuaire ou colle l\u0027URL d\u0027un flux.</string>
+    <string name="mark_as_favorite">Marquer comme favorite</string>
+    <string name="unmark_as_favorite">Retirer des favorites</string>
+    <string name="edit_station">Modifier la station</string>
+    <string name="station_name">Nom de la station</string>
+    <string name="station_image_url">URL de la pochette (facultatif)</string>
+    <string name="copy_stream_url">Copier l\u0027URL du flux</string>
+    <string name="copied_to_clipboard">Copié dans le presse-papiers</string>
+    <string name="format_delete_station_confirm">Supprimer \u0022%1$s\u0022 de tes stations ?</string>
+    <string name="paste_many_urls">Colle une URL de flux par ligne</string>
+    <string name="search_stations">Rechercher des stations</string>
+    <string name="no_directory_results">Aucune station trouvée. Si la tienne n\u0027y est pas, ajoute-la par URL.</string>
+    <string name="format_error_response_code">La station a répondu %1$d</string>
+    <string name="error_unsupported_stream">Ce format de flux n\u0027est pas pris en charge</string>
+    <string name="format_error_detail">Échec de la lecture : %1$s</string>
 </resources>

@@ -74,6 +74,7 @@ fun HomeScreen() {
                     tab(4, R.string.artists, R.drawable.person)
                     tab(5, R.string.albums, R.drawable.disc)
                     tab(6, R.string.local, R.drawable.download)
+                    tab(7, R.string.radio, R.drawable.radio)
                 }
             ) { currentTabIndex ->
                 saveableStateHolder.SaveableStateProvider(key = currentTabIndex) {
@@ -132,6 +133,8 @@ fun HomeScreen() {
                         6 -> HomeLocalSongs(
                             onSearchClick = onSearchClick
                         )
+
+                        7 -> HomeRadio()
                     }
                 }
             }

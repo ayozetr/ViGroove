@@ -1,23 +1,28 @@
 package app.vigroove.player
 
+import app.vigroove.core.data.RADIO_KEY_PREFIX
+import app.vigroove.core.data.isRadio
+import app.vigroove.desktop.data.RadioLibrary
+import app.vigroove.desktop.data.toPlayable
+import app.vigroove.providers.innertube.Innertube
+import app.vigroove.providers.innertube.models.bodies.NextBody
+import app.vigroove.providers.innertube.requests.relatedPage
+import app.vigroove.providers.radiobrowser.RadioBrowser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import app.vigroove.providers.innertube.Innertube
-import app.vigroove.providers.innertube.models.bodies.NextBody
-import app.vigroove.providers.innertube.requests.relatedPage
-import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 import uk.co.caprica.vlcj.player.component.AudioPlayerComponent
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Reproductor de escritorio con libVLC (vlcj). Resuelve la URL reproducible con `yt-dlp -g`
@@ -162,7 +167,10 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             _currentItem.value = restored.items.getOrNull(restored.index)
             _positionMs.value = restored.positionMs
             _durationMs.value = parseDurationText(restored.items.getOrNull(restored.index)?.durationText)
-            resumeSeconds = restored.positionMs / 1000
+            // Una emisora no tiene posición que recuperar: se reanuda "en 0", que aquí significa
+            // simplemente "hay que cargar el medio al dar a play".
+            resumeSeconds = if (restored.items.getOrNull(restored.index)?.id?.isRadio() == true) 0L
+            else restored.positionMs / 1000
         }
         // Persiste la cola (temas + índice + posición) al cambiar, para reanudar al reabrir la app.
         scope.launch {
@@ -187,7 +195,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      */
     private fun applyFade(position: Long, duration: Long) {
         val seconds = app.vigroove.desktop.data.PlayerPreferences.fadeSeconds
-        if (seconds <= 0f) {
+        // En un DIRECTO no hay final al que ir bajando: `duration` es 0 o -1, así que sin este guard el
+        // cálculo de la rampa de entrada atenuaría el volumen los primeros segundos de cada emisora.
+        if (seconds <= 0f || _currentItem.value?.id?.isRadio() == true) {
             // Al desactivarlo hay que devolver el volumen UNA vez; si no, se quedaría a mitad de fundido.
             if (fadeApplied) {
                 AudioEffects.clearFade()
@@ -233,6 +243,16 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      * y **el último tema se perdía siempre**.
      */
     private fun statsFlush(awaitWrite: Boolean = false) {
+        // Las radios no cuentan: no hay fila `Song` que actualizar (ver `playIndex`) y, sobre todo, una
+        // emisora puesta de fondo dos horas arrasaría "Mi top" frente a canciones de tres minutos.
+        if (statsSongId?.isRadio() == true) {
+            synchronized(statsLock) {
+                statsPause()
+                statsSongId = null
+                statsAccumulatedMs = 0
+            }
+            return
+        }
         // El read-modify-write va bajo el lock; la escritura a BD, fuera (no bloquear el lock con IO).
         val (id, played) = synchronized(statsLock) {
             statsPause()
@@ -318,6 +338,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         _durationMs.value = 0L
         _error.value = null
         retryCount.set(0)
+        // Radio: empieza (o corta) el sondeo de "qué suena ahora". Se llama SIEMPRE, también al pasar a una
+        // canción normal, porque es lo que limpia el último título en directo — si no, se quedaría pegado.
+        RadioNowPlaying.track(item.id) { _isPlaying.value }
         // SponsorBlock: descarga los tramos a saltar del tema (solo remotos) en segundo plano.
         //
         // **Se mira el ajuste ANTES de pedir nada**, y no solo al saltar. Antes se descargaba siempre y el
@@ -325,14 +348,20 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         // hablando con sponsor.ajay.app en cada tema aunque el usuario lo hubiera desactivado. El original
         // corta en el mismo sitio (`PlayerService.maybeSponsorBlock`: `if (!enabled) { cancel; return }`).
         sbSegments = emptyList()
-        if (!item.id.startsWith("local:") && app.vigroove.desktop.data.PlayerPreferences.sponsorBlock) {
+        if (!item.id.startsWith("local:") && !item.id.isRadio() &&
+            app.vigroove.desktop.data.PlayerPreferences.sponsorBlock
+        ) {
             scope.launch(Dispatchers.IO) {
                 val segs = SponsorBlock.segmentsFor(item.id)
                 if (_currentItem.value?.id == item.id) sbSegments = segs
             }
         }
         // Registra el tema (alimenta "Songs") + sus enlaces artista/álbum en orden (FKs de los maps).
-        app.vigroove.desktop.data.Database.insertPlayed(
+        //
+        // Las RADIOS se quedan fuera: una emisora no es una canción. Si entrara aquí, aparecería en
+        // "Canciones", en el Historial y en "Mi top" compitiendo con temas de verdad — y con el tiempo
+        // acumulado de horas de radio ganaría siempre. Su sitio es su propia pestaña.
+        if (!item.id.isRadio()) app.vigroove.desktop.data.Database.insertPlayed(
             song = app.vigroove.core.database.models.Song(
                 id = item.id,
                 title = item.title ?: "",
@@ -373,8 +402,11 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             // Ficheros locales: se pasa la RUTA PELADA, no un URI. `File.toURI()` de Java devuelve
             // `file:/ruta` (con UNA sola barra) y libVLC lo rechaza con un error de reproducción; con la
             // ruta tal cual, VLC la abre sin problema. (Afectaba a la pestaña Local y a las descargas.)
+            // Radio: la URL del stream ES el id, así que va tal cual a libVLC — reproduce ICY/HTTP sin
+            // ayuda y yt-dlp aquí solo añadiría un proceso y una espera.
             val mrl: String? = when {
                 item.id.startsWith("local:") -> item.id.removePrefix("local:")
+                item.id.isRadio() -> item.id.removePrefix(RADIO_KEY_PREFIX)
                 DownloadManager.localPath(item.id) != null -> DownloadManager.localPath(item.id)
                 else -> resolveStreamUrl(item.id)
             }
@@ -389,7 +421,11 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             try {
                 val options = buildList {
                     // `:start-time` (segundos) arranca directamente en la posición de reanudación.
-                    if (startSeconds > 0) add(":start-time=$startSeconds")
+                    //
+                    // En un DIRECTO no se pide: no hay a dónde saltar. Hoy libVLC lo ignora y suena igual
+                    // (comprobado con `:start-time=3600` sobre LOS40), pero depender de que lo ignore es
+                    // frágil — con otro formato podría intentar buscar y retrasar el arranque.
+                    if (startSeconds > 0 && !item.id.isRadio()) add(":start-time=$startSeconds")
                     // Normalización dinámica de volumen (filtro `normvol` de libVLC): temas al mismo nivel.
                     if (app.vigroove.desktop.data.PlayerPreferences.normalizeVolume) {
                         add(":audio-filter=normvol")
@@ -409,6 +445,47 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     }
 
     /**
+     * Emisoras a las que ya se les pidió una URL fresca en esta sesión. Una vez por emisora: si el
+     * directorio da la misma URL que ya falla, insistir solo alarga el fallo.
+     */
+    private val refreshedStations = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * Una emisora del directorio que falla puede haberse **mudado de servidor**, no estar caída.
+     *
+     * Pasó de verdad: la Cadena SER guardada apuntaba a `21493.live.streamtheworld.com`, un nodo que ya ni
+     * resuelve en DNS, mientras el directorio daba otra dirección que funcionaba perfectamente. Sin esto la
+     * emisora se queda muerta en la lista para siempre y el usuario no tiene forma de saber por qué.
+     *
+     * Devuelve `true` si se ha hecho cargo del fallo (hay una petición en marcha); `false` para que siga la
+     * política normal de reintentos. Solo aplica a emisoras que vinieron del directorio: de una URL pegada
+     * a mano no hay a quién preguntar.
+     */
+    private fun tryRefreshFromDirectory(item: PlayableItem): Boolean {
+        if (!item.id.isRadio()) return false
+        val station = RadioLibrary.byPlayableId(item.id) ?: return false
+        val uuid = station.directoryId?.takeIf { it.isNotBlank() } ?: return false
+        if (!refreshedStations.add(station.id)) return false
+
+        scope.launch {
+            val fresh = runCatching { RadioBrowser.byUuid(uuid)?.url }.getOrNull()
+            if (fresh == null || fresh == station.streamUrl) {
+                // El directorio no sabe más que nosotros: se sigue por donde se habría ido igualmente.
+                onPlaybackFailure("Playback error — couldn't play this track.")
+                return@launch
+            }
+            val updated = station.copy(streamUrl = fresh)
+            RadioLibrary.update(updated)
+            // La cola guarda el item con la URL vieja dentro de su id, así que se sustituye ahí también:
+            // si no, "siguiente" y "anterior" seguirían volviendo a la dirección muerta.
+            val nuevo = updated.toPlayable()
+            _queue.value = _queue.value.map { if (it.id == item.id) nuevo else it }
+            if (_currentItem.value?.id == item.id) attemptPlay(nuevo)
+        }
+        return true
+    }
+
+    /**
      * Política ÚNICA ante un fallo de reproducción (da igual si no se pudo resolver la URL o si petó VLC):
      * 1) si el tema es remoto y quedan reintentos, re-resuelve una URL FRESCA **y reanuda donde iba** (las URLs
      *    firmadas de YouTube caducan y fallan de forma intermitente);
@@ -417,6 +494,8 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      */
     private fun onPlaybackFailure(message: String) {
         val item = _currentItem.value
+        // Antes que nada: si es una emisora del directorio, puede que solo se haya mudado de servidor.
+        if (item != null && tryRefreshFromDirectory(item)) return
         val prefs = app.vigroove.desktop.data.PlayerPreferences
         if (item != null && !isLocal(item) && retryCount.incrementAndGet() <= maxRetries) {
             scope.launch {
@@ -529,6 +608,14 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         if (_isPlaying.value) player.controls().pause() else play()
     }
     override fun seekTo(ms: Long) {
+        // En un DIRECTO no se salta, y da igual de dónde venga la orden: la barra, una línea de la letra,
+        // las flechas del teclado o MPRIS. La posición de una radio es el tiempo que llevas conectado, no
+        // el punto de la canción, así que `setTime` te saca del buffer en vivo y libVLC ya no vuelve solo:
+        // la emisión se queda desincronizada y no hay forma de recuperar el directo sin reconectar.
+        //
+        // Se corta aquí y no en cada sitio que llama porque las vías son cuatro y siempre aparece una más.
+        if (_currentItem.value?.id?.isRadio() == true) return
+
         if (resumeSeconds != null) {
             // Medio aún no cargado (cola restaurada): ajusta el punto de reanudación, SIN borrarlo — buscar
             // el segundo 0 sigue siendo una reanudación pendiente, no "ya no hay nada que reanudar".
@@ -552,6 +639,12 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     }
     override fun next() = onFinishedManual(forward = true)
     override fun previous() {
+        // Con una radio, "anterior" es la emisora anterior y punto: no hay principio de canción al que
+        // volver, y el `seekTo(0)` de abajo ahora es un no-op que dejaría el botón muerto.
+        if (_currentItem.value?.id?.isRadio() == true) {
+            onFinishedManual(forward = false)
+            return
+        }
         if (_positionMs.value > 3000) { seekTo(0) } else onFinishedManual(forward = false)
     }
     private fun onFinishedManual(forward: Boolean) {

@@ -436,4 +436,20 @@
     <string name="yt_dlp_success">yt-dlp 更新成功</string>
     <string name="yt_dlp_fail">yt-dlp 更新失败</string>
     <string name="upgrade_yt_dlp">更新 yt-dlp</string>
+    <string name="radio">电台</string>
+    <string name="no_stations">还没有电台。在目录中搜索，或粘贴一个流媒体链接。</string>
+    <string name="mark_as_favorite">标记为收藏</string>
+    <string name="unmark_as_favorite">取消收藏</string>
+    <string name="edit_station">编辑电台</string>
+    <string name="station_name">电台名称</string>
+    <string name="station_image_url">封面图片链接（可选）</string>
+    <string name="copy_stream_url">复制流媒体链接</string>
+    <string name="copied_to_clipboard">已复制到剪贴板</string>
+    <string name="format_delete_station_confirm">要从你的电台中删除“%1$s”吗？</string>
+    <string name="paste_many_urls">每行粘贴一个流媒体链接</string>
+    <string name="search_stations">搜索电台</string>
+    <string name="no_directory_results">未找到电台。如果没有你要的，可以用链接添加。</string>
+    <string name="format_error_response_code">电台返回了 %1$d</string>
+    <string name="error_unsupported_stream">不支持这种流媒体格式</string>
+    <string name="format_error_detail">播放失败：%1$s</string>
 </resources>

@@ -439,4 +439,20 @@
     <string name="yt_dlp_success">yt-dlp wurde aktualisiert</string>
     <string name="yt_dlp_fail">Aktualisierung von yt-dlp fehlgeschlagen</string>
     <string name="upgrade_yt_dlp">yt-dlp aktualisieren</string>
+    <string name="radio">Radio</string>
+    <string name="no_stations">Noch keine Sender. Durchsuche das Verzeichnis oder füge eine Stream-URL ein.</string>
+    <string name="mark_as_favorite">Als Favorit markieren</string>
+    <string name="unmark_as_favorite">Aus Favoriten entfernen</string>
+    <string name="edit_station">Sender bearbeiten</string>
+    <string name="station_name">Sendername</string>
+    <string name="station_image_url">Cover-URL (optional)</string>
+    <string name="copy_stream_url">Stream-URL kopieren</string>
+    <string name="copied_to_clipboard">In die Zwischenablage kopiert</string>
+    <string name="format_delete_station_confirm">\u0022%1$s\u0022 aus deinen Sendern löschen?</string>
+    <string name="paste_many_urls">Füge eine Stream-URL pro Zeile ein</string>
+    <string name="search_stations">Sender suchen</string>
+    <string name="no_directory_results">Keine Sender gefunden. Wenn deiner nicht dabei ist, füge ihn per URL hinzu.</string>
+    <string name="format_error_response_code">Der Sender hat mit %1$d geantwortet</string>
+    <string name="error_unsupported_stream">Dieses Stream-Format wird nicht unterstützt</string>
+    <string name="format_error_detail">Wiedergabe fehlgeschlagen: %1$s</string>
 </resources>

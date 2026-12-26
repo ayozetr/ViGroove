@@ -439,4 +439,20 @@
     <string name="yt_dlp_success">yt-dlp सफलतापूर्वक अपडेट हुआ</string>
     <string name="yt_dlp_fail">yt-dlp अपडेट नहीं हो सका</string>
     <string name="upgrade_yt_dlp">yt-dlp अपडेट करें</string>
+    <string name="radio">रेडियो</string>
+    <string name="no_stations">अभी कोई स्टेशन नहीं है। डायरेक्टरी में खोजें या किसी स्ट्रीम का URL चिपकाएँ।</string>
+    <string name="mark_as_favorite">पसंदीदा में जोड़ें</string>
+    <string name="unmark_as_favorite">पसंदीदा से हटाएँ</string>
+    <string name="edit_station">स्टेशन संपादित करें</string>
+    <string name="station_name">स्टेशन का नाम</string>
+    <string name="station_image_url">कवर इमेज का URL (वैकल्पिक)</string>
+    <string name="copy_stream_url">स्ट्रीम का URL कॉपी करें</string>
+    <string name="copied_to_clipboard">क्लिपबोर्ड पर कॉपी किया गया</string>
+    <string name="format_delete_station_confirm">क्या \u0022%1$s\u0022 को आपके स्टेशनों से हटाना है?</string>
+    <string name="paste_many_urls">हर पंक्ति में एक स्ट्रीम URL चिपकाएँ</string>
+    <string name="search_stations">स्टेशन खोजें</string>
+    <string name="no_directory_results">कोई स्टेशन नहीं मिला। अगर आपका सूची में नहीं है तो उसे URL से जोड़ें।</string>
+    <string name="format_error_response_code">स्टेशन ने %1$d लौटाया</string>
+    <string name="error_unsupported_stream">यह स्ट्रीम फ़ॉर्मैट समर्थित नहीं है</string>
+    <string name="format_error_detail">प्लेबैक विफल: %1$s</string>
 </resources>

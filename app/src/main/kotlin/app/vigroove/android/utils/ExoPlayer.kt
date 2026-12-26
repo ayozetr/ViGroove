@@ -188,4 +188,8 @@ val Context.defaultDataSource
         DefaultHttpDataSource.Factory().setConnectTimeoutMs(16000)
             .setReadTimeoutMs(8000)
             .setUserAgent("Mozilla/5.0 (Windows NT 10.0; rv:91.0) Gecko/20100101 Firefox/91.0")
+            // Las radios redirigen constantemente: un `https://` del directorio acaba sirviéndose desde el
+            // `http://` de otro nodo. Sin esto ExoPlayer aborta el salto entre esquemas, y el fallo llega a
+            // la interfaz como "error de reproducción desconocido" sin decir de qué se queja.
+            .setAllowCrossProtocolRedirects(true)
     )

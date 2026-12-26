@@ -1,7 +1,15 @@
 package app.vigroove.player
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.PointerMatcher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -22,6 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.onClick
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -35,8 +44,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -47,6 +65,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import app.vigroove.android.ui.components.LocalMenuState
+import app.vigroove.android.ui.components.themed.DownloadButton
+import app.vigroove.android.ui.components.themed.MediaItemMenu
+import app.vigroove.android.ui.components.themed.PlaybackSpeedDialog
+import app.vigroove.android.ui.components.themed.SleepTimerDialog
 import app.vigroove.android.utils.align
 import app.vigroove.android.utils.bold
 import app.vigroove.android.utils.secondary
@@ -54,55 +77,36 @@ import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.chevron_down
 import app.vigroove.composeapp.generated.resources.ellipsis_horizontal
-import app.vigroove.composeapp.generated.resources.explicit
 import app.vigroove.composeapp.generated.resources.expand
-import app.vigroove.android.ui.components.LocalMenuState
-import app.vigroove.android.ui.components.themed.DownloadButton
-import app.vigroove.android.ui.components.themed.MediaItemMenu
-import app.vigroove.android.ui.components.themed.PlaybackSpeedDialog
-import app.vigroove.android.ui.components.themed.SleepTimerDialog
+import app.vigroove.composeapp.generated.resources.explicit
+import app.vigroove.composeapp.generated.resources.heart
+import app.vigroove.composeapp.generated.resources.heart_outline
+import app.vigroove.composeapp.generated.resources.live
 import app.vigroove.composeapp.generated.resources.pause
-import app.vigroove.composeapp.generated.resources.repeat
-import app.vigroove.composeapp.generated.resources.repeat_on
 import app.vigroove.composeapp.generated.resources.play
 import app.vigroove.composeapp.generated.resources.play_skip_back
 import app.vigroove.composeapp.generated.resources.play_skip_forward
 import app.vigroove.composeapp.generated.resources.playlist
+import app.vigroove.composeapp.generated.resources.repeat
+import app.vigroove.composeapp.generated.resources.repeat_on
 import app.vigroove.composeapp.generated.resources.text
 import app.vigroove.composeapp.generated.resources.volume_off
 import app.vigroove.composeapp.generated.resources.volume_up
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.favoritesIcon
 import app.vigroove.core.ui.overlay
 import app.vigroove.core.ui.utils.roundedShape
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import kotlin.math.PI
-import kotlin.math.roundToInt
-import kotlin.math.sin
-import app.vigroove.composeapp.generated.resources.heart
-import app.vigroove.composeapp.generated.resources.heart_outline
 import app.vigroove.desktop.data.Database
 import app.vigroove.nav.Destination
 import app.vigroove.nav.LocalNavigator
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import org.jetbrains.compose.resources.painterResource
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.PointerMatcher
-import androidx.compose.foundation.onClick
-import androidx.compose.ui.input.pointer.PointerButton
+import org.jetbrains.compose.resources.stringResource
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private fun formatMs(ms: Long): String {
     if (ms <= 0) return "0:00"
@@ -240,15 +244,27 @@ fun FullPlayer(onCollapse: () -> Unit) {
     var showSpeedDialog by remember { mutableStateOf(false) }
     // Estado que publica el panel de letras para poder montar su menú desde la barra de arriba.
     var lyricsControl by remember(current.id) { mutableStateOf<LyricsControl?>(null) }
+
+    // Al saltar de una canción a una emisora con la letra abierta, el panel se queda vacío para siempre
+    // (no hay letra que buscar). Se cierra solo.
+    LaunchedEffect(current.id) { if (current.id.isRadio()) showLyrics = false }
     val likedAt by remember(current.id) { Database.likedAt(current.id) }.collectAsState(initial = null)
 
     // Carátula en alta resolución (Deezer keyless); si no hay, la de YouTube. `coverResolved` distingue
     // "aún resolviendo" (spinner) de "resuelto sin HD" (se usa la de YouTube).
     var hiResCover by remember(current.id) { mutableStateOf<String?>(null) }
     var coverResolved by remember(current.id) { mutableStateOf(false) }
+
+    // En una radio la carátula la pone lo que esté sonando (ver `RadioNowPlaying`), no el tema: cambia sola
+    // con cada canción. Si la emisora no manda metadatos, se queda la imagen que el usuario le puso.
+    val liveArtwork by RadioNowPlaying.artwork.collectAsState()
+
     LaunchedEffect(current.id) {
         coverResolved = false
-        hiResCover = CoverArt.forItem(current.id, current.artist, current.title, current.artworkUrl)
+        // Una emisora no tiene "carátula de tema" que resolver: preguntar por su nombre a Deezer solo
+        // devolvería ruido, así que ni se intenta.
+        hiResCover = if (current.id.isRadio()) null
+        else CoverArt.forItem(current.id, current.artist, current.title, current.artworkUrl)
         coverResolved = true
     }
 
@@ -291,7 +307,10 @@ fun FullPlayer(onCollapse: () -> Unit) {
             }
             Spacer(Modifier.weight(1f))
             VolumeControl()
-            DownloadButton(item = current)
+            // Descargar y letras no aplican a un directo: se ocultan en vez de dejar botones que no hacen
+            // nada (una radio no se puede descargar, y no hay una "canción" cuya letra buscar).
+            val isLive = current.id.isRadio()
+            if (!isLive) DownloadButton(item = current)
             // Toggle: cola de reproducción.
             Box(
                 modifier = Modifier.size(40.dp).clip(20.dp.roundedShape)
@@ -307,7 +326,7 @@ fun FullPlayer(onCollapse: () -> Unit) {
             }
             // Toggle: alterna entre carátula y letra. Su menú ⋯ va DENTRO del panel de la letra (como en
             // el original); estuvo un rato en el clic derecho de este botón y era poco descubrible.
-            Box(
+            if (!isLive) Box(
                 modifier = Modifier.size(40.dp).clip(20.dp.roundedShape)
                     .clickable { showLyrics = !showLyrics; if (showLyrics) showQueue = false else lyricsExpanded = false },
                 contentAlignment = Alignment.Center
@@ -351,8 +370,9 @@ fun FullPlayer(onCollapse: () -> Unit) {
         ) {
             when {
                 showQueue -> PlayerQueue(modifier = Modifier.fillMaxSize())
+
                 showLyrics -> LyricsPane(
-                    coverUrl = hiResCover ?: current.artworkUrl,
+                    coverUrl = liveArtwork ?: hiResCover ?: current.artworkUrl,
                     expanded = lyricsExpanded,
                     onToggleExpand = { lyricsExpanded = !lyricsExpanded },
                     onLyricsStateChange = { lyricsControl = it },
@@ -361,6 +381,7 @@ fun FullPlayer(onCollapse: () -> Unit) {
                     modifier = if (lyricsExpanded) Modifier.fillMaxSize().clip(thumbnailShape)
                     else Modifier.fillMaxHeight().aspectRatio(1f).clip(thumbnailShape)
                 )
+
                 else -> Box(
                     modifier = Modifier
                         .fillMaxHeight()
@@ -391,7 +412,7 @@ fun FullPlayer(onCollapse: () -> Unit) {
                     } else {
                         // Carátula final (HD si existe, si no la de YouTube); spinner mientras descarga.
                         SubcomposeAsyncImage(
-                            model = hiResCover ?: current.artworkUrl,
+                            model = liveArtwork ?: hiResCover ?: current.artworkUrl,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.matchParentSize(),
@@ -523,6 +544,44 @@ internal fun IconControl(
             contentDescription = null,
             colorFilter = ColorFilter.tint(tint),
             modifier = Modifier.size(24.dp).clickable(onClick = onClick)
+        )
+    }
+}
+
+/**
+ * Indicador de emisión EN DIRECTO: sustituye a la barra cuando lo que suena es una radio.
+ *
+ * Una barra al 0% que nunca avanza es peor que no tener barra: parece que la app se ha colgado. Aquí se
+ * dice lo que pasa —está sonando en directo— con un punto que late mientras suena.
+ */
+@Composable
+internal fun LiveIndicator(isPlaying: Boolean, modifier: Modifier = Modifier) {
+    val (colorPalette, typography) = LocalAppearance.current
+    val alpha by rememberInfiniteTransition(label = "live").animateFloat(
+        initialValue = 1f,
+        targetValue = if (isPlaying) 0.25f else 1f,
+        animationSpec = infiniteRepeatable(
+            tween(900, easing = LinearEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "livePulse"
+    )
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .graphicsLayer { this.alpha = alpha }
+                .background(colorPalette.accent, CircleShape)
+        )
+        Spacer(Modifier.width(8.dp))
+        BasicText(
+            text = stringResource(Res.string.live),
+            style = typography.xxs.semiBold.copy(color = colorPalette.textSecondary)
         )
     }
 }

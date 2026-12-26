@@ -84,6 +84,7 @@ import app.vigroove.android.utils.isInPip
 import app.vigroove.android.utils.medium
 import app.vigroove.android.utils.semiBold
 import app.vigroove.android.utils.toast
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.onOverlay
 import app.vigroove.core.ui.onOverlayShimmer
@@ -123,7 +124,11 @@ fun Lyrics(
     modifier: Modifier = Modifier,
     onMenuLaunch: () -> Unit = { },
     onOpenDialog: (() -> Unit)? = null,
-    shouldShowSynchronizedLyrics: Boolean = PlayerPreferences.isShowingSynchronizedLyrics,
+    // En una RADIO nunca se sincroniza, aunque el ajuste esté puesto: la posición de un directo es el
+    // tiempo que llevas conectado, no el punto de la canción, así que las marcas de tiempo señalan a
+    // cualquier sitio. El texto plano sí sirve, y es lo que se enseña.
+    shouldShowSynchronizedLyrics: Boolean =
+        PlayerPreferences.isShowingSynchronizedLyrics && !mediaId.isRadio(),
     setShouldShowSynchronizedLyrics: (Boolean) -> Unit = {
         PlayerPreferences.isShowingSynchronizedLyrics = it
     },
@@ -239,6 +244,12 @@ fun Lyrics(
                                 synced = synced.orEmpty()
                             ).also {
                                 ensureActive()
+
+                                // La letra de una RADIO no se guarda. El id es el de la emisora y no
+                                // cambia de canción a canción, así que quedaría la letra de un tema
+                                // pegada a "Rock FM" para siempre y saldría encima de todo lo que
+                                // sonara después.
+                                if (mediaId.isRadio()) return@also
 
                                 transaction {
                                     runCatching {

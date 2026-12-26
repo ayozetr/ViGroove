@@ -19,6 +19,14 @@ object UIStatePreferences : GlobalPreferencesHolder() {
 
     var playlistsAsGrid by boolean(true)
 
+    /**
+     * Emisoras en rejilla (con portada) o en lista.
+     *
+     * Empieza en LISTA, al revés que las playlists: una emisora sin `favicon` en el directorio solo tiene el
+     * cuadro con su inicial, y una rejilla de iniciales dice bastante menos que una lista de nombres.
+     */
+    var radiosAsGrid by boolean(false)
+
     private var visibleTabs by json(mapOf<String, List<String>>())
 
     @Composable

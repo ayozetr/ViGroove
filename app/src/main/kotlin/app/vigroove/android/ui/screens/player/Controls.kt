@@ -65,6 +65,7 @@ import app.vigroove.android.utils.forceSeekToNext
 import app.vigroove.android.utils.forceSeekToPrevious
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.favoritesIcon
 import app.vigroove.core.ui.utils.px
@@ -155,7 +156,11 @@ private fun ClassicControls(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            IconButton(
+            // El corazón no sale en un directo: una emisora no se marca como favorita (la pestaña Radio ES
+            // su colección) y el like está bloqueado en la base de datos, así que dejar el botón sería
+            // ofrecer algo que se pulsa y no hace nada. El hueco se mantiene para no descolocar la fila.
+            if (media.id.isRadio()) Spacer(modifier = Modifier.weight(1f))
+            else IconButton(
                 icon = if (likedAt == null) R.drawable.heart_outline else R.drawable.heart,
                 color = colorPalette.favoritesIcon,
                 onClick = {
@@ -245,7 +250,10 @@ private fun ModernControls(
     }
 
     val likeButtonContent: @Composable RowScope.() -> Unit = {
-        BigIconButton(
+        // En directo se deja el hueco, NO otro "anterior": con `showLike` activo, la fila de arriba ya
+        // pinta uno, y sustituir aquí dejaba dos botones de anterior seguidos.
+        if (media.id.isRadio()) Spacer(modifier = Modifier.weight(1f))
+        else BigIconButton(
             iconId = if (likedAt == null) R.drawable.heart_outline else R.drawable.heart,
             onClick = {
                 setLikedAt(if (likedAt == null) System.currentTimeMillis() else null)

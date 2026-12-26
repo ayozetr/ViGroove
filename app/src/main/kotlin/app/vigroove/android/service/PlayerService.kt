@@ -1,9 +1,6 @@
 package app.vigroove.android.service
 
 import android.app.PendingIntent
-import android.os.Build
-import androidx.car.app.connection.CarConnection
-import androidx.lifecycle.Observer
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -20,11 +17,14 @@ import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.support.v4.media.session.MediaSessionCompat
 import android.text.format.DateUtils
 import androidx.annotation.OptIn
+import androidx.car.app.connection.CarConnection
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +34,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.startForegroundService
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
+import androidx.lifecycle.Observer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.AuxEffectInfo
 import androidx.media3.common.C
@@ -81,6 +82,7 @@ import app.vigroove.android.query
 import app.vigroove.android.transaction
 import app.vigroove.android.utils.ActionReceiver
 import app.vigroove.android.utils.ConditionalCacheDataSourceFactory
+import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.GlyphInterface
 import app.vigroove.android.utils.InvincibleService
 import app.vigroove.android.utils.TimerJob
@@ -103,20 +105,21 @@ import app.vigroove.android.utils.progress
 import app.vigroove.android.utils.readOnlyWhen
 import app.vigroove.android.utils.setPlaybackPitch
 import app.vigroove.android.utils.shouldBePlaying
-import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.thumbnail
 import app.vigroove.android.utils.timer
 import app.vigroove.android.utils.toast
 import app.vigroove.compose.preferences.SharedPreferencesProperty
+import app.vigroove.core.data.RADIO_KEY_PREFIX
 import app.vigroove.core.data.enums.ExoPlayerDiskCacheSize
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.data.utils.UriCache
-import app.vigroove.core.ui.utils.EqualizerIntentBundleAccessor
 import app.vigroove.core.ui.isAtLeastAndroid10
 import app.vigroove.core.ui.isAtLeastAndroid12
 import app.vigroove.core.ui.isAtLeastAndroid13
 import app.vigroove.core.ui.isAtLeastAndroid6
 import app.vigroove.core.ui.isAtLeastAndroid8
 import app.vigroove.core.ui.isAtLeastAndroid9
+import app.vigroove.core.ui.utils.EqualizerIntentBundleAccessor
 import app.vigroove.core.ui.utils.songBundle
 import app.vigroove.core.ui.utils.streamVolumeFlow
 import app.vigroove.providers.innertube.Innertube
@@ -126,6 +129,7 @@ import app.vigroove.providers.innertube.models.bodies.SearchBody
 import app.vigroove.providers.innertube.requests.player
 import app.vigroove.providers.innertube.requests.searchPage
 import app.vigroove.providers.innertube.utils.from
+import app.vigroove.providers.radiobrowser.RadioBrowser
 import app.vigroove.providers.sponsorblock.SponsorBlock
 import app.vigroove.providers.sponsorblock.models.Action
 import app.vigroove.providers.sponsorblock.models.Category
@@ -172,6 +176,15 @@ private const val TAG = "PlayerService"
 
 @get:OptIn(UnstableApi::class)
 val DataSpec.isLocal get() = key?.startsWith(LOCAL_KEY_PREFIX) == true
+
+/**
+ * ¿Es un directo de radio?
+ *
+ * Importa para la CACHÉ: un stream en directo no termina nunca, así que cachearlo es escribir en disco sin
+ * parar audio que además nadie va a volver a oír. `shouldCache` solo excluía los ficheros locales, con lo
+ * que las emisoras entraban de lleno.
+ */
+val DataSpec.isLiveRadio get() = key?.isRadio() == true
 
 val MediaItem.isLocal get() = mediaId.startsWith(LOCAL_KEY_PREFIX)
 val Song.isLocal get() = id.startsWith(LOCAL_KEY_PREFIX)
@@ -230,9 +243,27 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private var timerJob: TimerJob? by mutableStateOf(null)
     private var radio: YouTubeRadio? = null
 
+    /**
+     * Lector de los metadatos ICY de la emisora en curso. Se crea perezosamente porque necesita
+     * `coroutineScope`, y se libera en `onDestroy` con todo lo demás.
+     */
+    private val radioNowPlaying by lazy {
+        RadioNowPlaying(
+            scope = coroutineScope,
+            // NO `player.isPlaying`: al reproductor solo se le puede preguntar desde su propio hilo, y el
+            // sondeo vive en IO. Este flag lo escribe `onEvents`, que sí corre donde debe.
+            isPlaying = { playingNow },
+            onUpdate = ::applyRadioMetadata
+        )
+    }
+
     private lateinit var bitmapProvider: BitmapProvider
 
     private val coroutineScope = CoroutineScope(Dispatchers.IO + Job())
+
+    /** Copia de `player.isPlaying` legible desde otros hilos. Ver [radioNowPlaying]. */
+    @Volatile
+    private var playingNow = false
     private var preferenceUpdaterJob: Job? = null
     private var volumeNormalizationJob: Job? = null
     private var sponsorBlockJob: Job? = null
@@ -472,6 +503,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         runCatching { reverb?.release() }
         runCatching { audioDeviceCallback?.let { cb -> audioManager?.unregisterAudioDeviceCallback(cb) } }
         runCatching { preferenceUpdaterJob?.cancel() }
+        runCatching { radioNowPlaying.release() }
 
         runCatching { coroutineScope.cancel() }
         runCatching { glyphInterface.close() }
@@ -498,6 +530,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         if (totalPlayTimeMs < 5000) return
 
         val mediaItem = eventTime.timeline[eventTime.windowIndex].mediaItem
+
+        // Las RADIOS no se registran: no hay fila `Song` que incrementar y, sobre todo, una emisora puesta
+        // dos horas de fondo arrasaría "Mi top" frente a canciones de tres minutos. Su sitio es su pestaña.
+        if (mediaItem.mediaId.isRadio()) return
 
         if (!DataPreferences.pausePlaytime) {
             query {
@@ -526,7 +562,55 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
+    /**
+     * Vuelca en el `MediaItem` en curso lo que la emisora dice que está sonando.
+     *
+     * Se hace con `replaceMediaItem` y **no** tocando la sesión a mano porque así lo ve TODO de una vez:
+     * la notificación, el reproductor, la cola y Android Auto leen del `MediaItem`, y publicarlo por
+     * separado en cada sitio acabaría con unos actualizados y otros no.
+     *
+     * No corta el audio: solo cambia `mediaMetadata`. La URI, el `customCacheKey` y el resto de la
+     * `localConfiguration` se dejan intactos, que es la condición con la que ExoPlayer actualiza el
+     * `MediaSource` en caliente en vez de recrearlo. Cambiar la URI aquí sí reiniciaría el stream.
+     *
+     * El título de la emisora pasa a `artist`: en la notificación queda "Bby wow / Rock FM", que es lo que
+     * se espera de una radio y deja claro de dónde sale la canción.
+     */
+    private suspend fun applyRadioMetadata(title: String?, artwork: String?) =
+        withContext(Dispatchers.Main) {
+            val item = player.currentMediaItem ?: return@withContext
+            if (!item.mediaId.isRadio()) return@withContext
+
+            val station = RadioLibrary.byPlayableId(item.mediaId)
+            val stationName = station?.name ?: item.mediaMetadata.artist?.toString().orEmpty()
+            val cover = artwork ?: station?.imageUrl
+
+            player.replaceMediaItem(
+                player.currentMediaItemIndex,
+                item.buildUpon()
+                    .setMediaMetadata(
+                        item.mediaMetadata.buildUpon()
+                            // Sin metadatos se vuelve al nombre de la emisora, que es lo que había antes:
+                            // más vale eso que dejar colgado el título de la canción anterior.
+                            .setTitle(title ?: stationName)
+                            .setArtist(stationName)
+                            .setArtworkUri(cover?.let(Uri::parse))
+                            .build()
+                    )
+                    .build()
+            )
+        }
+
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        // Aviso al directorio de que se ha puesto una de sus emisoras: lo pide su política a cambio de
+        // dejar usar la API sin clave, y es lo que alimenta el ranking con el que se ordenan las búsquedas.
+        // Solo para las que vinieron de ahí, y sin molestar si falla.
+        mediaItem?.mediaId?.takeIf { it.isRadio() }?.let { id ->
+            RadioLibrary.byPlayableId(id)?.directoryId?.let { directoryId ->
+                coroutineScope.launch { runCatching { RadioBrowser.reportPlay(directoryId) } }
+            }
+        }
+
         if (
             AppearancePreferences.hideExplicit &&
             mediaItem?.mediaMetadata?.extras?.songBundle?.explicit == true
@@ -536,6 +620,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         mediaItemState.update { mediaItem }
+
+        // Solo para radios: para una canción, el título ya lo trae el propio `MediaItem`.
+        radioNowPlaying.track(
+            mediaItem?.mediaId?.takeIf { it.isRadio() }?.removePrefix(RADIO_KEY_PREFIX)
+        )
 
         maybeRecoverPlaybackError()
         maybeNormalizeVolume()
@@ -559,8 +648,54 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         maybeSavePlayerQueue()
     }
 
+    /**
+     * Emisoras a las que ya se les pidió una URL fresca al directorio en esta sesión. Una por emisora: si
+     * el directorio da la misma que ya falla, insistir solo alarga el fallo.
+     */
+    private val refreshedStations = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * Una emisora del directorio que falla puede haberse **mudado de servidor**, no estar caída.
+     *
+     * Pasó de verdad: una Cadena SER guardada apuntaba a `21493.live.streamtheworld.com`, un nodo que ya ni
+     * resuelve en DNS, mientras el directorio daba otra dirección que funcionaba. Sin esto la emisora se
+     * queda muerta en la lista para siempre y no hay forma de saber por qué.
+     *
+     * Devuelve `true` si se hace cargo del fallo. Solo para las que vinieron del directorio: de una URL
+     * pegada a mano no hay a quién preguntar.
+     */
+    private fun tryRefreshFromDirectory(mediaItem: MediaItem?): Boolean {
+        val id = mediaItem?.mediaId?.takeIf { it.isRadio() } ?: return false
+        val station = RadioLibrary.byPlayableId(id) ?: return false
+        val uuid = station.directoryId?.takeIf { it.isNotBlank() } ?: return false
+        if (!refreshedStations.add(station.id)) return false
+
+        coroutineScope.launch {
+            val fresh = runCatching { RadioBrowser.byUuid(uuid)?.url }.getOrNull()
+            if (fresh == null || fresh == station.streamUrl) return@launch
+            val updated = station.copy(streamUrl = fresh)
+            RadioLibrary.update(updated)
+            withContext(Dispatchers.Main) {
+                // Se sustituye en la cola además de reproducirla: el id lleva dentro la URL, así que sin
+                // esto "siguiente" y "anterior" volverían a la dirección muerta.
+                val index = (0 until player.mediaItemCount)
+                    .firstOrNull { player.getMediaItemAt(it).mediaId == id }
+                    ?: return@withContext
+                player.replaceMediaItem(index, updated.asMediaItem())
+                if (player.currentMediaItemIndex == index) {
+                    player.prepare()
+                    player.play()
+                }
+            }
+        }
+        return true
+    }
+
     override fun onPlayerError(error: PlaybackException) {
         super.onPlayerError(error)
+
+        // Antes que nada: si es una emisora del directorio, puede que solo se haya mudado de servidor.
+        if (tryRefreshFromDirectory(player.currentMediaItem)) return
 
         if (
             error.findCause<InvalidResponseCodeException>()?.responseCode == 416
@@ -880,6 +1015,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         sponsorBlockJob = coroutineScope.launch {
             mediaItemState.onStart { emit(mediaItemState.value) }.collectLatest { mediaItem ->
                 poiTimestamp = null
+                // En un directo no hay tramos que saltar, y pedirlos sería mandar a sponsor.ajay.app el
+                // hash de algo que no es un vídeo.
+                if (mediaItem?.mediaId?.isRadio() == true) return@collectLatest
                 val videoId = mediaItem?.mediaId
                     ?.removePrefix("https://youtube.com/watch?v=")
                     ?.takeIf { it.isNotBlank() } ?: return@collectLatest
@@ -1083,7 +1221,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     // legacy behavior may cause inconsistencies, but not available on sdk 24 or lower
     @Suppress("DEPRECATION")
     override fun onEvents(player: Player, events: Player.Events) {
-        if (player.duration != C.TIME_UNSET) {
+        // Un directo NO tiene duración (`C.TIME_UNSET`), así que la condición original dejaba a las radios
+        // sin publicar metadatos: el título que la emisora anuncia por ICY se veía en la app pero nunca
+        // llegaba a la notificación ni a Android Auto, que leen de la sesión. Se publican igual, con
+        // duración desconocida (-1), que es justo lo que MediaSession espera de un directo.
+        val live = player.duration == C.TIME_UNSET
+        if (!live || player.currentMediaItem?.mediaId?.isRadio() == true) {
             mediaSession.setMetadata(
                 metadataBuilder
                     .putText(
@@ -1098,10 +1241,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         MediaMetadata.METADATA_KEY_ALBUM,
                         player.mediaMetadata.albumTitle?.toString().orEmpty()
                     )
-                    .putLong(MediaMetadata.METADATA_KEY_DURATION, player.duration)
+                    .putLong(
+                        MediaMetadata.METADATA_KEY_DURATION,
+                        if (live) -1L else player.duration
+                    )
                     .build()
             )
         }
+
+        playingNow = player.isPlaying
 
         updatePlaybackState()
 
@@ -1546,11 +1694,28 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             ConditionalCacheDataSourceFactory(
                 cacheDataSourceFactory = cache.readOnlyWhen { PlayerPreferences.pauseCache }.asDataSource,
                 upstreamDataSourceFactory = context.defaultDataSource,
-                shouldCache = { !it.isLocal }
+                // Sin `key` tampoco se cachea: son los segmentos de un HLS, y un directo no tiene fin
+                // que guardar. `CacheDataSource` caería en usar la URI como clave y llenaría el disco con
+                // trozos que nadie va a volver a oír.
+                shouldCache = { !it.isLocal && !it.isLiveRadio && it.key != null }
             )
         ) { dataSpec ->
+            // Sin `key` no hay nada que resolver, y NO es un error.
+            //
+            // El `key` es el id del vídeo de YouTube, y lo pone el `MediaItem`. Pero una fuente HLS pide su
+            // playlist y cada uno de sus segmentos con DataSpecs propios, creados por la librería y **sin
+            // key**: aquí reventaban contra el `error("A key must be set")`, y el fallo llegaba a la
+            // pantalla como "error de reproducción desconocido". O sea que ninguna emisora `.m3u8` podía
+            // funcionar, por muy bien que respondiera su servidor.
+            //
+            // Esas peticiones ya traen la URL definitiva, así que se dejan pasar tal cual.
             val mediaId = dataSpec.key?.removePrefix("https://youtube.com/watch?v=")
-                ?: error("A key must be set")
+                ?: return@Factory dataSpec
+
+            // RADIO: el `MediaItem` ya trae la URL real como URI, así que aquí no hay nada que resolver —
+            // ni Innertube ni yt-dlp pintan nada y el dataSpec se devuelve intacto. Lo de no cachear se
+            // decide aparte, en `shouldCache` (ver `isLiveRadio`): un directo no tiene fin que guardar.
+            if (mediaId.isRadio()) return@Factory dataSpec
 
             fun DataSpec.ranged(contentLength: Long?) = contentLength?.let {
                 if (chunkLength == null) return@let null

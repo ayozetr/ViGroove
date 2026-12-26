@@ -45,6 +45,7 @@ include(":providers:innertube")
 include(":providers:kugou")
 include(":providers:lrclib")
 include(":providers:piped")
+include(":providers:radiobrowser")
 include(":providers:sponsorblock")
 include(":providers:translate")
 

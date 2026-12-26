@@ -500,4 +500,20 @@
     <string name="yt_dlp_success">yt-dlp è stato aggiornato</string>
     <string name="yt_dlp_fail">Aggiornamento di yt-dlp non riuscito</string>
     <string name="upgrade_yt_dlp">Aggiorna yt-dlp</string>
+    <string name="radio">Radio</string>
+    <string name="no_stations">Ancora nessuna emittente. Cerca nella directory o incolla l\u0027URL di uno stream.</string>
+    <string name="mark_as_favorite">Segna come preferita</string>
+    <string name="unmark_as_favorite">Togli dai preferiti</string>
+    <string name="edit_station">Modifica emittente</string>
+    <string name="station_name">Nome dell\u0027emittente</string>
+    <string name="station_image_url">URL della copertina (facoltativo)</string>
+    <string name="copy_stream_url">Copia l\u0027URL dello stream</string>
+    <string name="copied_to_clipboard">Copiato negli appunti</string>
+    <string name="format_delete_station_confirm">Vuoi eliminare \u0022%1$s\u0022 dalle tue emittenti?</string>
+    <string name="paste_many_urls">Incolla un URL di stream per riga</string>
+    <string name="search_stations">Cerca emittenti</string>
+    <string name="no_directory_results">Nessuna emittente trovata. Se la tua non c\u0027è, aggiungila tramite URL.</string>
+    <string name="format_error_response_code">L\u0027emittente ha risposto %1$d</string>
+    <string name="error_unsupported_stream">Questo formato di stream non è supportato</string>
+    <string name="format_error_detail">Riproduzione non riuscita: %1$s</string>
 </resources>

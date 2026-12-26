@@ -426,4 +426,25 @@
     <string name="yt_dlp_success">yt-dlp wurde aktualisiert</string>
     <string name="yt_dlp_fail">Aktualisierung von yt-dlp fehlgeschlagen</string>
     <string name="upgrade_yt_dlp">yt-dlp aktualisieren</string>
+    <string name="live">LIVE</string>
+    <string name="fetch_live_covers">Cover für Radio</string>
+    <string name="fetch_live_covers_description">Sucht das Cover des Titels, den ein Sender gerade spielt. Der Titel wird auch ohne das angezeigt — er kommt aus dem Stream selbst.</string>
+    <string name="radio">Radio</string>
+    <string name="add_station">Sender hinzufügen</string>
+    <string name="station_url">Stream-URL</string>
+    <string name="station_name">Name (optional)</string>
+    <string name="station_image">Bild-URL (optional)</string>
+    <string name="paste_many_urls">Oder füge eine URL pro Zeile ein</string>
+    <string name="search_stations">Sender suchen</string>
+    <string name="add_station_manually">Per URL hinzufügen</string>
+    <string name="no_directory_results">Keine Sender gefunden. Wenn deiner nicht dabei ist, füge ihn per URL hinzu.</string>
+    <string name="edit_station">Sender bearbeiten</string>
+    <string name="remove_station">Sender entfernen</string>
+    <string name="mark_as_favorite">Als Favorit markieren</string>
+    <string name="unmark_as_favorite">Aus Favoriten entfernen</string>
+    <string name="copy_stream_url">Stream-URL kopieren</string>
+    <string name="format_delete_station_confirm">\u0022%1$s\u0022 aus deinen Sendern entfernen?</string>
+    <string name="no_stations">Noch keine Sender. Durchsuche das Verzeichnis oder füge eine Stream-URL ein.</string>
+    <string name="format_stations_added">%1$s hinzugefügt</string>
+    <string name="station_unreachable">Diese URL hat nicht geantwortet. Trotzdem hinzufügen?</string>
 </resources>
