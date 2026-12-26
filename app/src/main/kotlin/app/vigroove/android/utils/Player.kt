@@ -21,6 +21,22 @@ inline val Timeline.mediaItems: List<MediaItem>
 val Player.shouldBePlaying: Boolean
     get() = !(playbackState == Player.STATE_ENDED || !playWhenReady)
 
+/** Vuelve a cargar lo que hay. En un directo, desde el presente: el punto donde se quedó ya no existe. */
+fun Player.prepareAgain() {
+    if (isCurrentMediaItemLive) seekToDefaultPosition()
+    prepare()
+}
+
+/** "Play" que funciona también tras un error, `stop()` o el final: ahí `play()` a secas no hace nada. */
+fun Player.resume() {
+    when (playbackState) {
+        Player.STATE_IDLE -> prepareAgain()
+        Player.STATE_ENDED -> seekToDefaultPosition()
+        else -> Unit
+    }
+    play()
+}
+
 fun Player.removeMediaItems(range: IntRange) = removeMediaItems(range.first, range.last + 1)
 
 fun Player.safeClearQueue() {

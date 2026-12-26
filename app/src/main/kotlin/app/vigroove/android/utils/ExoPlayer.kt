@@ -17,6 +17,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import java.io.EOFException
+import java.io.IOException
 import kotlin.math.pow
 
 class RangeHandlerDataSourceFactory(private val parent: DataSource.Factory) : DataSource.Factory {
@@ -58,11 +59,15 @@ class CatchingDataSourceFactory(
             ex.printStackTrace()
 
             if (ex is PlaybackException) throw ex
-            else throw PlaybackException(
+            onError?.invoke(ex)
+
+            // Los fallos de red salen TAL CUAL: ExoPlayer solo reintenta las `IOException`, y envueltos en otra
+            // cosa un corte de un segundo ya era un error definitivo.
+            throw ex as? IOException ?: PlaybackException(
                 /* message = */ "Unknown playback error",
                 /* cause = */ ex,
                 /* errorCode = */ PlaybackException.ERROR_CODE_UNSPECIFIED
-            ).also { onError?.invoke(it) }
+            )
         }
 
         override fun getResponseHeaders(): Map<String, List<String>> = parent.responseHeaders

@@ -47,15 +47,23 @@ class RadioNowPlaying(
 
         job = scope.launch {
             var last: String? = null
+            var first = true
             while (isActive) {
                 // En pausa no se sondea: sería una conexión al servidor cada 30 s para saber qué suena en
                 // algo que no está sonando.
-                if (isPlaying()) {
-                    val now = runCatching { RadioMetadata.nowPlaying(streamUrl) }.getOrNull()
-                    if (now != last) {
-                        last = now
-                        onUpdate(now, now?.let { artworkFor(it) })
-                    }
+                if (!isPlaying()) {
+                    // Espera corta: al ponerla todavía está cargando, y con la larga pasaba medio minuto sin
+                    // título.
+                    delay(IDLE_MILLIS)
+                    continue
+                }
+
+                val now = runCatching { RadioMetadata.nowPlaying(streamUrl) }.getOrNull()
+                // La primera vez siempre: una emisora restaurada trae puesto el título de la última sesión.
+                if (first || now != last) {
+                    first = false
+                    last = now
+                    onUpdate(now, now?.let { artworkFor(it) })
                 }
                 delay(POLL_SECONDS * 1000)
             }
@@ -86,5 +94,6 @@ class RadioNowPlaying(
 
     private companion object {
         const val POLL_SECONDS = 30L
+        const val IDLE_MILLIS = 1_000L
     }
 }

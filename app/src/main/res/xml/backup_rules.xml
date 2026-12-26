@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hasta Android 8.1: ahí no se distingue la nube de otro móvil, así que la biblioteca (con los tokens de
+     Piped) se queda fuera. El porqué de cada exclusión está en `data_extraction_rules.xml`. -->
+<full-backup-content>
+    <exclude domain="database" path="data.db" />
+    <exclude domain="database" path="data.db-wal" />
+    <exclude domain="database" path="data.db-shm" />
+    <exclude domain="database" path="data.db-journal" />
+    <exclude domain="database" path="exoplayer_internal.db" />
+    <exclude domain="database" path="exoplayer_internal.db-journal" />
+    <exclude domain="file" path="chaquopy" />
+</full-backup-content>

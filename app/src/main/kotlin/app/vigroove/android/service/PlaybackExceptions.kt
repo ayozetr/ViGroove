@@ -5,6 +5,7 @@ package app.vigroove.android.service
 import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
+import java.io.IOException
 
 class PlayableFormatNotFoundException(cause: Throwable? = null) : PlaybackException(
     /* message = */ "Playable format not found",
@@ -35,3 +36,6 @@ class RestrictedVideoException(cause: Throwable? = null) : PlaybackException(
     /* cause = */ cause,
     /* errorCode = */ ERROR_CODE_PARENTAL_CONTROL_RESTRICTED
 )
+
+/** No se ha podido preguntar por la canción. Es una `IOException` para que el reproductor lo reintente. */
+class UnreachableSourceException(cause: Throwable? = null) : IOException("Couldn't reach the source", cause)

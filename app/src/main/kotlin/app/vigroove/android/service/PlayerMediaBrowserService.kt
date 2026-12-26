@@ -3,48 +3,37 @@ package app.vigroove.android.service
 import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.ServiceConnection
-import android.media.session.MediaSession
 import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
 import android.service.media.MediaBrowserService
 import androidx.annotation.DrawableRes
-import androidx.annotation.OptIn
 import androidx.core.net.toUri
-import androidx.media3.common.util.UnstableApi
 import app.vigroove.android.Database
 import app.vigroove.android.R
 import app.vigroove.android.models.Album
 import app.vigroove.android.models.PlaylistPreview
 import app.vigroove.android.models.Song
-import app.vigroove.android.models.SongWithContentLength
 import app.vigroove.android.preferences.DataPreferences
-import app.vigroove.android.preferences.OrderPreferences
 import app.vigroove.android.utils.CoverArt
-import app.vigroove.android.utils.asMediaItem
-import app.vigroove.android.utils.forcePlayAtIndex
-import app.vigroove.android.utils.forceSeekToNext
-import app.vigroove.android.utils.forceSeekToPrevious
 import app.vigroove.android.utils.intent
 import app.vigroove.android.utils.thumbnail
 import app.vigroove.core.data.RadioStation
 import app.vigroove.core.data.utils.CallValidator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.cancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.stream.IntStream
 import android.media.MediaDescription as BrowserMediaDescription
 import android.media.browse.MediaBrowser.MediaItem as BrowserMediaItem
 
 class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
-    private val coroutineScope = CoroutineScope(Dispatchers.IO)
-    private var lastSongs = emptyList<Song>()
+    private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     /**
      * Portadas en alta resolución ya resueltas, por id de tema. Vacío = todavía no se sabe.
@@ -65,16 +54,14 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     private val coversInFlight = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private var bound = false
-    private var serviceBinder: PlayerService.Binder? = null
 
     private val callValidator by lazy {
         CallValidator(applicationContext, R.xml.allowed_media_browser_callers)
     }
 
     override fun onDestroy() {
-        // Se restaura el callback propio de PlayerService antes de soltarlo: si no, el callback de Auto (que
-        // no implementa Like/Loop/velocidad) se quedaba puesto y esas acciones dejaban de ir tras usar Auto.
-        runCatching { serviceBinder?.restoreSessionCallback() }
+        // Sin esto, el seguimiento de las emisoras retenía el servicio de cada conexión con el coche.
+        coroutineScope.cancel()
         if (bound) unbindService(this)
         super.onDestroy()
     }
@@ -89,7 +76,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
      */
     override fun onCreate() {
         super.onCreate()
-        bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
+        bound = bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
 
         // El coche tiene que enterarse de los cambios en la lista de emisoras, y hay dos motivos:
         //
@@ -115,21 +102,15 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
 
     override fun onServiceConnected(className: ComponentName, service: IBinder) {
         if (service !is PlayerService.Binder) return
-        bound = true
-        serviceBinder = service
         // `sessionToken` solo admite asignación una vez: repetirla lanza IllegalStateException y se llevaría
         // el servicio por delante justo al conectar el coche (esto puede reentrar si el proceso del player
         // muere y se vuelve a bindear).
         if (sessionToken == null) sessionToken = service.mediaSession.sessionToken
-        service.mediaSession.setCallback(SessionCallback(service))
         // Si Auto ya había pedido la raíz mientras no había token, esto le hace volver a preguntar.
         runCatching { notifyChildrenChanged(MediaId.ROOT.id) }
     }
 
-    override fun onServiceDisconnected(name: ComponentName) {
-        runCatching { serviceBinder?.restoreSessionCallback() }
-        serviceBinder = null
-    }
+    override fun onServiceDisconnected(name: ComponentName) = Unit
 
     override fun onGetRoot(
         clientPackageName: String,
@@ -138,7 +119,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     ) = if (callValidator.canCall(clientPackageName, clientUid)) {
         // El binding se pide en `onCreate`; aquí solo se reintenta si aún no está (el proceso del player
         // pudo morir por ahorro de batería, que en Funtouch pasa constantemente).
-        if (!bound) bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
+        if (!bound) bound = bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
         BrowserRoot(
             MediaId.ROOT.id,
             Bundle().apply { putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1) }
@@ -157,68 +138,71 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         result: Result<MutableList<BrowserMediaItem>>
     ) {
         result.detach()
-        coroutineScope.launch { loadChildren(parentId, result) }
+        coroutineScope.launch {
+            // Una consulta que falla da una carpeta vacía: sin respuesta, el coche se queda cargando.
+            val children = runCatching { loadChildren(parentId) }
+                .onFailure { it.printStackTrace() }
+                .getOrDefault(mutableListOf())
+            result.sendResult(children)
+        }
     }
 
-    private suspend fun loadChildren(
-        parentId: String,
-        result: Result<MutableList<BrowserMediaItem>>
-    ) {
-        result.sendResult(
-            when (MediaId(parentId)) {
-                MediaId.ROOT -> mutableListOf(
-                    songsBrowserMediaItem,
-                    playlistsBrowserMediaItem,
-                    albumsBrowserMediaItem
-                ).apply {
-                    // La carpeta de radio solo aparece si hay emisoras: una carpeta vacía en el coche es
-                    // un callejón sin salida, y ahí no se puede añadir ninguna.
-                    if (RadioLibrary.stations.value.isNotEmpty()) add(radioBrowserMediaItem)
-                }
-
-                MediaId.SONGS ->
-                    Database
-                        .songsByPlayTimeDesc(limit = 30)
-                        .first()
-                        .also { lastSongs = it }
-                        .also { resolveCoversInBackground(parentId, it) }
-                        .map { it.asBrowserMediaItem }
-                        .toMutableList()
-                        .apply {
-                            if (isNotEmpty()) add(0, shuffleBrowserMediaItem)
-                        }
-
-                MediaId.PLAYLISTS ->
-                    Database
-                        .playlistPreviewsByDateAddedDesc()
-                        .first()
-                        .map { it.asBrowserMediaItem }
-                        .toMutableList()
-                        .apply {
-                            add(0, favoritesBrowserMediaItem)
-                            add(1, offlineBrowserMediaItem)
-                            add(2, topBrowserMediaItem)
-                            add(3, localBrowserMediaItem)
-                        }
-
-                MediaId.ALBUMS ->
-                    Database
-                        .albumsByRowIdDesc()
-                        .first()
-                        .map { it.asBrowserMediaItem }
-                        .toMutableList()
-
-                // Las emisoras salen de la lista en memoria, no de Room: no hay consulta que esperar, así
-                // que la carpeta abre al instante en el coche.
-                MediaId.RADIO ->
-                    RadioLibrary.stations.value
-                        .map { it.asBrowserMediaItem }
-                        .toMutableList()
-
-                else -> mutableListOf()
+    private suspend fun loadChildren(parentId: String): MutableList<BrowserMediaItem> =
+        when (MediaId(parentId)) {
+            MediaId.ROOT -> mutableListOf(
+                songsBrowserMediaItem,
+                playlistsBrowserMediaItem,
+                albumsBrowserMediaItem
+            ).apply {
+                // Si es el coche quien arranca la app, las emisoras guardadas pueden estar todavía leyéndose.
+                RadioLibrary.awaitLoaded()
+                // La carpeta de radio solo aparece si hay emisoras: una carpeta vacía en el coche es
+                // un callejón sin salida, y ahí no se puede añadir ninguna.
+                if (RadioLibrary.stations.value.isNotEmpty()) add(radioBrowserMediaItem)
             }
-        )
-    }
+
+            MediaId.SONGS ->
+                Database
+                    .songsByPlayTimeDesc(limit = BROWSER_SONG_LIMIT)
+                    .first()
+                    .also { resolveCoversInBackground(parentId, it) }
+                    .map { it.asBrowserMediaItem }
+                    .toMutableList()
+                    .apply {
+                        if (isNotEmpty()) add(0, shuffleBrowserMediaItem)
+                    }
+
+            MediaId.PLAYLISTS ->
+                Database
+                    .playlistPreviewsByDateAddedDesc()
+                    .first()
+                    .map { it.asBrowserMediaItem }
+                    .toMutableList()
+                    .apply {
+                        add(0, favoritesBrowserMediaItem)
+                        add(1, offlineBrowserMediaItem)
+                        add(2, topBrowserMediaItem)
+                        add(3, localBrowserMediaItem)
+                    }
+
+            MediaId.ALBUMS ->
+                Database
+                    .albumsByRowIdDesc()
+                    .first()
+                    .map { it.asBrowserMediaItem }
+                    .toMutableList()
+
+            // Las emisoras salen de la lista en memoria, no de Room: no hay consulta que esperar, así
+            // que la carpeta abre al instante en el coche.
+            MediaId.RADIO -> {
+                RadioLibrary.awaitLoaded()
+                RadioLibrary.stations.value
+                    .map { it.asBrowserMediaItem }
+                    .toMutableList()
+            }
+
+            else -> mutableListOf()
+        }
 
     private fun uriFor(@DrawableRes id: Int) = Uri.Builder()
         .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
@@ -419,138 +403,4 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .build(),
             BrowserMediaItem.FLAG_PLAYABLE
         )
-
-    private inner class SessionCallback(
-        private val binder: PlayerService.Binder
-    ) : MediaSession.Callback() {
-        override fun onPlay() = binder.player.play()
-        override fun onPause() = binder.player.pause()
-        // Los skip/seek van en runCatching: onSkipToQueueItem con un índice fuera de rango lanza
-        // IllegalSeekPositionException, que aquí (desde el hilo de Auto) tumbaría la reproducción.
-        override fun onSkipToPrevious() { runCatching { binder.player.forceSeekToPrevious() } }
-        override fun onSkipToNext() { runCatching { binder.player.forceSeekToNext() } }
-        override fun onSeekTo(pos: Long) { runCatching { binder.player.seekTo(pos) } }
-        override fun onSkipToQueueItem(id: Long) { runCatching { binder.player.seekToDefaultPosition(id.toInt()) } }
-        override fun onPlayFromSearch(query: String?, extras: Bundle?) {
-            if (query.isNullOrBlank()) return
-            binder.playFromSearch(query)
-        }
-
-        @Suppress("CyclomaticComplexMethod")
-        @OptIn(UnstableApi::class)
-        override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
-            val data = mediaId?.split('/') ?: return
-            var index = 0
-
-            // Radio: va por su lado porque una emisora NO es un `Song` (el resto del `when` acaba en
-            // `map(Song::asMediaItem)`). Se pone la lista entera en la cola para que "siguiente" en el
-            // volante salte de emisora en emisora, que es lo que se espera conduciendo.
-            if (data.getOrNull(0)?.let { MediaId(it) } == MediaId.RADIO) {
-                val stations = RadioLibrary.stations.value
-                val stationIndex = data.getOrNull(1)?.let { id -> stations.indexOfFirst { it.id == id } }
-                    ?.takeIf { it >= 0 } ?: 0
-                if (stations.isEmpty()) return
-                val items = stations.map { it.asMediaItem() }
-                coroutineScope.launch(Dispatchers.Main) {
-                    binder.player.forcePlayAtIndex(items, stationIndex)
-                }
-                return
-            }
-
-            coroutineScope.launch {
-                val mediaItems = when (data.getOrNull(0)?.let { MediaId(it) }) {
-                    MediaId.SHUFFLE -> lastSongs
-
-                    MediaId.SONGS -> data.getOrNull(1)?.let { songId ->
-                        index = lastSongs.indexOfFirst { it.id == songId }
-                        lastSongs
-                    }
-
-                    MediaId.FAVORITES ->
-                        Database
-                            .favorites()
-                            .first()
-                            .shuffled()
-
-                    MediaId.OFFLINE ->
-                        Database
-                            .songsWithContentLength()
-                            .first()
-                            .filter { binder.isCached(it) }
-                            .map(SongWithContentLength::song)
-                            .shuffled()
-
-                    MediaId.TOP -> {
-                        val duration = DataPreferences.topListPeriod.duration
-                        val length = DataPreferences.topListLength
-
-                        val flow = if (duration != null) Database.trending(
-                            limit = length,
-                            period = duration.inWholeMilliseconds
-                        ) else Database
-                            .songsByPlayTimeDesc(limit = length)
-                            .distinctUntilChanged()
-                            .cancellable()
-
-                        flow.first()
-                    }
-
-                    MediaId.LOCAL ->
-                        Database
-                            .songs(
-                                sortBy = OrderPreferences.localSongSortBy,
-                                sortOrder = OrderPreferences.localSongSortOrder,
-                                isLocal = true
-                            )
-                            .map { songs -> songs.filter { it.durationText != "0:00" } }
-                            .first()
-
-                    MediaId.PLAYLISTS ->
-                        data
-                            .getOrNull(1)
-                            ?.toLongOrNull()
-                            ?.let(Database::playlistWithSongs)
-                            ?.first()
-                            ?.songs
-                            ?.shuffled()
-
-                    MediaId.ALBUMS ->
-                        data
-                            .getOrNull(1)
-                            ?.let(Database::albumSongs)
-                            ?.first()
-
-                    else -> emptyList()
-                }?.map(Song::asMediaItem) ?: return@launch
-
-                withContext(Dispatchers.Main) {
-                    binder.player.forcePlayAtIndex(
-                        items = mediaItems,
-                        index = index.coerceIn(0, mediaItems.size)
-                    )
-                }
-            }
-        }
-    }
-
-    @JvmInline
-    private value class MediaId(val id: String) : CharSequence by id {
-        companion object {
-            val ROOT = MediaId("root")
-            val SONGS = MediaId("songs")
-            val PLAYLISTS = MediaId("playlists")
-            val ALBUMS = MediaId("albums")
-
-            val FAVORITES = MediaId("favorites")
-            val OFFLINE = MediaId("offline")
-            val TOP = MediaId("top")
-            val LOCAL = MediaId("local")
-            val RADIO = MediaId("radio")
-            val SHUFFLE = MediaId("shuffle")
-        }
-
-        operator fun div(other: String) = MediaId("$id/$other")
-        override fun chars(): IntStream = id.chars()
-        override fun codePoints(): IntStream = id.codePoints()
-    }
 }

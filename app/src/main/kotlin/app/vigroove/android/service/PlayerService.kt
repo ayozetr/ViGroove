@@ -17,12 +17,16 @@ import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.support.v4.media.session.MediaSessionCompat
 import android.text.format.DateUtils
+import android.util.Log
+import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.car.app.connection.CarConnection
 import androidx.compose.runtime.Stable
@@ -30,8 +34,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.startForegroundService
+import androidx.core.content.IntentCompat
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import androidx.lifecycle.Observer
@@ -50,6 +54,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -94,6 +99,7 @@ import app.vigroove.android.utils.broadcastPendingIntent
 import app.vigroove.android.utils.defaultDataSource
 import app.vigroove.android.utils.findCause
 import app.vigroove.android.utils.findNextMediaItemById
+import app.vigroove.android.utils.forcePlayAtIndex
 import app.vigroove.android.utils.forcePlayFromBeginning
 import app.vigroove.android.utils.forceSeekToNext
 import app.vigroove.android.utils.forceSeekToPrevious
@@ -101,8 +107,10 @@ import app.vigroove.android.utils.get
 import app.vigroove.android.utils.handleUnknownErrors
 import app.vigroove.android.utils.intent
 import app.vigroove.android.utils.mediaItems
+import app.vigroove.android.utils.prepareAgain
 import app.vigroove.android.utils.progress
 import app.vigroove.android.utils.readOnlyWhen
+import app.vigroove.android.utils.resume
 import app.vigroove.android.utils.setPlaybackPitch
 import app.vigroove.android.utils.shouldBePlaying
 import app.vigroove.android.utils.thumbnail
@@ -110,6 +118,7 @@ import app.vigroove.android.utils.timer
 import app.vigroove.android.utils.toast
 import app.vigroove.compose.preferences.SharedPreferencesProperty
 import app.vigroove.core.data.RADIO_KEY_PREFIX
+import app.vigroove.core.data.RadioStation
 import app.vigroove.core.data.enums.ExoPlayerDiskCacheSize
 import app.vigroove.core.data.isRadio
 import app.vigroove.core.data.utils.UriCache
@@ -140,7 +149,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -151,6 +159,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapMerge
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -159,13 +168,11 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 import java.io.IOException
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -192,6 +199,8 @@ val Song.isLocal get() = id.startsWith(LOCAL_KEY_PREFIX)
 private const val LIKE_ACTION = "app.vigroove.android.LIKE"
 private const val LOOP_ACTION = "app.vigroove.android.LOOP"
 
+private const val SPONSORBLOCK_IDLE_DELAY = 500L
+
 @kotlin.OptIn(ExperimentalCoroutinesApi::class)
 @Suppress("LargeClass", "TooManyFunctions") // intended in this class: it is a service
 @OptIn(UnstableApi::class)
@@ -210,6 +219,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM or
             PlaybackState.ACTION_SEEK_TO or
             PlaybackState.ACTION_REWIND or
+            PlaybackState.ACTION_PLAY_FROM_MEDIA_ID or
             PlaybackState.ACTION_PLAY_FROM_SEARCH
 
     private val stateBuilder
@@ -217,16 +227,19 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             defaultActions.let {
                 if (isAtLeastAndroid12) it or PlaybackState.ACTION_SET_PLAYBACK_SPEED else it
             }
-        ).addCustomAction(
-            PlaybackState.CustomAction.Builder(
-                /* action = */
-                LIKE_ACTION,
-                /* name   = */
-                getString(R.string.like),
-                /* icon   = */
-                if (isLikedState.value) R.drawable.heart else R.drawable.heart_outline
-            ).build()
-        ).addCustomAction(
+        ).apply {
+            // Una emisora no está en `Song`: el corazón no haría nada.
+            if (player.currentMediaItem?.mediaId?.isRadio() != true) addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    /* action = */
+                    LIKE_ACTION,
+                    /* name   = */
+                    getString(R.string.like),
+                    /* icon   = */
+                    if (isLikedState.value) R.drawable.heart else R.drawable.heart_outline
+                ).build()
+            )
+        }.addCustomAction(
             PlaybackState.CustomAction.Builder(
                 /* action = */
                 LOOP_ACTION,
@@ -242,6 +255,27 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     private var timerJob: TimerJob? by mutableStateOf(null)
     private var radio: YouTubeRadio? = null
+    private var radioFillJob: Job? = null
+
+    private val mediaIdResolver = MediaIdResolver(isCached = { binder.isCached(it) })
+    private var playRequestJob: Job? = null
+
+    private var isRestoringQueue = false
+    private var playAfterRestore = false
+
+    /** Reintentos seguidos tras un corte; vuelve a cero en cuanto algo suena o vuelve la red. */
+    private var recoveryAttempts = 0
+    private var isRecovering = false
+    private val recoveryRunnable = Runnable { recoverPlayback() }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            handler.post {
+                recoveryAttempts = 0
+                recoverPlayback()
+            }
+        }
+    }
 
     /**
      * Lector de los metadatos ICY de la emisora en curso. Se crea perezosamente porque necesita
@@ -317,7 +351,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         super.onCreate()
 
         glyphInterface.tryInit()
-        notificationActionReceiver.register(flags = ContextCompat.RECEIVER_EXPORTED)
+        notificationActionReceiver.register()
 
         bitmapProvider = BitmapProvider(
             getBitmapSize = {
@@ -334,7 +368,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         // Empieza a seguir el estado de Android Auto (para etiquetar dónde suena cada evento de escucha).
         carConnection.type.observeForever(carObserver)
 
-        cache = createCache(this)
+        cache = sharedCache(this)
         player = ExoPlayer.Builder(this, createRendersFactory(), createMediaSourceFactory())
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -390,6 +424,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         maybeResumePlaybackWhenDeviceConnected()
+        runCatching {
+            getSystemService<ConnectivityManager>()?.registerDefaultNetworkCallback(networkCallback)
+        }
 
         preferenceUpdaterJob = coroutineScope.launch {
             fun <T : Any> subscribe(
@@ -443,6 +480,27 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) handleMediaButton(intent)
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** La tecla de "play" de unos cascos con la app cerrada: `MediaButtonReceiver` arranca el servicio con ella. */
+    private fun handleMediaButton(intent: Intent) {
+        // Arranca con `startForegroundService`, así que hay que pasar a primer plano SÍ o SÍ, aunque todavía no
+        // haya cola que enseñar: si no, el sistema mata la app.
+        if (isAtLeastAndroid8) {
+            val content: NotificationCompat.Builder.() -> NotificationCompat.Builder = notification() ?: {
+                setSmallIcon(R.drawable.app_icon).setContentTitle(getString(R.string.now_playing))
+            }
+            ServiceNotifications.default.startForeground(this, content)
+        }
+
+        IntentCompat
+            .getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+            ?.let { mediaSession.controller.dispatchMediaButtonEvent(it) }
+    }
+
     private fun updateRepeatMode() {
         player.repeatMode = when {
             PlayerPreferences.trackLoopEnabled -> Player.REPEAT_MODE_ONE
@@ -476,15 +534,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
      * Limpieza al destruir el servicio.
      *
      * **Cada paso va en su propio `runCatching`.** Antes todo colgaba de uno solo, así que el primero que
-     * fallara se llevaba por delante TODO lo que venía detrás: la sesión de media sin liberar, la caché de
-     * ExoPlayer abierta, los tres efectos nativos vivos, el `AudioDeviceCallback` reteniendo el servicio y
-     * el scope de corrutinas sin cancelar. Y no es un fallo hipotético: `unregisterReceiver` lanza
+     * fallara se llevaba por delante TODO lo que venía detrás: la sesión de media sin liberar, los tres
+     * efectos nativos vivos, el `AudioDeviceCallback` reteniendo el servicio y el scope de corrutinas sin
+     * cancelar. Y no es un fallo hipotético: `unregisterReceiver` lanza
      * `IllegalArgumentException` si el receiver no llegó a registrarse, que es justo lo que pasa cuando el
      * sistema crea y mata el servicio a destiempo — el pan de cada día en un Funtouch.
      */
     override fun onDestroy() {
         runCatching { carConnection.type.removeObserver(carObserver) }
         runCatching { maybeSavePlayerQueue() }
+        runCatching { handler.removeCallbacks(recoveryRunnable) }
+        runCatching { getSystemService<ConnectivityManager>()?.unregisterNetworkCallback(networkCallback) }
 
         runCatching { player.removeListener(this) }
         runCatching { player.stop() }
@@ -494,7 +554,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         runCatching { mediaSession.isActive = false }
         runCatching { mediaSession.release() }
-        runCatching { cache.release() }
 
         // Se liberan los TRES efectos nativos (no solo loudnessEnhancer) y se desregistra el
         // AudioDeviceCallback, que si no retiene al servicio (fuga) tras destruirse.
@@ -516,6 +575,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     override fun onConfigurationChanged(newConfig: Configuration) {
         handler.post {
             if (!bitmapProvider.setDefaultBitmap() || player.currentMediaItem == null) return@post
+            maybeShowSongCoverInLockScreen()
             updateNotification()
         }
 
@@ -615,8 +675,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             AppearancePreferences.hideExplicit &&
             mediaItem?.mediaMetadata?.extras?.songBundle?.explicit == true
         ) {
-            player.forceSeekToNext()
-            return
+            // De una sola vez al siguiente permitido: saltar de uno en uno desde aquí encadena transiciones
+            // sin soltar el hilo principal, y con toda la cola explícita no acaba nunca.
+            val next = nextAllowedIndex(player.mediaItemCount, player.currentMediaItemIndex) { index ->
+                player.getMediaItemAt(index).mediaMetadata.extras?.songBundle?.explicit != true
+            }
+            if (next != null) {
+                player.seekTo(next, C.TIME_UNSET)
+                return
+            }
+            // Nada que se pueda poner. Aplazado, porque quien acaba de cambiar la cola le da a "play" después.
+            handler.post { if (player.currentMediaItem?.mediaId == mediaItem.mediaId) player.pause() }
         }
 
         mediaItemState.update { mediaItem }
@@ -648,6 +717,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         maybeSavePlayerQueue()
     }
 
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState != Player.STATE_READY) return
+        recoveryAttempts = 0
+        isRecovering = false
+    }
+
     /**
      * Emisoras a las que ya se les pidió una URL fresca al directorio en esta sesión. Una por emisora: si
      * el directorio da la misma que ya falla, insistir solo alarga el fallo.
@@ -661,33 +736,62 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
      * resuelve en DNS, mientras el directorio daba otra dirección que funcionaba. Sin esto la emisora se
      * queda muerta en la lista para siempre y no hay forma de saber por qué.
      *
-     * Devuelve `true` si se hace cargo del fallo. Solo para las que vinieron del directorio: de una URL
-     * pegada a mano no hay a quién preguntar.
+     * Devuelve `true` si se va a preguntar; si el directorio no da nada mejor, el fallo acaba igualmente en
+     * [handlePlaybackError]. Solo para las que vinieron del directorio: de una URL pegada a mano no hay a
+     * quién preguntar.
      */
-    private fun tryRefreshFromDirectory(mediaItem: MediaItem?): Boolean {
+    private fun tryRefreshFromDirectory(mediaItem: MediaItem?, error: PlaybackException): Boolean {
         val id = mediaItem?.mediaId?.takeIf { it.isRadio() } ?: return false
         val station = RadioLibrary.byPlayableId(id) ?: return false
         val uuid = station.directoryId?.takeIf { it.isNotBlank() } ?: return false
         if (!refreshedStations.add(station.id)) return false
 
+        isRecovering = true
         coroutineScope.launch {
             val fresh = runCatching { RadioBrowser.byUuid(uuid)?.url }.getOrNull()
-            if (fresh == null || fresh == station.streamUrl) return@launch
-            val updated = station.copy(streamUrl = fresh)
-            RadioLibrary.update(updated)
+            // Sin respuesta (lo normal sin cobertura) no cuenta como preguntada.
+            if (fresh == null) refreshedStations.remove(station.id)
+
+            val moved = fresh?.takeIf { it != station.streamUrl }
+            if (moved != null) RadioLibrary.updateStreamUrl(station.id, from = station.streamUrl, to = moved)
+
             withContext(Dispatchers.Main) {
-                // Se sustituye en la cola además de reproducirla: el id lleva dentro la URL, así que sin
-                // esto "siguiente" y "anterior" volverían a la dirección muerta.
-                val index = (0 until player.mediaItemCount)
-                    .firstOrNull { player.getMediaItemAt(it).mediaId == id }
-                    ?: return@withContext
-                player.replaceMediaItem(index, updated.asMediaItem())
-                if (player.currentMediaItemIndex == index) {
-                    player.prepare()
-                    player.play()
+                if (moved != null) replaceStation(id, station.copy(streamUrl = moved))
+                else if (player.playerError != null && player.currentMediaItem?.mediaId == id) {
+                    handlePlaybackError(error)
+                    updatePlaybackState()
                 }
             }
         }
+        return true
+    }
+
+    /** Cambia la emisora en la cola: el id lleva dentro la URL, y "anterior" volvería a la dirección muerta. */
+    private fun replaceStation(id: String, station: RadioStation) {
+        val index = (0 until player.mediaItemCount)
+            .firstOrNull { player.getMediaItemAt(it).mediaId == id }
+            ?: return
+        player.replaceMediaItem(index, station.asMediaItem())
+        // Sin `play()`: si estaba en pausa (o recién restaurada al abrir la app), en pausa se queda.
+        if (player.currentMediaItemIndex == index) player.prepare()
+    }
+
+    /** Reintenta lo que falló, si es que se seguía queriendo oír. */
+    private fun recoverPlayback() {
+        handler.removeCallbacks(recoveryRunnable)
+        if (player.playerError != null && player.playWhenReady) player.prepareAgain()
+    }
+
+    private fun scheduleRecovery(error: PlaybackException): Boolean {
+        val recoverable = error.isConnectionError() ||
+            error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+        if (!player.playWhenReady || !recoverable) return false
+        val delay = recoveryDelayMillis(recoveryAttempts) ?: return false
+
+        recoveryAttempts++
+        isRecovering = true
+        handler.removeCallbacks(recoveryRunnable)
+        handler.postDelayed(recoveryRunnable, delay)
         return true
     }
 
@@ -695,16 +799,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         super.onPlayerError(error)
 
         // Antes que nada: si es una emisora del directorio, puede que solo se haya mudado de servidor.
-        if (tryRefreshFromDirectory(player.currentMediaItem)) return
+        if (!tryRefreshFromDirectory(player.currentMediaItem, error)) handlePlaybackError(error)
+    }
 
-        if (
-            error.findCause<InvalidResponseCodeException>()?.responseCode == 416
-        ) {
-            player.pause()
-            player.prepare()
-            player.play()
-            return
-        }
+    private fun handlePlaybackError(error: PlaybackException) {
+        isRecovering = false
+        // Un túnel no es motivo para saltarse la canción: primero se espera a que vuelva la conexión.
+        if (scheduleRecovery(error)) return
 
         if (!PlayerPreferences.skipOnError || !player.hasNextMediaItem()) return
 
@@ -847,16 +948,20 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     private fun maybeProcessRadio() {
         if (player.mediaItemCount - player.currentMediaItemIndex > 3) return
+        // Una emisora no es parte de la radio de YouTube que sonara antes: no se le cuelgan canciones detrás.
+        if (player.currentMediaItem?.mediaId?.isRadio() == true) return
+        if (radioFillJob?.isActive == true) return
 
-        radio?.let { radio ->
-            coroutineScope.launch(Dispatchers.Main) {
-                player.addMediaItems(radio.process())
-            }
+        val radio = radio ?: return
+        radioFillJob = coroutineScope.launch(Dispatchers.Main) {
+            val items = radio.process()
+            if (this@PlayerService.radio === radio) player.addMediaItems(items)
         }
     }
 
     private fun maybeSavePlayerQueue() {
-        if (!PlayerPreferences.persistentQueue) return
+        // Mientras se restaura, el reproductor está vacío: guardar ahora borraría la cola que se va a leer.
+        if (!PlayerPreferences.persistentQueue || isRestoringQueue) return
 
         val mediaItems = player.currentTimeline.mediaItems
         val mediaItemIndex = player.currentMediaItemIndex
@@ -880,40 +985,85 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private fun maybeRestorePlayerQueue() {
         if (!PlayerPreferences.persistentQueue) return
 
+        isRestoringQueue = true
         transaction {
-            val queue = Database.queue()
-            if (queue.isEmpty()) return@transaction
-            Database.clearQueue()
+            val queue = runCatching { Database.queue() }.getOrDefault(emptyList())
+            handler.post { restorePlayerQueue(queue) }
+        }
+    }
 
+    private fun restorePlayerQueue(queue: List<QueuedMediaItem>) {
+        isRestoringQueue = false
+
+        // Si mientras tanto ya se ha puesto algo (el coche, un enlace), eso manda.
+        if (queue.isNotEmpty() && player.mediaItemCount == 0) runCatching {
             val index = queue
                 .indexOfFirst { it.position != null }
                 .coerceAtLeast(0)
 
-            handler.post {
-                runCatching {
-                    player.setMediaItems(
-                        /* mediaItems = */
-                        queue.map { item ->
-                            item.mediaItem.buildUpon()
-                                .setUri(item.mediaItem.mediaId)
-                                .setCustomCacheKey(item.mediaItem.mediaId)
-                                .build()
-                                .apply {
-                                    mediaMetadata.extras?.songBundle?.apply {
-                                        isFromPersistentQueue = true
-                                    }
-                                }
-                        },
-                        /* startIndex = */
-                        index,
-                        /* startPositionMs = */
-                        queue[index].position ?: C.TIME_UNSET
-                    )
-                    player.prepare()
+            player.setMediaItems(
+                /* mediaItems = */
+                queue.map { item ->
+                    item.mediaItem.buildUpon()
+                        .setUri(playableUri(item.mediaItem.mediaId))
+                        .setCustomCacheKey(item.mediaItem.mediaId)
+                        .build()
+                        .apply {
+                            mediaMetadata.extras?.songBundle?.apply {
+                                isFromPersistentQueue = true
+                            }
+                        }
+                },
+                /* startIndex = */
+                index,
+                /* startPositionMs = */
+                queue[index].position ?: C.TIME_UNSET
+            )
+            player.prepare()
 
-                    isNotificationStarted = true
-                    startForegroundService(this@PlayerService, intent<PlayerService>())
-                    startForeground()
+            isNotificationStarted = tryStartForeground()
+        }
+
+        if (playAfterRestore) {
+            playAfterRestore = false
+            playOrDefault()
+        }
+    }
+
+    /**
+     * Pasa a primer plano, si el sistema deja: desde Android 12 no se puede arrancar en segundo plano sin un
+     * motivo, y eso llega como una excepción.
+     */
+    private fun tryStartForeground() = runCatching {
+        startForegroundService(this@PlayerService, intent<PlayerService>())
+        startForeground()
+    }.onFailure { Log.w(TAG, "Couldn't start in the foreground", it) }.isSuccess
+
+    /** "Play" a secas. Sirve también con el reproductor vacío o parado, que es como lo encuentra el coche. */
+    private fun playOrDefault() {
+        when {
+            isRestoringQueue -> playAfterRestore = true
+            player.mediaItemCount > 0 -> player.resume()
+            else -> playRequest { mediaIdResolver.default() }
+        }
+    }
+
+    private fun playRequest(load: suspend () -> PlayRequest?) {
+        playRequestJob?.cancel()
+        playRequestJob = coroutineScope.launch {
+            val request = runCatching { load() }
+                .onFailure { it.printStackTrace() }
+                .getOrNull()
+                ?.takeIf { it.items.isNotEmpty() }
+
+            withContext(Dispatchers.Main) {
+                if (request != null) {
+                    binder.stopRadio()
+                    player.forcePlayAtIndex(request.items, request.index)
+                } else if (player.currentMediaItem == null) {
+                    // Pudo arrancar en primer plano por una tecla de "play", y no hay nada que poner.
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
                 }
             }
         }
@@ -1017,68 +1167,51 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 poiTimestamp = null
                 // En un directo no hay tramos que saltar, y pedirlos sería mandar a sponsor.ajay.app el
                 // hash de algo que no es un vídeo.
-                if (mediaItem?.mediaId?.isRadio() == true) return@collectLatest
-                val videoId = mediaItem?.mediaId
-                    ?.removePrefix("https://youtube.com/watch?v=")
-                    ?.takeIf { it.isNotBlank() } ?: return@collectLatest
+                val mediaId = mediaItem?.mediaId?.takeUnless { it.isRadio() } ?: return@collectLatest
+                val videoId = mediaId
+                    .removePrefix("https://youtube.com/watch?v=")
+                    .takeIf { it.isNotBlank() } ?: return@collectLatest
 
-                SponsorBlock
+                val segments = SponsorBlock
                     // Endpoint por hash de prefijo: no manda el videoID en claro a sponsor.ajay.app.
                     .segmentsByHash(videoId)
-                    ?.onSuccess { segments ->
-                        poiTimestamp =
-                            segments.find { it.category == Category.PoiHighlight }?.start?.inWholeMilliseconds
-                    }
-                    ?.map { segments ->
-                        segments
-                            .sortedBy { it.start.inWholeMilliseconds }
-                            .filter { it.action == Action.Skip }
-                    }
-                    ?.mapCatching { segments ->
-                        suspend fun posMillis() =
-                            withContext(Dispatchers.Main) { player.currentPosition }
+                    ?.onFailure { it.printStackTrace() }
+                    ?.getOrNull()
+                    ?: return@collectLatest
 
-                        suspend fun speed() =
-                            withContext(Dispatchers.Main) { player.playbackParameters.speed }
+                poiTimestamp =
+                    segments.find { it.category == Category.PoiHighlight }?.start?.inWholeMilliseconds
 
-                        suspend fun seek(millis: Long) =
-                            withContext(Dispatchers.Main) { player.seekTo(millis) }
+                val skips = segments
+                    .filter { it.action == Action.Skip }
+                    .map { it.start.inWholeMilliseconds..it.end.inWholeMilliseconds }
+                    .sortedBy { it.first }
+                if (skips.isEmpty()) return@collectLatest
 
-                        val ctx = currentCoroutineContext()
-                        val lastSegmentEnd =
-                            segments.lastOrNull()?.end?.inWholeMilliseconds ?: return@mapCatching
-
-                        @Suppress("LoopWithTooManyJumpStatements")
-                        do {
-                            if (lastSegmentEnd < posMillis()) {
-                                yield()
-                                continue
-                            }
-
-                            val nextSegment =
-                                segments.firstOrNull { posMillis() < it.end.inWholeMilliseconds }
-                                    ?: continue
-
-                            // Wait for next segment
-                            if (nextSegment.start.inWholeMilliseconds > posMillis()) {
-                                val timeNextSegment =
-                                    nextSegment.start.inWholeMilliseconds - posMillis()
-                                val speed = speed().toDouble()
-                                delay((timeNextSegment / speed).milliseconds)
-                            }
-
-                            if (posMillis().milliseconds !in nextSegment.start..nextSegment.end) {
-                                // Player is not in the segment for some reason, maybe the user seeked in the meantime
-                                yield()
-                                continue
-                            }
-
-                            seek(nextSegment.end.inWholeMilliseconds)
-                        } while (ctx.isActive)
-                    }?.onFailure {
-                        it.printStackTrace()
-                    }
+                skipSegments(mediaId, skips)
             }
+        }
+    }
+
+    private suspend fun skipSegments(mediaId: String, segments: List<LongRange>) {
+        while (true) {
+            // En pausa no hay nada que saltar, ni por qué molestar al hilo principal.
+            if (!playingNow) {
+                delay(SPONSORBLOCK_IDLE_DELAY)
+                continue
+            }
+
+            val step = withContext(Dispatchers.Main) {
+                if (player.currentMediaItem?.mediaId != mediaId) return@withContext null
+
+                sponsorBlockStep(
+                    segments = segments,
+                    position = player.currentPosition,
+                    speed = player.playbackParameters.speed
+                ).also { if (it is SponsorBlockStep.SkipTo) player.seekTo(it.position) }
+            }
+
+            delay((step as? SponsorBlockStep.Wait)?.millis ?: SPONSORBLOCK_IDLE_DELAY)
         }
     }
 
@@ -1160,6 +1293,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         // registrado en AudioManager sin referencia (fuga del servicio + play() redundantes).
         audioDeviceCallback?.let { audioManager?.unregisterAudioDeviceCallback(it) }
 
+        // Al registrarse, Android avisa como "nuevos" de los dispositivos que YA estaban conectados: sin
+        // descontarlos, abrir la app con los cascos puestos se ponía a sonar sola.
+        val known = audioManager
+            ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .orEmpty()
+            .mapTo(mutableSetOf()) { it.id }
+
         audioDeviceCallback = object : AudioDeviceCallback() {
             private fun canPlayMusic(audioDeviceInfo: AudioDeviceInfo) =
                 audioDeviceInfo.isSink && (
@@ -1176,10 +1316,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     }
 
             override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
-                if (!player.isPlaying && addedDevices.any(::canPlayMusic)) player.play()
+                val new = addedDevices.filter { known.add(it.id) }
+                if (!player.isPlaying && player.mediaItemCount > 0 && new.any(::canPlayMusic)) player.resume()
             }
 
-            override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) = Unit
+            override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
+                removedDevices.forEach { known.remove(it.id) }
+            }
         }
 
         audioManager?.registerAudioDeviceCallback(audioDeviceCallback, handler)
@@ -1194,15 +1337,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private fun updatePlaybackState() = coroutineScope.launch {
         playbackStateMutex.withLock {
             withContext(Dispatchers.Main) {
+                val state = player.androidPlaybackState
                 mediaSession.setPlaybackState(
                     stateBuilder
                         .setState(
-                            player.androidPlaybackState,
+                            state,
                             player.currentPosition,
                             player.playbackParameters.speed,
                             SystemClock.elapsedRealtime()
                         )
                         .setBufferedPosition(player.bufferedPosition)
+                        .setErrorMessage(if (state == PlaybackState.STATE_ERROR) playbackErrorMessage() else null)
                         .build()
                 )
             }
@@ -1212,11 +1357,25 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private val Player.androidPlaybackState
         get() = when (playbackState) {
             Player.STATE_BUFFERING -> if (playWhenReady) PlaybackState.STATE_BUFFERING else PlaybackState.STATE_PAUSED
+
             Player.STATE_READY -> if (playWhenReady) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+
             Player.STATE_ENDED -> PlaybackState.STATE_STOPPED
-            Player.STATE_IDLE -> PlaybackState.STATE_NONE
+
+            Player.STATE_IDLE -> when {
+                playerError == null -> PlaybackState.STATE_NONE
+                !playWhenReady -> PlaybackState.STATE_PAUSED
+                isRecovering -> PlaybackState.STATE_BUFFERING
+                else -> PlaybackState.STATE_ERROR
+            }
+
             else -> PlaybackState.STATE_NONE
         }
+
+    private fun playbackErrorMessage() = getString(
+        if (player.playerError?.isConnectionError() == true) R.string.error_network
+        else R.string.error_unknown_playback
+    )
 
     // legacy behavior may cause inconsistencies, but not available on sdk 24 or lower
     @Suppress("DEPRECATION")
@@ -1278,9 +1437,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         if (player.shouldBePlaying && !isNotificationStarted) {
-            isNotificationStarted = true
-            startForegroundService(this@PlayerService, intent<PlayerService>())
-            startForeground()
+            isNotificationStarted = tryStartForeground()
+            if (!isNotificationStarted) {
+                // Sonar sin estar en primer plano dura lo que el sistema tarde en matar el proceso.
+                player.pause()
+                return
+            }
             makeInvincible(false)
             openEqualizer()
         } else {
@@ -1471,13 +1633,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         fun setBitmapListener(listener: ((Bitmap?) -> Unit)?) = bitmapProvider.setListener(listener)
 
-        /**
-         * Restaura el callback propio de PlayerService. Android Auto (PlayerMediaBrowserService) lo REEMPLAZA
-         * por el suyo al conectar, que no implementa Like/Loop/velocidad; sin restaurarlo, esas acciones dejan
-         * de funcionar tras conectar Auto una vez. Se llama al desconectar/destruir el servicio de Auto.
-         */
-        fun restoreSessionCallback() = mediaSession.setCallback(SessionCallback())
-
         @kotlin.OptIn(FlowPreview::class)
         fun startSleepTimer(delayMillis: Long) {
             timerJob?.cancel()
@@ -1525,6 +1680,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         private fun startRadio(endpoint: NavigationEndpoint.Endpoint.Watch?, justAdd: Boolean) {
             radioJob?.cancel()
+            radioFillJob?.cancel()
             radio = null
 
             YouTubeRadio(
@@ -1554,6 +1710,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         fun stopRadio() {
             isLoadingRadio = false
             radioJob?.cancel()
+            radioFillJob?.cancel()
             radio = null
         }
 
@@ -1570,6 +1727,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             song.contentLength?.let { cache.isCached(song.song.id, 0L, it) } ?: false
 
         fun playFromSearch(query: String) {
+            // "Pon música", sin decir cuál.
+            if (query.isBlank()) {
+                handler.post { playOrDefault() }
+                return
+            }
+
             coroutineScope.launch {
                 Innertube.searchPage(
                     body = SearchBody(
@@ -1603,8 +1766,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         PlayerPreferences.trackLoopEnabled = !PlayerPreferences.trackLoopEnabled
     }
 
+    /**
+     * El único callback de la sesión, también para Android Auto: cuando el coche ponía el suyo encima, los
+     * botones que ese no implementaba (me gusta, bucle, velocidad) dejaban de responder en todas partes.
+     */
     private inner class SessionCallback : MediaSession.Callback() {
-        override fun onPlay() = player.play()
+        override fun onPlay() = playOrDefault()
         override fun onPause() = player.pause()
         override fun onSkipToPrevious() = runCatching(player::forceSeekToPrevious).let { }
         override fun onSkipToNext() = runCatching(player::forceSeekToNext).let { }
@@ -1619,8 +1786,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
-            if (query.isNullOrBlank()) return
-            binder.playFromSearch(query)
+            binder.playFromSearch(query.orEmpty())
+        }
+
+        override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
+            if (mediaId == null) return
+            playRequest { mediaIdResolver.resolve(mediaId) }
         }
 
         override fun onCustomAction(action: String, extras: Bundle?) {
@@ -1638,7 +1809,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             player.pause()
         }
         val play by action { _, _ ->
-            player.play()
+            playOrDefault()
         }
         val next by action { _, _ ->
             player.forceSeekToNext()
@@ -1666,7 +1837,19 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         private const val DEFAULT_CHUNK_LENGTH = 512 * 1024L
 
         fun createDatabaseProvider(context: Context) = StandaloneDatabaseProvider(context)
-        fun createCache(
+
+        private var sharedCacheInstance: Cache? = null
+
+        /**
+         * La caché de audio del proceso: una sola, y no se cierra. `SimpleCache` no admite dos sobre la misma
+         * carpeta, y el gestor de descargas (que media3 guarda para todo el proceso) se quedaba con la del
+         * primer [PlayerService], ya cerrada en cuanto ese servicio moría.
+         */
+        @Synchronized
+        fun sharedCache(context: Context): Cache =
+            sharedCacheInstance ?: createCache(context.applicationContext).also { sharedCacheInstance = it }
+
+        private fun createCache(
             context: Context,
             directoryName: String = DEFAULT_CACHE_DIRECTORY,
             size: ExoPlayerDiskCacheSize = DataPreferences.exoPlayerDiskCacheMaxSize
@@ -1728,19 +1911,15 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     .withAdditionalHeaders(mapOf("Range" to "bytes=$rangeText"))
             } ?: this
 
-            if (
-                dataSpec.isLocal || (
-                    chunkLength != null && cache.isCached(
-                        /* key = */
-                        mediaId,
-                        /* position = */
-                        dataSpec.position,
-                        /* length = */
-                        chunkLength
-                    )
-                    )
-            ) {
-                dataSpec
+            val cachedSpec = when {
+                dataSpec.isLocal -> dataSpec
+                chunkLength == null -> null
+                cache.isCached(mediaId, dataSpec.position, chunkLength) -> dataSpec
+                else -> cachedTail(cache, mediaId, dataSpec, chunkLength)
+            }
+
+            if (cachedSpec != null) {
+                cachedSpec
             } else {
                 uriCache[mediaId]?.let { cachedUri ->
                     dataSpec
@@ -1752,11 +1931,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     }?.getOrNull()
                     val youtubeFormat = body?.streamingData?.highestQualityFormat
 
-                    val info = runCatching {
+                    val download = runCatching {
                         Dependencies.runDownload(mediaId)
                     }.mapCatching {
                         YouTubeDLResponse.fromString(it)
-                    }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
+                    }.onFailure { it.printStackTrace() }
+                    val info = download.getOrNull()
+                    // No ha contestado NADIE: eso es la red, no la canción.
+                    if (info == null && body == null) throw UnreachableSourceException(download.exceptionOrNull())
                     if (info?.id != mediaId) throw VideoIdMismatchException()
                     val format = info.formats?.firstOrNull { it.formatId == info.formatId }
 
@@ -1810,8 +1992,29 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         .ranged(info.fileSize)
                 }
             }
-        }.handleUnknownErrors {
-            uriCache.clear()
+        }.handleUnknownErrors { error ->
+            // Con un simple corte las URLs siguen valiendo; volver a sacarlas cuesta varios segundos.
+            if (error !is IOException || error.findCause<InvalidResponseCodeException>() != null) uriCache.clear()
+        }
+
+        /** El final de una canción guardada, cuando lo que queda es menos que un trozo entero. */
+        private fun cachedTail(cache: Cache, mediaId: String, dataSpec: DataSpec, chunkLength: Long): DataSpec? {
+            val contentLength = cache.getContentMetadata(mediaId)
+                .get(ContentMetadata.KEY_CONTENT_LENGTH, C.LENGTH_UNSET.toLong())
+                .takeIf { it > 0 }
+                ?: runCatching {
+                    runBlocking(Dispatchers.IO) { Database.format(mediaId).first()?.contentLength }
+                }.getOrNull()
+            val length = tailLength(dataSpec.position, chunkLength, contentLength) ?: return null
+
+            return when {
+                !cache.isCached(mediaId, dataSpec.position, length) -> null
+
+                // Con la longitud puesta: si no, al acabar lo guardado se iría a buscar más a la red.
+                dataSpec.length == C.LENGTH_UNSET.toLong() -> dataSpec.subrange(0L, length)
+
+                else -> dataSpec
+            }
         }
     }
 }

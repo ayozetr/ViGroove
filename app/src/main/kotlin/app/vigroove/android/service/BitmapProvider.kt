@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
@@ -42,6 +43,8 @@ class BitmapProvider(
     @Volatile private var loadJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    private val retryGate = RetryGate(RETRY_INTERVAL)
+
     private lateinit var defaultBitmap: Bitmap
     val bitmap get() = lastBitmap ?: defaultBitmap
 
@@ -55,11 +58,7 @@ class BitmapProvider(
         val isSystemInDarkMode = context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
-        var oldBitmap: Bitmap? = null
-        if (::defaultBitmap.isInitialized) {
-            if (isSystemInDarkMode == lastIsSystemInDarkMode) return false
-            oldBitmap = defaultBitmap
-        }
+        if (::defaultBitmap.isInitialized && isSystemInDarkMode == lastIsSystemInDarkMode) return false
 
         lastIsSystemInDarkMode = isSystemInDarkMode
 
@@ -67,7 +66,8 @@ class BitmapProvider(
         defaultBitmap = createBitmap(size, size).applyCanvas {
             drawColor(getColor(isSystemInDarkMode))
         }
-        oldBitmap?.recycle()
+        // La anterior NO se recicla: la sesión y la notificación pueden tenerla puesta todavía, y mandarles un
+        // bitmap reciclado tumba la app.
 
         return lastBitmap == null
     }
@@ -79,12 +79,13 @@ class BitmapProvider(
         mediaId: String? = null,
         onDone: (Bitmap) -> Unit = { }
     ) {
-        if (lastUri == uri) {
+        if (lastUri == uri && !retryGate.shouldRetry(SystemClock.elapsedRealtime())) {
             listener?.invoke(lastBitmap)
             return
         }
 
         lastUri = uri
+        retryGate.reset()
 
         if (uri == null) {
             // También aquí hay que cancelar la resolución/carga en vuelo: si no, la portada del tema anterior
@@ -128,11 +129,14 @@ class BitmapProvider(
                     .allowHardware(false)
                     .listener(
                         onError = { _, _ ->
-                            // Un fallo transitorio de red no debe dejar la canción sin portada para siempre:
-                            // se resetea lastUri para que un load() posterior del mismo tema reintente.
-                            if (lastUri == uri) lastUri = null
-                            lastBitmap = null
-                            onDone(bitmap)
+                            // Un fallo transitorio de red no debe dejar la canción sin portada para siempre,
+                            // pero el reintento va con espera: `onDone` repinta la notificación, que vuelve
+                            // a llamar a load(), y una portada rota se pedía en bucle toda la canción.
+                            if (lastUri == uri) {
+                                retryGate.onFailure(SystemClock.elapsedRealtime())
+                                lastBitmap = null
+                                onDone(bitmap)
+                            }
                         },
                         onSuccess = { _, result ->
                             // Guarda igual que onError: el tema pudo cambiar mientras cargaba la imagen, así que
@@ -151,5 +155,9 @@ class BitmapProvider(
     fun setListener(callback: ((Bitmap?) -> Unit)?) {
         listener = callback
         listener?.invoke(lastBitmap)
+    }
+
+    private companion object {
+        const val RETRY_INTERVAL = 30_000L
     }
 }

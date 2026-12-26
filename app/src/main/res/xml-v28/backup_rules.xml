@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 9 a 11: la biblioteca solo viaja de móvil a móvil, no a la nube. Con un `include`, lo que no se
+     nombra (el índice de ExoPlayer) no se copia. -->
+<full-backup-content>
+    <include domain="sharedpref" path="." />
+    <include domain="file" path="." />
+    <exclude domain="file" path="chaquopy" />
+    <include domain="database" path="data.db" requireFlags="deviceToDeviceTransfer" />
+    <include domain="database" path="data.db-wal" requireFlags="deviceToDeviceTransfer" />
+    <include domain="database" path="data.db-shm" requireFlags="deviceToDeviceTransfer" />
+    <include domain="database" path="data.db-journal" requireFlags="deviceToDeviceTransfer" />
+</full-backup-content>

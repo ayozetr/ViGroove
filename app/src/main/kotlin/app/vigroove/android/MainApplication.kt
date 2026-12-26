@@ -194,7 +194,11 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             setContent()
         }
 
-        intent?.let { handleIntent(it) }
+        // Solo al abrirse de verdad: al recrearse la actividad, o al volver desde Recientes, el intent es el mismo
+        // de antes y se repetiría la búsqueda o volvería a sonar lo que se pidió.
+        val isReplay = savedInstanceState != null ||
+            intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (!isReplay) intent?.let { handleIntent(it) }
         addOnNewIntentListener(::handleIntent)
     }
 
@@ -378,8 +382,6 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
         when (intent.action) {
             Intent.ACTION_SEARCH -> {
                 val query = extras?.query ?: return@launch
-                extras.query = null
-
                 searchResultRoute.ensureGlobal(query)
             }
 
@@ -389,9 +391,6 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
                 val uri = intent.data
                     ?: runCatching { extras?.text?.toUri() }.getOrNull()
                     ?: return@launch
-
-                intent.data = null
-                extras?.text = null
 
                 handleUrl(uri, vm.awaitBinder())
             }
@@ -419,7 +418,8 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
                     else -> null
                 }
 
-                if (!query.isNullOrBlank()) vm.awaitBinder().playFromSearch(query)
+                // Sin nada que buscar es "pon música" a secas, y de eso también se encarga el servicio.
+                vm.awaitBinder().playFromSearch(query.orEmpty())
             }
         }
     }
@@ -521,7 +521,8 @@ val LocalCredentialManager = staticCompositionLocalOf { Dependencies.credentialM
 
 class MainApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider {
     override fun onCreate() {
-        StrictMode.setVmPolicy(
+        // Solo en debug: `penaltyDeath` en una release convierte cualquier despiste en un cierre para el usuario.
+        if (BuildConfig.DEBUG) StrictMode.setVmPolicy(
             VmPolicy.Builder()
                 .let {
                     if (isAtLeastAndroid12) it.detectUnsafeIntentLaunch()

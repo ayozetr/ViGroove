@@ -9,12 +9,16 @@ import app.vigroove.core.data.radioStationFromTsv
 import app.vigroove.core.data.sortedForDisplay
 import app.vigroove.core.data.toTsvLine
 import app.vigroove.providers.radiobrowser.RadioMetadata
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
@@ -44,6 +48,10 @@ object RadioLibrary {
 
     private var file: File? = null
 
+    /** Avisos de "hay cambios". Con uno pendiente basta: se guarda siempre la lista del momento. */
+    private val pendingWrites = Channel<Unit>(Channel.CONFLATED)
+    private val loaded = CompletableDeferred<Unit>()
+
     private val _stations = MutableStateFlow<List<RadioStation>>(emptyList())
     val stations: StateFlow<List<RadioStation>> = _stations.asStateFlow()
 
@@ -54,37 +62,62 @@ object RadioLibrary {
         // La lectura también va a IO: esto se llama desde `Application.onCreate`, y ahí el hilo principal
         // es el que decide lo rápido que arranca la app. Android Auto puede preguntar antes de que termine
         // y ver la lista vacía; por eso el navegador del coche se reconstruye cuando cambia (ver `stations`).
-        scope.launch { _stations.value = load().sortedForDisplay() }
+        //
+        // La misma corrutina guarda después, de una en una: dos escrituras a la vez pisaban el mismo temporal
+        // y podía ganar la más vieja.
+        scope.launch {
+            val saved = load()
+            _stations.update { added -> mergeStations(saved, added) }
+            loaded.complete(Unit)
+
+            pendingWrites.consumeEach { file?.let { target -> write(target, _stations.value) } }
+        }
     }
+
+    /** Espera a que la lista guardada esté leída: justo tras arrancar, vacía no quiere decir que no haya. */
+    suspend fun awaitLoaded() = loaded.await()
 
     fun byPlayableId(playableId: String): RadioStation? =
         _stations.value.firstOrNull { it.playableId == playableId }
 
     fun addAll(stations: List<RadioStation>): Int {
-        val existing = _stations.value.mapTo(mutableSetOf()) { normalise(it.streamUrl) }
-        val nuevas = stations.filter { existing.add(normalise(it.streamUrl)) }
+        var nuevas = emptyList<RadioStation>()
+        _stations.update { current ->
+            val existing = current.mapTo(mutableSetOf()) { normaliseUrl(it.streamUrl) }
+            nuevas = stations.filter { existing.add(normaliseUrl(it.streamUrl)) }
+            (current + nuevas).sortedForDisplay()
+        }
         if (nuevas.isEmpty()) return 0
-        _stations.value = (_stations.value + nuevas).sortedForDisplay()
         persist()
         resolvePlaylists(nuevas)
         return nuevas.size
     }
 
-    fun update(station: RadioStation) {
-        _stations.value = _stations.value
-            .map { if (it.id == station.id) station else it }
-            .sortedForDisplay()
+    /**
+     * Guarda lo que se edita a mano: nombre y portada. El resto se deja como esté AHORA en la lista, que la
+     * dirección o el favorito han podido cambiar con el diálogo abierto.
+     */
+    fun update(station: RadioStation) = change(station.id) {
+        it.copy(name = station.name, imageUrl = station.imageUrl)
+    }
+
+    /** Cambia la dirección, si sigue siendo la que se dio por mala. */
+    fun updateStreamUrl(id: String, from: String, to: String) = change(id) {
+        if (it.streamUrl == from) it.copy(streamUrl = to) else it
+    }
+
+    private fun change(id: String, transform: (RadioStation) -> RadioStation) {
+        _stations.update { stations ->
+            stations.map { if (it.id == id) transform(it) else it }.sortedForDisplay()
+        }
         persist()
     }
 
     /** Marca o desmarca una favorita. Reordena la lista, y con ella la del coche. */
-    fun toggleFavorite(id: String) {
-        val station = _stations.value.firstOrNull { it.id == id } ?: return
-        update(station.copy(favorite = !station.favorite))
-    }
+    fun toggleFavorite(id: String) = change(id) { it.copy(favorite = !it.favorite) }
 
     fun remove(id: String) {
-        _stations.value = _stations.value.filterNot { it.id == id }
+        _stations.update { stations -> stations.filterNot { it.id == id } }
         persist()
     }
 
@@ -98,7 +131,7 @@ object RadioLibrary {
         scope.launch {
             stations.forEach { station ->
                 val real = RadioMetadata.resolvePlaylist(station.streamUrl)
-                if (real != station.streamUrl) update(station.copy(streamUrl = real))
+                if (real != station.streamUrl) updateStreamUrl(station.id, from = station.streamUrl, to = real)
             }
         }
     }
@@ -109,18 +142,14 @@ object RadioLibrary {
     fun hostOf(url: String): String =
         runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull() ?: url
 
-    private fun normalise(url: String) = url.trim().trimEnd('/').lowercase()
+    private fun persist() {
+        pendingWrites.trySend(Unit)
+    }
 
     /**
      * Escritura atómica: a un temporal y luego `renameTo`. Escribir encima del bueno deja la lista
      * truncada si el sistema mata el proceso a media escritura — y en Android eso pasa constantemente.
      */
-    private fun persist() {
-        val target = file ?: return
-        val snapshot = _stations.value
-        scope.launch { write(target, snapshot) }
-    }
-
     private fun write(target: File, stations: List<RadioStation>) {
         runCatching {
             val tmp = File(target.parentFile, "${target.name}.tmp")
@@ -138,6 +167,14 @@ object RadioLibrary {
         if (!source.exists()) return emptyList()
         source.readLines().mapNotNull { radioStationFromTsv(it, ::hostOf) }
     }.getOrDefault(emptyList())
+}
+
+private fun normaliseUrl(url: String) = url.trim().trimEnd('/').lowercase()
+
+/** Las guardadas más las que se añadieron antes de terminar de leerlas, sin repetir dirección. */
+internal fun mergeStations(saved: List<RadioStation>, added: List<RadioStation>): List<RadioStation> {
+    val known = saved.mapTo(mutableSetOf()) { normaliseUrl(it.streamUrl) }
+    return (saved + added.filter { known.add(normaliseUrl(it.streamUrl)) }).sortedForDisplay()
 }
 
 /**

@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationChannelCompat
@@ -77,9 +78,12 @@ abstract class NotificationChannels {
             notification: NotificationCompat.Builder.() -> NotificationCompat.Builder
         ) = runCatching {
             handler.post {
-                upsertChannel(context)
-                val (id, notif) = createNotification(context, notification)
-                s.startForeground(id, notif)
+                // Dentro del `post`: el de fuera no ve lo que falle aquí, y el sistema puede negarse.
+                runCatching {
+                    upsertChannel(context)
+                    val (id, notif) = createNotification(context, notification)
+                    s.startForeground(id, notif)
+                }.onFailure { Log.w("ServiceNotifications", "Couldn't enter the foreground", it) }
             }
         }
 

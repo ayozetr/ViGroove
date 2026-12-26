@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android 12 en adelante.
+
+    La biblioteca (`data.db`) guarda también las sesiones de Piped, con su token: no sale a la nube, pero sí
+    pasa de un móvil a otro al cambiar de teléfono. El índice de ExoPlayer describe una caché que nunca se
+    copia, y `chaquopy` es el Python que la app vuelve a desempaquetar sola.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="data.db" />
+        <exclude domain="database" path="data.db-wal" />
+        <exclude domain="database" path="data.db-shm" />
+        <exclude domain="database" path="data.db-journal" />
+        <exclude domain="database" path="exoplayer_internal.db" />
+        <exclude domain="database" path="exoplayer_internal.db-journal" />
+        <exclude domain="file" path="chaquopy" />
+    </cloud-backup>
+
+    <device-transfer>
+        <exclude domain="database" path="exoplayer_internal.db" />
+        <exclude domain="database" path="exoplayer_internal.db-journal" />
+        <exclude domain="file" path="chaquopy" />
+    </device-transfer>
+</data-extraction-rules>

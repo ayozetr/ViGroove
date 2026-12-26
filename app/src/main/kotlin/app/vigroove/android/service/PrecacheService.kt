@@ -1,18 +1,11 @@
 package app.vigroove.android.service
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.ServiceConnection
-import android.os.IBinder
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.cache.Cache
-import androidx.media3.datasource.cache.CacheSpan
-import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
@@ -25,17 +18,15 @@ import app.vigroove.android.R
 import app.vigroove.android.transaction
 import app.vigroove.android.utils.ActionReceiver
 import app.vigroove.android.utils.download
-import app.vigroove.android.utils.intent
 import app.vigroove.android.utils.toast
+import app.vigroove.core.data.isRadio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,12 +35,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.suspendCancellableCoroutine
-import java.io.File
-import java.util.NavigableSet
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
-import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.milliseconds
 
 private val executor = Executors.newCachedThreadPool()
@@ -74,9 +61,6 @@ class PrecacheService : DownloadService(
     /* channelNameResourceId                = */ R.string.pre_cache,
     /* channelDescriptionResourceId         = */ 0
 ) {
-    private val downloadQueue =
-        Channel<DownloadManager>(onBufferOverflow = BufferOverflow.DROP_OLDEST)
-
     private val downloadNotificationHelper by lazy {
         DownloadNotificationHelper(
             /* context = */ this,
@@ -86,80 +70,35 @@ class PrecacheService : DownloadService(
 
     private val notificationActionReceiver = NotificationActionReceiver()
 
-    private val waiters = mutableListOf<() -> Unit>()
-
-    private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            if (service !is PlayerService.Binder) return
-            bound = true
-            binder = service
-            waiters.forEach { it() }
-            waiters.clear()
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            bound = false
-            binder = null
-            waiters.forEach { it() }
-            waiters.clear()
-        }
-    }
-
     inner class NotificationActionReceiver : ActionReceiver("app.vigroove.android.precache") {
-        val cancel by action { context, _ ->
-            runCatching {
-                sendPauseDownloads(
-                    /* context         = */ context,
-                    /* clazz           = */ PrecacheService::class.java,
-                    /* foreground      = */ true
-                )
-            }.recoverCatching {
-                sendPauseDownloads(
-                    /* context         = */ context,
-                    /* clazz           = */ PrecacheService::class.java,
-                    /* foreground      = */ false
-                )
+        // Quita lo que está en marcha o en cola, no lo ya descargado. Pausar no valía: media3 se queda en pausa
+        // para todo el proceso, y las descargas siguientes no empezaban nunca.
+        val cancel by action { _, _ ->
+            manager?.let { manager ->
+                manager.currentDownloads.forEach { manager.removeDownload(it.request.id) }
             }
         }
     }
-
-    @get:Synchronized
-    @set:Synchronized
-    private var bound = false
-    private var binder: PlayerService.Binder? = null
-
-    private var progressUpdaterJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
 
-        notificationActionReceiver.register(flags = ContextCompat.RECEIVER_EXPORTED)
+        notificationActionReceiver.register()
         mutableDownloadState.update { false }
     }
 
+    /**
+     * Se llama UNA vez por proceso: media3 guarda el gestor y lo reutiliza en cada servicio que venga después.
+     * Por eso nada de aquí dentro puede agarrarse a esta instancia.
+     */
     @kotlin.OptIn(FlowPreview::class)
     override fun getDownloadManager(): DownloadManager {
-        runCatching {
-            if (bound) unbindService(serviceConnection)
-            bindService(intent<PlayerService>(), serviceConnection, BIND_AUTO_CREATE)
-        }.exceptionOrNull()?.let {
-            it.printStackTrace()
-            toast(getString(R.string.error_pre_cache))
-        }
+        val context = applicationContext
+        val cache = PlayerService.sharedCache(context)
+        val changes = Channel<DownloadManager>(onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-        val cache = BlockingDeferredCache {
-            suspendCancellableCoroutine {
-                waiters += { it.resume(Unit) }
-            }
-            binder?.cache ?: run {
-                toast(getString(R.string.error_pre_cache))
-                error("PlayerService failed to start, crashing...")
-            }
-        }
-
-        progressUpdaterJob?.cancel()
-        progressUpdaterJob = coroutineScope.launch {
-            downloadQueue
+        coroutineScope.launch {
+            changes
                 .receiveAsFlow()
                 .debounce(100.milliseconds)
                 .collect { downloadManager ->
@@ -168,12 +107,12 @@ class PrecacheService : DownloadService(
         }
 
         return DownloadManager(
-            /* context = */ this,
-            /* databaseProvider = */ PlayerService.createDatabaseProvider(this),
+            /* context = */ context,
+            /* databaseProvider = */ PlayerService.createDatabaseProvider(context),
             /* cache = */ cache,
             /* upstreamFactory = */ PlayerService.createYouTubeDataSourceResolverFactory(
                 findMediaItem = { null },
-                context = this,
+                context = context,
                 cache = cache,
                 chunkLength = null
             ),
@@ -192,15 +131,15 @@ class PrecacheService : DownloadService(
                         downloadManager: DownloadManager,
                         download: Download,
                         finalException: Exception?
-                    ) = downloadQueue.trySend(downloadManager).let { }
+                    ) = changes.trySend(downloadManager).let { }
 
                     override fun onDownloadRemoved(
                         downloadManager: DownloadManager,
                         download: Download
-                    ) = downloadQueue.trySend(downloadManager).let { }
+                    ) = changes.trySend(downloadManager).let { }
                 }
             )
-        }
+        }.also { manager = it }
     }
 
     override fun getScheduler() = WorkManagerScheduler(this, DOWNLOAD_WORK_NAME)
@@ -233,17 +172,16 @@ class PrecacheService : DownloadService(
     override fun onDestroy() {
         super.onDestroy()
 
-        runCatching {
-            if (bound) unbindService(serviceConnection)
-        }
-
         unregisterReceiver(notificationActionReceiver)
         mutableDownloadState.update { false }
     }
 
     companion object {
+        /** El gestor del proceso, para poder cancelar. Solo desde el hilo principal. */
+        private var manager: DownloadManager? = null
+
         fun scheduleCache(context: Context, mediaItem: MediaItem) {
-            if (mediaItem.isLocal) return
+            if (mediaItem.isLocal || mediaItem.mediaId.isRadio()) return
 
             val downloadRequest = DownloadRequest
                 .Builder(
@@ -265,58 +203,12 @@ class PrecacheService : DownloadService(
                         if (it is CancellationException) throw it
 
                         it.printStackTrace()
-                        context.toast(context.getString(R.string.error_pre_cache))
+                        withContext(Dispatchers.Main) {
+                            context.toast(context.getString(R.string.error_pre_cache))
+                        }
                     }
                 }
             }
         }
     }
-}
-
-@Suppress("TooManyFunctions")
-@OptIn(UnstableApi::class)
-class BlockingDeferredCache(private val cache: Deferred<Cache>) : Cache {
-    constructor(init: suspend () -> Cache) : this(coroutineScope.async { init() })
-
-    private val resolvedCache by lazy { runBlocking { cache.await() } }
-
-    override fun getUid() = resolvedCache.uid
-    override fun release() = resolvedCache.release()
-    override fun addListener(key: String, listener: Cache.Listener): NavigableSet<CacheSpan> =
-        resolvedCache.addListener(key, listener)
-
-    override fun removeListener(key: String, listener: Cache.Listener) =
-        resolvedCache.removeListener(key, listener)
-
-    override fun getCachedSpans(key: String): NavigableSet<CacheSpan> =
-        resolvedCache.getCachedSpans(key)
-
-    override fun getKeys(): MutableSet<String> = resolvedCache.keys
-    override fun getCacheSpace() = resolvedCache.cacheSpace
-    override fun startReadWrite(key: String, position: Long, length: Long): CacheSpan =
-        resolvedCache.startReadWrite(key, position, length)
-
-    override fun startReadWriteNonBlocking(key: String, position: Long, length: Long) =
-        resolvedCache.startReadWriteNonBlocking(key, position, length)
-
-    override fun startFile(key: String, position: Long, length: Long): File =
-        resolvedCache.startFile(key, position, length)
-
-    override fun commitFile(file: File, length: Long) = resolvedCache.commitFile(file, length)
-    override fun releaseHoleSpan(holeSpan: CacheSpan) = resolvedCache.releaseHoleSpan(holeSpan)
-    override fun removeResource(key: String) = resolvedCache.removeResource(key)
-    override fun removeSpan(span: CacheSpan) = resolvedCache.removeSpan(span)
-    override fun isCached(key: String, position: Long, length: Long) =
-        resolvedCache.isCached(key, position, length)
-
-    override fun getCachedLength(key: String, position: Long, length: Long) =
-        resolvedCache.getCachedLength(key, position, length)
-
-    override fun getCachedBytes(key: String, position: Long, length: Long) =
-        resolvedCache.getCachedBytes(key, position, length)
-
-    override fun applyContentMetadataMutations(key: String, mutations: ContentMetadataMutations) =
-        resolvedCache.applyContentMetadataMutations(key, mutations)
-
-    override fun getContentMetadata(key: String) = resolvedCache.getContentMetadata(key)
 }
