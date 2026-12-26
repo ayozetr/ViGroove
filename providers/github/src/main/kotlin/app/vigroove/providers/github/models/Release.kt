@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class Release(
-    val id: Int,
+    val id: Long,
     @SerialName("node_id")
     val nodeId: String,
     val url: SerializableUrl,
@@ -42,7 +42,7 @@ data class Release(
         val url: SerializableUrl,
         @SerialName("browser_download_url")
         val downloadUrl: SerializableUrl,
-        val id: Int,
+        val id: Long,
         @SerialName("node_id")
         val nodeId: String,
         val name: String,
@@ -51,6 +51,8 @@ data class Release(
         @SerialName("content_type")
         val contentType: String,
         val size: Long,
+        /** `sha256:<hex>`, calculado por GitHub al recibir el fichero. */
+        val digest: String? = null,
         @SerialName("download_count")
         val downloads: Int,
         @SerialName("created_at")

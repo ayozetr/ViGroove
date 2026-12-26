@@ -455,4 +455,9 @@
     <string name="format_error_response_code">De zender antwoordde %1$d</string>
     <string name="error_unsupported_stream">Dit streamformaat wordt niet ondersteund</string>
     <string name="format_error_detail">Afspelen mislukt: %1$s</string>
+    <string name="install_update">Downloaden en installeren</string>
+    <string name="format_downloading_update">Downloaden… %1$s</string>
+    <string name="format_update_version">Versie %1$s</string>
+    <string name="update_failed">De update kon niet worden geïnstalleerd. De huidige versie is ongewijzigd.</string>
+    <string name="confirm_update">Bevestig de installatie om het bijwerken te voltooien</string>
 </resources>

@@ -452,4 +452,9 @@
     <string name="format_error_response_code">Stasiun menjawab %1$d</string>
     <string name="error_unsupported_stream">Format stream ini tidak didukung</string>
     <string name="format_error_detail">Pemutaran gagal: %1$s</string>
+    <string name="install_update">Unduh dan pasang</string>
+    <string name="format_downloading_update">Mengunduh… %1$s</string>
+    <string name="format_update_version">Versi %1$s</string>
+    <string name="update_failed">Pembaruan tidak dapat dipasang. Versi saat ini tidak berubah.</string>
+    <string name="confirm_update">Konfirmasi pemasangan untuk menyelesaikan pembaruan</string>
 </resources>

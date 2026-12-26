@@ -35,6 +35,7 @@ kotlin {
                 // se quedaba con el PRIMER resultado, que es justo el bug que en Android puso la portada de
                 // un recopilatorio de Elvis Crespo en "Linda Eh" de Grupo Manía.
                 implementation(projects.providers.deezer)
+                implementation(projects.providers.github)
                 implementation(projects.providers.radiobrowser)
                 implementation(projects.core.database)
                 implementation(projects.core.musicimport)
@@ -66,6 +67,9 @@ compose.desktop {
     application {
         mainClass = providers.gradleProperty("vigroove.mainClass").getOrElse("app.vigroove.desktop.MainKt")
 
+        // La enseña Ajustes y la compara el actualizador (ver AppUpdater.kt).
+        jvmArgs += "-Dvigroove.version=${project.version}"
+
         // jpackage/jlink necesitan un JDK con `jmods`; el JDK 25 de foojay no los trae, el 26 del sistema sí.
         //
         // El respaldo solo vale en Linux, así que **fuera de Linux se exige la variable**: si no, Gradle
@@ -92,9 +96,7 @@ compose.desktop {
                 targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi)
             }
             packageName = "ViGroove"
-            // **La fuente de la versión.** `bundle.ps1` la LEE de aquí (no la repite) y
-            // `SettingsScreenDesktop.VERSION_NAME` la refleja — si se toca, hay que tocar esa también.
-            packageVersion = "1.0.0"
+            packageVersion = project.version.toString()
 
             // Módulos del JDK que entran en el runtime. Antes esto era `includeAllModules = true`, que son
             // **173 MB** de los 360 del AppDir: casi la mitad del peso para meter los 68 módulos del JDK.

@@ -458,4 +458,9 @@
     <string name="format_error_response_code">La emisora respondió %1$d</string>
     <string name="error_unsupported_stream">Este formato de stream no es compatible</string>
     <string name="format_error_detail">Falló la reproducción: %1$s</string>
+    <string name="install_update">Descargar e instalar</string>
+    <string name="format_downloading_update">Descargando… %1$s</string>
+    <string name="format_update_version">Versión %1$s</string>
+    <string name="update_failed">No se ha podido instalar la actualización. La versión actual sigue intacta.</string>
+    <string name="confirm_update">Confirma la instalación para terminar de actualizar</string>
 </resources>

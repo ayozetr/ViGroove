@@ -455,4 +455,9 @@
     <string name="format_error_response_code">Станица је одговорила %1$d</string>
     <string name="error_unsupported_stream">Овај формат стрима није подржан</string>
     <string name="format_error_detail">Репродукција није успела: %1$s</string>
+    <string name="install_update">Преузми и инсталирај</string>
+    <string name="format_downloading_update">Преузимање… %1$s</string>
+    <string name="format_update_version">Верзија %1$s</string>
+    <string name="update_failed">Ажурирање није могло да се инсталира. Тренутна верзија је непромењена.</string>
+    <string name="confirm_update">Потврдите инсталацију да бисте довршили ажурирање</string>
 </resources>

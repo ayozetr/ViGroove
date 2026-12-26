@@ -458,4 +458,9 @@
     <string name="format_error_response_code">A estação respondeu %1$d</string>
     <string name="error_unsupported_stream">Este formato de stream não é compatível</string>
     <string name="format_error_detail">Falha na reprodução: %1$s</string>
+    <string name="install_update">Baixar e instalar</string>
+    <string name="format_downloading_update">Baixando… %1$s</string>
+    <string name="format_update_version">Versão %1$s</string>
+    <string name="update_failed">Não foi possível instalar a atualização. A versão atual continua intacta.</string>
+    <string name="confirm_update">Confirme a instalação para concluir a atualização</string>
 </resources>

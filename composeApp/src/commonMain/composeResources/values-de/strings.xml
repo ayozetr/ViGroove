@@ -447,4 +447,9 @@
     <string name="no_stations">Noch keine Sender. Durchsuche das Verzeichnis oder füge eine Stream-URL ein.</string>
     <string name="format_stations_added">%1$s hinzugefügt</string>
     <string name="station_unreachable">Diese URL hat nicht geantwortet. Trotzdem hinzufügen?</string>
+    <string name="install_update">Herunterladen und installieren</string>
+    <string name="format_downloading_update">Wird heruntergeladen… %1$s</string>
+    <string name="format_update_version">Version %1$s</string>
+    <string name="update_failed">Das Update konnte nicht installiert werden. Die aktuelle Version ist unverändert.</string>
+    <string name="restart_to_update">Neu starten, um das Update abzuschließen</string>
 </resources>

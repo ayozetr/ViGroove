@@ -62,7 +62,6 @@ import app.vigroove.composeapp.generated.resources.blacklist_empty
 import app.vigroove.composeapp.generated.resources.built_in_playlists
 import app.vigroove.composeapp.generated.resources.cache
 import app.vigroove.composeapp.generated.resources.cache_description
-import app.vigroove.composeapp.generated.resources.check_new_version
 import app.vigroove.composeapp.generated.resources.chevron_back
 import app.vigroove.composeapp.generated.resources.cleanup
 import app.vigroove.composeapp.generated.resources.clear_cache
@@ -76,7 +75,6 @@ import app.vigroove.composeapp.generated.resources.colors
 import app.vigroove.composeapp.generated.resources.contact
 import app.vigroove.composeapp.generated.resources.covers_and_lyrics
 import app.vigroove.composeapp.generated.resources.covers_on_disk
-import app.vigroove.composeapp.generated.resources.current_version
 import app.vigroove.composeapp.generated.resources.darkness
 import app.vigroove.composeapp.generated.resources.database
 import app.vigroove.composeapp.generated.resources.discord
@@ -158,7 +156,6 @@ import app.vigroove.composeapp.generated.resources.ui_scale
 import app.vigroove.composeapp.generated.resources.ui_scale_description
 import app.vigroove.composeapp.generated.resources.use_system_font
 import app.vigroove.composeapp.generated.resources.use_system_font_description
-import app.vigroove.composeapp.generated.resources.version
 import app.vigroove.composeapp.generated.resources.view_source
 import app.vigroove.composeapp.generated.resources.volume
 import app.vigroove.composeapp.generated.resources.wavy_seek_bar_description
@@ -170,6 +167,7 @@ import app.vigroove.core.ui.ColorSource
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.googleFontsAvailable
 import app.vigroove.core.ui.utils.roundedShape
+import app.vigroove.desktop.appVersion
 import app.vigroove.desktop.data.AppearancePreferences
 import app.vigroove.desktop.data.CacheManager
 import app.vigroove.desktop.data.DataPreferences
@@ -203,9 +201,6 @@ import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 
 private const val REPO = "ayozetr/ViGroove"
-// Debe coincidir con `packageVersion` de `composeApp/build.gradle.kts`, que es la fuente: es la versión
-// con la que se firma el instalador y la que decide si una instalación posterior es una ACTUALIZACIÓN.
-private const val VERSION_NAME = "1.0.0"
 
 // SIN pestaña "Sync": la sincronización con Piped no está portada, y su pantalla era un
 // `SettingsCategoryScreen(...) {}` — o sea, entrabas y encontrabas un título y NADA. Un callejón sin
@@ -896,11 +891,10 @@ private fun OtherSettingsSection() {
 
 /* --------------------------------- About ---------------------------------- */
 
-// TODO: la comprobación de versión (GitHub releases) queda diferida; el enlace abre la última release.
 @Composable
 private fun AboutSettingsSection() = SettingsCategoryScreen(
     title = stringResource(Res.string.about),
-    description = stringResource(Res.string.format_version_credits, VERSION_NAME)
+    description = stringResource(Res.string.format_version_credits, appVersion)
 ) {
     SettingsGroup(title = stringResource(Res.string.social)) {
         SettingsEntry(
@@ -928,13 +922,7 @@ private fun AboutSettingsSection() = SettingsCategoryScreen(
         )
     }
 
-    SettingsGroup(title = stringResource(Res.string.version)) {
-        SettingsEntry(
-            title = stringResource(Res.string.check_new_version),
-            text = stringResource(Res.string.current_version, VERSION_NAME),
-            onClick = { openUri("https://github.com/$REPO/releases/latest") }
-        )
-    }
+    AppVersionGroup()
 }
 
 /* ------------------------------ Infra escritorio ------------------------------ */

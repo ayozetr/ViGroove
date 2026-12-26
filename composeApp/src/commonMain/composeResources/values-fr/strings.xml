@@ -450,4 +450,9 @@
     <string name="no_stations">Aucune station pour le moment. Cherche dans l\u0027annuaire ou colle l\u0027URL d\u0027un flux.</string>
     <string name="format_stations_added">%1$s ajoutées</string>
     <string name="station_unreachable">Cette URL n\u0027a pas répondu. L\u0027ajouter quand même ?</string>
+    <string name="install_update">Télécharger et installer</string>
+    <string name="format_downloading_update">Téléchargement… %1$s</string>
+    <string name="format_update_version">Version %1$s</string>
+    <string name="update_failed">La mise à jour n\'a pas pu être installée. La version actuelle reste intacte.</string>
+    <string name="restart_to_update">Redémarrer pour terminer la mise à jour</string>
 </resources>

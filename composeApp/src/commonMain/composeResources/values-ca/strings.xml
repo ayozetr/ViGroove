@@ -450,4 +450,9 @@
     <string name="no_stations">Encara no hi ha emissores. Cerca al directori o enganxa l\u0027URL d\u0027un flux.</string>
     <string name="format_stations_added">Afegides %1$s</string>
     <string name="station_unreachable">Aquesta URL no ha respost. L\u0027afegeixes igualment?</string>
+    <string name="install_update">Baixa i instal·la</string>
+    <string name="format_downloading_update">S\'està baixant… %1$s</string>
+    <string name="format_update_version">Versió %1$s</string>
+    <string name="update_failed">No s\'ha pogut instal·lar l\'actualització. La versió actual continua intacta.</string>
+    <string name="restart_to_update">Reinicia per acabar d\'actualitzar</string>
 </resources>

@@ -455,4 +455,9 @@
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>
     </plurals>
+    <string name="install_update">Download and install</string>
+    <string name="format_downloading_update">Downloading… %1$s</string>
+    <string name="format_update_version">Version %1$s</string>
+    <string name="update_failed">The update couldn\'t be installed. The current version is untouched.</string>
+    <string name="confirm_update">Confirm the installation to finish updating</string>
 </resources>

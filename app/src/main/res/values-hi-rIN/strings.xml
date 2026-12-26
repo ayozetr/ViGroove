@@ -455,4 +455,9 @@
     <string name="format_error_response_code">स्टेशन ने %1$d लौटाया</string>
     <string name="error_unsupported_stream">यह स्ट्रीम फ़ॉर्मैट समर्थित नहीं है</string>
     <string name="format_error_detail">प्लेबैक विफल: %1$s</string>
+    <string name="install_update">डाउनलोड करें और इंस्टॉल करें</string>
+    <string name="format_downloading_update">डाउनलोड हो रहा है… %1$s</string>
+    <string name="format_update_version">संस्करण %1$s</string>
+    <string name="update_failed">अपडेट इंस्टॉल नहीं हो सका। मौजूदा संस्करण जैसा था वैसा ही है।</string>
+    <string name="confirm_update">अपडेट पूरा करने के लिए इंस्टॉल की पुष्टि करें</string>
 </resources>

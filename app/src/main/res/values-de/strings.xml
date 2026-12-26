@@ -455,4 +455,9 @@
     <string name="format_error_response_code">Der Sender hat mit %1$d geantwortet</string>
     <string name="error_unsupported_stream">Dieses Stream-Format wird nicht unterstützt</string>
     <string name="format_error_detail">Wiedergabe fehlgeschlagen: %1$s</string>
+    <string name="install_update">Herunterladen und installieren</string>
+    <string name="format_downloading_update">Wird heruntergeladen… %1$s</string>
+    <string name="format_update_version">Version %1$s</string>
+    <string name="update_failed">Das Update konnte nicht installiert werden. Die aktuelle Version ist unverändert.</string>
+    <string name="confirm_update">Bestätige die Installation, um das Update abzuschließen</string>
 </resources>

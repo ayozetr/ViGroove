@@ -34,9 +34,7 @@ val unitTests = tasks.register("unitTests") {
 
 allprojects {
     group = "app.vigroove"
-    // Versión del proyecto (la usa `:app` como `versionName` de Android). Alineada con la del
-    // escritorio (composeApp `packageVersion` = 1.0.0). Era 1.2.2, heredada de ViTune.
-    version = "1.0.0"
+    version = providers.gradleProperty("vigroove.version").get()
 
     apply(plugin = "dev.detekt")
 

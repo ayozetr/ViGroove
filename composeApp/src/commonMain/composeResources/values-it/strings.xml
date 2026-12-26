@@ -450,4 +450,9 @@
     <string name="no_stations">Ancora nessuna emittente. Cerca nella directory o incolla l\u0027URL di uno stream.</string>
     <string name="format_stations_added">Aggiunte %1$s</string>
     <string name="station_unreachable">Questo URL non ha risposto. Vuoi aggiungerlo lo stesso?</string>
+    <string name="install_update">Scarica e installa</string>
+    <string name="format_downloading_update">Download in corso… %1$s</string>
+    <string name="format_update_version">Versione %1$s</string>
+    <string name="update_failed">Impossibile installare l\'aggiornamento. La versione attuale è rimasta intatta.</string>
+    <string name="restart_to_update">Riavvia per completare l\'aggiornamento</string>
 </resources>

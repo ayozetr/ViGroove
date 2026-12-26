@@ -452,4 +452,9 @@
     <string name="format_error_response_code">电台返回了 %1$d</string>
     <string name="error_unsupported_stream">不支持这种流媒体格式</string>
     <string name="format_error_detail">播放失败：%1$s</string>
+    <string name="install_update">下载并安装</string>
+    <string name="format_downloading_update">正在下载… %1$s</string>
+    <string name="format_update_version">版本 %1$s</string>
+    <string name="update_failed">无法安装更新。当前版本未受影响。</string>
+    <string name="confirm_update">请确认安装以完成更新</string>
 </resources>

@@ -47,7 +47,11 @@ android {
         minSdk = 24
         targetSdk = 37
 
-        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 23
+        versionCode = project.version.toString()
+            .split('.')
+            .map(String::toInt)
+            // 1.2.3 -> 10203. Tiene que crecer con cada versión, o Android no la acepta como actualización.
+            .let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
         versionName = project.version.toString()
 
         multiDexEnabled = true
@@ -80,6 +84,16 @@ android {
             keyAlias = System.getenv("ANDROID_NIGHTLY_KEYSTORE_ALIAS")
             keyPassword = System.getenv("ANDROID_NIGHTLY_KEYSTORE_PASSWORD")
         }
+
+        // La clave con la que se publica. Android solo actualiza una app si la nueva va firmada con la misma.
+        System.getenv("ANDROID_KEYSTORE")?.let { keystore ->
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEYSTORE_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -94,6 +108,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             manifestPlaceholders["appName"] = "ViGroove"
+            // Sin la clave (en local, o en el CI de un PR) se firma con la de depuración, para poder probarla.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

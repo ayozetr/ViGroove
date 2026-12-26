@@ -9,7 +9,7 @@ data class SimpleUser(
     val name: String? = null,
     val email: String? = null,
     val login: String,
-    val id: Int,
+    val id: Long,
     @SerialName("node_id")
     val nodeId: String,
     @SerialName("avatar_url")

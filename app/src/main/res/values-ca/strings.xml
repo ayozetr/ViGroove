@@ -458,4 +458,9 @@
     <string name="format_error_response_code">L\u0027emissora ha respost %1$d</string>
     <string name="error_unsupported_stream">Aquest format de flux no és compatible</string>
     <string name="format_error_detail">Ha fallat la reproducció: %1$s</string>
+    <string name="install_update">Baixa i instal·la</string>
+    <string name="format_downloading_update">S\'està baixant… %1$s</string>
+    <string name="format_update_version">Versió %1$s</string>
+    <string name="update_failed">No s\'ha pogut instal·lar l\'actualització. La versió actual continua intacta.</string>
+    <string name="confirm_update">Confirma la instal·lació per acabar d\'actualitzar</string>
 </resources>

@@ -68,6 +68,7 @@ import androidx.media3.common.Player
 import androidx.work.Configuration
 import app.vigroove.android.preferences.AppearancePreferences
 import app.vigroove.android.preferences.DataPreferences
+import app.vigroove.android.service.AppUpdater
 import app.vigroove.android.service.PlayerService
 import app.vigroove.android.service.RadioLibrary
 import app.vigroove.android.service.ServiceNotifications
@@ -540,6 +541,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // Las emisoras se cargan al arrancar: las necesitan tanto la pestaña Radio como Android Auto, y
         // Auto puede pedir su lista sin que el usuario haya abierto la app en el móvil.
         RadioLibrary.init(this)
+        AppUpdater.init(this)
 
         MonetCompat.debugLog = BuildConfig.DEBUG
         super.onCreate()

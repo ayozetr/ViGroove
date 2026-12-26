@@ -458,4 +458,9 @@
     <string name="format_error_response_code">La station a répondu %1$d</string>
     <string name="error_unsupported_stream">Ce format de flux n\u0027est pas pris en charge</string>
     <string name="format_error_detail">Échec de la lecture : %1$s</string>
+    <string name="install_update">Télécharger et installer</string>
+    <string name="format_downloading_update">Téléchargement… %1$s</string>
+    <string name="format_update_version">Version %1$s</string>
+    <string name="update_failed">La mise à jour n\'a pas pu être installée. La version actuelle reste intacte.</string>
+    <string name="confirm_update">Confirmez l\'installation pour terminer la mise à jour</string>
 </resources>

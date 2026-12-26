@@ -455,4 +455,9 @@
     <string name="format_error_response_code">Stanica je odgovorila %1$d</string>
     <string name="error_unsupported_stream">Ovaj format strima nije podržan</string>
     <string name="format_error_detail">Reprodukcija nije uspela: %1$s</string>
+    <string name="install_update">Preuzmi i instaliraj</string>
+    <string name="format_downloading_update">Preuzimanje… %1$s</string>
+    <string name="format_update_version">Verzija %1$s</string>
+    <string name="update_failed">Ažuriranje nije moglo da se instalira. Trenutna verzija je nepromenjena.</string>
+    <string name="confirm_update">Potvrdite instalaciju da biste dovršili ažuriranje</string>
 </resources>

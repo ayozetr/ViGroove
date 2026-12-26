@@ -455,4 +455,9 @@
     <string name="format_error_response_code">İstasyon %1$d yanıtı verdi</string>
     <string name="error_unsupported_stream">Bu yayın biçimi desteklenmiyor</string>
     <string name="format_error_detail">Oynatma başarısız: %1$s</string>
+    <string name="install_update">İndir ve yükle</string>
+    <string name="format_downloading_update">İndiriliyor… %1$s</string>
+    <string name="format_update_version">Sürüm %1$s</string>
+    <string name="update_failed">Güncelleme yüklenemedi. Mevcut sürüm değişmedi.</string>
+    <string name="confirm_update">Güncellemeyi tamamlamak için yüklemeyi onaylayın</string>
 </resources>

@@ -455,4 +455,9 @@
     <string name="format_error_response_code">Jaam vastas %1$d</string>
     <string name="error_unsupported_stream">See voovorming ei ole toetatud</string>
     <string name="format_error_detail">Esitus ebaõnnestus: %1$s</string>
+    <string name="install_update">Laadi alla ja paigalda</string>
+    <string name="format_downloading_update">Allalaadimine… %1$s</string>
+    <string name="format_update_version">Versioon %1$s</string>
+    <string name="update_failed">Uuendust ei õnnestunud paigaldada. Praegune versioon jäi muutmata.</string>
+    <string name="confirm_update">Uuendamise lõpetamiseks kinnita paigaldamine</string>
 </resources>

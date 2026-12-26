@@ -452,4 +452,9 @@
     <string name="format_error_response_code">局が %1$d を返しました</string>
     <string name="error_unsupported_stream">このストリーム形式には対応していません</string>
     <string name="format_error_detail">再生に失敗しました: %1$s</string>
+    <string name="install_update">ダウンロードしてインストール</string>
+    <string name="format_downloading_update">ダウンロード中… %1$s</string>
+    <string name="format_update_version">バージョン %1$s</string>
+    <string name="update_failed">アップデートをインストールできませんでした。現在のバージョンはそのままです。</string>
+    <string name="confirm_update">アップデートを完了するにはインストールを確認してください</string>
 </resources>

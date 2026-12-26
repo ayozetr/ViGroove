@@ -7,12 +7,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,10 +33,11 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import app.vigroove.android.BuildConfig
 import app.vigroove.android.R
 import app.vigroove.android.preferences.DataPreferences
+import app.vigroove.android.service.AppUpdater
 import app.vigroove.android.service.ServiceNotifications
+import app.vigroove.android.service.appVersion
 import app.vigroove.android.ui.components.themed.CircularProgressIndicator
 import app.vigroove.android.ui.components.themed.DefaultDialog
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
@@ -46,20 +47,14 @@ import app.vigroove.android.utils.center
 import app.vigroove.android.utils.hasPermission
 import app.vigroove.android.utils.pendingIntent
 import app.vigroove.android.utils.semiBold
-import app.vigroove.core.data.utils.Version
-import app.vigroove.core.data.utils.version
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.isAtLeastAndroid13
 import app.vigroove.core.ui.utils.isCompositionLaunched
-import app.vigroove.providers.github.GitHub
-import app.vigroove.providers.github.models.Release
-import app.vigroove.providers.github.requests.releases
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import app.vigroove.providers.github.AppUpdate
+import app.vigroove.providers.github.Updater
 import kotlin.time.Duration
 import kotlin.time.toJavaDuration
 
-private val VERSION_NAME = BuildConfig.VERSION_NAME.substringBeforeLast("-")
 private const val REPO_OWNER = "ayozetr"
 private const val REPO_NAME = "ViGroove"
 
@@ -107,20 +102,16 @@ class VersionCheckWorker(
     override suspend fun doWork(): Result = with(applicationContext) {
         if (isAtLeastAndroid13 && !hasPermission(permission)) return Result.retry()
 
-        val result = withContext(Dispatchers.IO) {
-            VERSION_NAME.version
-                .getNewerVersion()
-                .also { it?.exceptionOrNull()?.printStackTrace() }
-        }
+        val result = AppUpdater.updater.find().onFailure { it.printStackTrace() }
 
-        result?.getOrNull()?.let { release ->
+        result.getOrNull()?.let { update ->
             ServiceNotifications.version.sendNotification(applicationContext) {
                 this
                     .setSmallIcon(R.drawable.download)
                     .setContentTitle(getString(R.string.new_version_available))
                     .setContentText(getString(R.string.redirect_github))
                     .also {
-                        runCatching { release.frontendUrl.toString().toUri() }.getOrNull()
+                        runCatching { update.pageUrl.toUri() }.getOrNull()
                             ?.let { url ->
                                 it.setContentIntent(pendingIntent(Intent(Intent.ACTION_VIEW, url)))
                             }
@@ -135,32 +126,8 @@ class VersionCheckWorker(
             }
         }
 
-        return when {
-            result == null || result.isFailure -> Result.retry()
-            result.isSuccess -> Result.success()
-            else -> Result.failure() // Unreachable
-        }
+        return if (result.isSuccess) Result.success() else Result.retry()
     }
-}
-
-private suspend fun Version.getNewerVersion(
-    repoOwner: String = REPO_OWNER,
-    repoName: String = REPO_NAME,
-    contentType: String = "application/vnd.android.package-archive"
-) = GitHub.releases(
-    owner = repoOwner,
-    repo = repoName
-)?.mapCatching { releases ->
-    releases
-        .sortedByDescending { it.publishedAt }
-        .firstOrNull { release ->
-            !release.draft &&
-                !release.preRelease &&
-                release.tag.version > this &&
-                release.assets.any {
-                    it.contentType == contentType && it.state == Release.Asset.State.Uploaded
-                }
-        }
 }
 
 @Route
@@ -169,10 +136,9 @@ fun About() = SettingsCategoryScreen(
     title = stringResource(R.string.about),
     description = stringResource(
         R.string.format_version_credits,
-        VERSION_NAME
+        appVersion
     )
 ) {
-    val (_, typography) = LocalAppearance.current
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
 
@@ -230,8 +196,11 @@ fun About() = SettingsCategoryScreen(
     SettingsGroup(title = stringResource(R.string.version)) {
         SettingsEntry(
             title = stringResource(R.string.check_new_version),
-            text = stringResource(R.string.current_version, VERSION_NAME),
-            onClick = { newVersionDialogOpened = true }
+            text = stringResource(R.string.current_version, appVersion),
+            onClick = {
+                newVersionDialogOpened = true
+                AppUpdater.updater.check()
+            }
         )
 
         EnumValueSelectorSettingsEntry(
@@ -249,53 +218,69 @@ fun About() = SettingsCategoryScreen(
         )
     }
 
-    if (newVersionDialogOpened) {
-        DefaultDialog(
-            onDismiss = { newVersionDialogOpened = false }
-        ) {
-            var newerVersion: Result<Release?>? by remember { mutableStateOf(null) }
+    if (newVersionDialogOpened) DefaultDialog(onDismiss = { newVersionDialogOpened = false }) {
+        val state by AppUpdater.updater.state.collectAsState()
 
-            LaunchedEffect(Unit) {
-                withContext(Dispatchers.IO) {
-                    newerVersion = VERSION_NAME.version
-                        .getNewerVersion()
-                        ?.onFailure(Throwable::printStackTrace)
-                }
-            }
+        UpdateContent(
+            state = state,
+            onOpenPage = { uriHandler.openUri(it.pageUrl) },
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
+    }
+}
 
-            newerVersion?.getOrNull()?.let {
-                BasicText(
-                    text = stringResource(R.string.new_version_available),
-                    style = typography.xs.semiBold.center
-                )
+@Composable
+private fun UpdateContent(
+    state: Updater.State,
+    onOpenPage: (AppUpdate) -> Unit,
+    modifier: Modifier = Modifier
+) = Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
+    val typography = LocalAppearance.current.typography
 
-                Spacer(modifier = Modifier.height(12.dp))
+    @Composable
+    fun Message(text: String) = BasicText(text = text, style = typography.xs.semiBold.center)
 
-                BasicText(
-                    text = it.name ?: it.tag,
-                    style = typography.m.bold.center
-                )
+    @Composable
+    fun Actions(update: AppUpdate) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(modifier = Modifier.height(16.dp))
+        if (AppUpdater.canInstall) {
+            SecondaryTextButton(
+                text = stringResource(R.string.install_update),
+                onClick = { AppUpdater.updater.downloadAndInstall(update) }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+        SecondaryTextButton(
+            text = stringResource(R.string.more_information),
+            onClick = { onOpenPage(update) }
+        )
+    }
 
-                Spacer(modifier = Modifier.height(16.dp))
+    when (state) {
+        Updater.State.Idle, Updater.State.Checking -> CircularProgressIndicator()
 
-                SecondaryTextButton(
-                    text = stringResource(R.string.more_information),
-                    onClick = { uriHandler.openUri(it.frontendUrl.toString()) }
-                )
-            } ?: newerVersion?.exceptionOrNull()?.let {
-                BasicText(
-                    text = stringResource(R.string.error_github),
-                    style = typography.xs.semiBold.center,
-                    modifier = Modifier.padding(all = 24.dp)
-                )
-            } ?: if (newerVersion?.isSuccess == true) {
-                BasicText(
-                    text = stringResource(R.string.up_to_date),
-                    style = typography.xs.semiBold.center
-                )
-            } else {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-            }
+        Updater.State.UpToDate -> Message(stringResource(R.string.up_to_date))
+
+        Updater.State.CheckFailed -> Message(stringResource(R.string.error_github))
+
+        is Updater.State.Available -> {
+            Message(stringResource(R.string.new_version_available))
+            Spacer(modifier = Modifier.height(12.dp))
+            BasicText(
+                text = stringResource(R.string.format_update_version, state.update.version),
+                style = typography.m.bold.center
+            )
+            Actions(state.update)
+        }
+
+        is Updater.State.Downloading ->
+            Message(stringResource(R.string.format_downloading_update, "${state.percent}%"))
+
+        is Updater.State.Installed -> Message(stringResource(R.string.confirm_update))
+
+        is Updater.State.InstallFailed -> {
+            Message(stringResource(R.string.update_failed))
+            Actions(state.update)
         }
     }
 }

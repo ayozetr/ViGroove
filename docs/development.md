@@ -11,8 +11,7 @@ Android is gated behind `vigroove.enableAndroid`; without it, `:app` and `:core:
 even in the build. Add `-Pvigroove.abi=arm64-v8a` for a single-ABI APK — about 8 MB smaller, since the
 native libraries weigh roughly 12 MB per architecture.
 
-Releases are not `./gradlew`: see [`packaging-linux.md`](./packaging-linux.md) and
-[`packaging-windows.md`](./packaging-windows.md).
+Releases are not `./gradlew`: see [`releasing.md`](./releasing.md).
 
 ## Linting
 

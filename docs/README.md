@@ -32,6 +32,7 @@ obvious from the code. Debugging diaries do not belong here.
 | [`packaging-linux.md`](./packaging-linux.md) | Building the Linux AppImage and what goes inside it |
 | [`packaging-windows.md`](./packaging-windows.md) | The Windows installer and how it differs |
 | [`packaging-android.md`](./packaging-android.md) | Build types, signing, where the size goes, single-ABI builds |
+| [`releasing.md`](./releasing.md) | Publishing a version, and how the app updates itself |
 
 When adding a file: write it in English, keep it to what a reader will act on, and prefer explaining *why*
 a decision was made over restating what the code already says.

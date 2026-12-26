@@ -458,4 +458,9 @@
     <string name="format_error_response_code">Станция ответила %1$d</string>
     <string name="error_unsupported_stream">Этот формат потока не поддерживается</string>
     <string name="format_error_detail">Ошибка воспроизведения: %1$s</string>
+    <string name="install_update">Скачать и установить</string>
+    <string name="format_downloading_update">Загрузка… %1$s</string>
+    <string name="format_update_version">Версия %1$s</string>
+    <string name="update_failed">Не удалось установить обновление. Текущая версия не изменена.</string>
+    <string name="confirm_update">Подтвердите установку, чтобы завершить обновление</string>
 </resources>
