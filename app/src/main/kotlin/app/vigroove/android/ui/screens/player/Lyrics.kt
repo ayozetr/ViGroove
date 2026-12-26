@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,7 @@ import app.vigroove.android.utils.SynchronizedLyrics
 import app.vigroove.android.utils.SynchronizedLyricsState
 import app.vigroove.android.utils.center
 import app.vigroove.android.utils.color
+import app.vigroove.android.utils.firstLyrics
 import app.vigroove.android.utils.isInPip
 import app.vigroove.android.utils.medium
 import app.vigroove.android.utils.semiBold
@@ -156,7 +158,7 @@ fun Lyrics(
     var lyrics by remember { mutableStateOf<Lyrics?>(null) }
 
     val showSynchronizedLyrics = remember(shouldShowSynchronizedLyrics, lyrics) {
-        shouldShowSynchronizedLyrics && lyrics?.synced?.isBlank() != true
+        shouldShowSynchronizedLyrics && lyrics?.let { it.synced.isNullOrBlank() } != true
     }
 
     var editing by remember(mediaId, shouldShowSynchronizedLyrics) { mutableStateOf(false) }
@@ -176,7 +178,11 @@ fun Lyrics(
         }
     }
 
-    LaunchedEffect(mediaId, shouldShowSynchronizedLyrics) {
+    var refetches by remember(mediaId) { mutableIntStateOf(0) }
+    // En una radio el id es siempre el de la emisora: lo que cambia con cada canción es el título.
+    val radioTitle = if (mediaId.isRadio()) mediaMetadataProvider().title?.toString() else null
+
+    LaunchedEffect(mediaId, radioTitle, shouldShowSynchronizedLyrics, refetches) {
         runCatching {
             withContext(Dispatchers.IO) {
                 Database
@@ -193,11 +199,14 @@ fun Lyrics(
                             var duration =
                                 withContext(Dispatchers.Main) { currentDurationProvider() }
 
-                            while (duration == C.TIME_UNSET) {
+                            // Un directo no tiene duración y no la va a tener por mucho que se espere.
+                            while (duration == C.TIME_UNSET && !mediaId.isRadio()) {
                                 delay(100)
                                 duration =
                                     withContext(Dispatchers.Main) { currentDurationProvider() }
                             }
+
+                            val length = duration.coerceAtLeast(0L)
 
                             val album = mediaMetadata.albumTitle?.toString()
                             val artist = mediaMetadata.artist?.toString().orEmpty()
@@ -211,39 +220,62 @@ fun Lyrics(
                             lyrics = null
                             error = false
 
-                            val fixed = currentLyrics?.fixed ?: Innertube
-                                .lyrics(NextBody(videoId = mediaId))
-                                ?.getOrNull()
-                                ?: LrcLib.bestLyrics(
-                                    artist = artist,
-                                    title = title,
-                                    duration = duration.milliseconds,
-                                    album = album,
-                                    synced = false
-                                )?.map { it?.text }?.getOrNull()
+                            val isOnYouTube = !mediaId.startsWith(LOCAL_KEY_PREFIX) && !mediaId.isRadio()
 
-                            val synced = currentLyrics?.synced ?: LrcLib.bestLyrics(
-                                artist = artist,
-                                title = title,
-                                duration = duration.milliseconds,
-                                album = album
-                            )?.map { it?.text }?.getOrNull() ?: LrcLib.bestLyrics(
-                                artist = artist,
-                                title = title.split("(")[0].trim(),
-                                duration = duration.milliseconds,
-                                album = album
-                            )?.map { it?.text }?.getOrNull() ?: KuGou.lyrics(
-                                artist = artist,
-                                title = title,
-                                duration = duration / 1000
-                            )?.map { it?.value }?.getOrNull()
+                            val fixed = currentLyrics?.fixed ?: firstLyrics(
+                                {
+                                    if (isOnYouTube) Innertube.lyrics(NextBody(videoId = mediaId))
+                                    else Result.success(null)
+                                },
+                                {
+                                    LrcLib.bestLyrics(
+                                        artist = artist,
+                                        title = title,
+                                        duration = length.milliseconds,
+                                        album = album,
+                                        synced = false
+                                    )?.map { it?.text }
+                                }
+                            )
+
+                            val synced = currentLyrics?.synced ?: firstLyrics(
+                                {
+                                    LrcLib.bestLyrics(
+                                        artist = artist,
+                                        title = title,
+                                        duration = length.milliseconds,
+                                        album = album
+                                    )?.map { it?.text }
+                                },
+                                {
+                                    LrcLib.bestLyrics(
+                                        artist = artist,
+                                        title = title.split("(")[0].trim(),
+                                        duration = length.milliseconds,
+                                        album = album
+                                    )?.map { it?.text }
+                                },
+                                {
+                                    KuGou.lyrics(
+                                        artist = artist,
+                                        title = title,
+                                        duration = length / 1000
+                                    )?.map { it?.value }
+                                }
+                            )
 
                             Lyrics(
                                 songId = mediaId,
-                                fixed = fixed.orEmpty(),
-                                synced = synced.orEmpty()
+                                fixed = fixed,
+                                synced = synced
                             ).also {
                                 ensureActive()
+                                lyrics = it
+
+                                // Si alguna fuente ha fallado no se guarda: un corte de red quedaría como "esta
+                                // canción no tiene letra" para siempre. Se enseña lo que haya y se vuelve a
+                                // buscar la próxima vez.
+                                if (fixed == null || synced == null) return@also
 
                                 // La letra de una RADIO no se guarda. El id es el de la emisora y no
                                 // cambia de canción a canción, así que quedaría la letra de un tema
@@ -260,9 +292,9 @@ fun Lyrics(
                             }
                         }
 
-                        error =
-                            (shouldShowSynchronizedLyrics && lyrics?.synced?.isBlank() == true) ||
-                            (!shouldShowSynchronizedLyrics && lyrics?.fixed?.isBlank() == true)
+                        error = lyrics
+                            .let { if (shouldShowSynchronizedLyrics) it?.synced else it?.fixed }
+                            .isNullOrBlank()
                     }
             }
         }.exceptionOrNull()?.let {
@@ -579,6 +611,7 @@ fun Lyrics(
                                         enabled = lyrics != null,
                                         onClick = {
                                             menuState.hide()
+                                            refetches++
 
                                             transaction {
                                                 runCatching {

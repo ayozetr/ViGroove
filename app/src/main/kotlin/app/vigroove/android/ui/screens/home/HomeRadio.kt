@@ -3,7 +3,6 @@ package app.vigroove.android.ui.screens.home
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +34,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,7 +52,6 @@ import app.vigroove.android.ui.components.themed.TextFieldDialog
 import app.vigroove.android.ui.screens.Route
 import app.vigroove.android.utils.center
 import app.vigroove.android.utils.forcePlayAtIndex
-import app.vigroove.android.utils.medium
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
 import app.vigroove.core.data.RadioStation
@@ -155,6 +152,7 @@ fun HomeRadio(modifier: Modifier = Modifier) {
                     alternative = UIStatePreferences.radiosAsGrid,
                     onClick = {
                         val index = stations.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
+                        binder?.stopRadio()
                         binder?.player?.forcePlayAtIndex(stations.map { it.asMediaItem() }, index)
                     },
                     // Mantener pulsado abre el menú; ya NO borra directamente.

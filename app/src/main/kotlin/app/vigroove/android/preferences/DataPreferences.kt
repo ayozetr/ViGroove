@@ -27,6 +27,9 @@ object DataPreferences : GlobalPreferencesHolder() {
     var cachedQuickPicks by json(Innertube.RelatedPage())
     var autoSyncPlaylists by boolean(true)
 
+    /** Volúmenes de almacenamiento vistos al escanear: si falta uno, no se poda la biblioteca local. */
+    var knownMediaVolumes by stringSet(emptySet())
+
     enum class TopListPeriod(
         val displayName: @Composable () -> String,
         val duration: Duration? = null

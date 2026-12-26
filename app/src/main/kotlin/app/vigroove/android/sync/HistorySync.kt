@@ -3,7 +3,9 @@ package app.vigroove.android.sync
 import app.vigroove.android.Database
 import app.vigroove.android.DatabaseDependency
 import app.vigroove.android.models.Event
+import app.vigroove.android.models.EventWithSong
 import app.vigroove.android.models.Song
+import app.vigroove.android.service.LOCAL_KEY_PREFIX
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.InputStream
@@ -31,7 +33,7 @@ object HistorySync {
     }
 
     @Serializable
-    private data class Snapshot(
+    internal data class Snapshot(
         val version: Int = VERSION,
         val songs: List<SyncSong> = emptyList(),
         val events: List<SyncEvent> = emptyList()
@@ -41,7 +43,7 @@ object HistorySync {
     // (para respetar la FK y poder mostrarla en historial/quick picks) y el evento. NO se sincronizan
     // likes, playlists ni `totalPlayTimeMs`: esto es sync del historial, no de la biblioteca entera.
     @Serializable
-    private data class SyncSong(
+    internal data class SyncSong(
         val id: String,
         val title: String,
         val artistsText: String? = null,
@@ -51,7 +53,7 @@ object HistorySync {
     )
 
     @Serializable
-    private data class SyncEvent(
+    internal data class SyncEvent(
         val songId: String,
         val timestamp: Long,
         val playTime: Long,
@@ -69,16 +71,30 @@ object HistorySync {
      * Bloqueante: llámalo desde un hilo de IO (`query { }` o `Dispatchers.IO`), nunca desde el hilo UI.
      */
     fun export(out: OutputStream) {
-        val rows = Database.allEventsForSync()
+        val text = encode(Database.allEventsForSync())
+        out.bufferedWriter().use { it.write(text) }
+    }
+
+    // Las canciones locales no viajan: su id es el que les da el MediaStore de ESTE teléfono, y en otro
+    // señala a un fichero distinto o a ninguno. Se filtran también al leer, por los snapshots ya exportados.
+    internal fun encode(events: List<EventWithSong>): String {
+        val rows = events.filterNot { it.event.songId.startsWith(LOCAL_KEY_PREFIX) }
         val songs = rows.asSequence()
             .map { it.song }
             .distinctBy { it.id }
             .map { it.toSync() }
             .toList()
-        val events = rows.map { it.event.toSync() }
-        out.bufferedWriter().use { writer ->
-            writer.write(json.encodeToString(Snapshot.serializer(), Snapshot(songs = songs, events = events)))
-        }
+        return json.encodeToString(
+            Snapshot.serializer(),
+            Snapshot(songs = songs, events = rows.map { it.event.toSync() })
+        )
+    }
+
+    internal fun decode(text: String): Snapshot = json.decodeFromString(Snapshot.serializer(), text).let {
+        it.copy(
+            songs = it.songs.filterNot { song -> song.id.startsWith(LOCAL_KEY_PREFIX) },
+            events = it.events.filterNot { event -> event.songId.startsWith(LOCAL_KEY_PREFIX) }
+        )
     }
 
     /**
@@ -88,13 +104,10 @@ object HistorySync {
      */
     fun merge(input: InputStream): MergeResult {
         val text = input.bufferedReader().use { it.readText() }
-        val snapshot = json.decodeFromString(Snapshot.serializer(), text)
+        val snapshot = decode(text)
         val songById = snapshot.songs.associateBy { it.id }
 
-        // La transacción y todas las queries van sobre la MISMA instancia de Room (la actual). Si se cogiera
-        // `Database` (el companion, que captura la instancia al inicializarse) tras un "Reload app internals"
-        // que reconstruye la BD, la transacción y los inserts irían en instancias distintas y se perdería la
-        // atomicidad. runInTransaction es síncrono en el hilo llamante → contadores fiables y read-your-writes.
+        // runInTransaction es síncrono en el hilo llamante → contadores fiables y read-your-writes.
         val db = DatabaseDependency.instance
         val dao = db.database
         return db.runInTransaction(

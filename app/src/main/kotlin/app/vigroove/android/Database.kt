@@ -5,9 +5,6 @@ import android.database.SQLException
 import android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE
 import android.os.Parcel
 import androidx.annotation.OptIn
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.core.database.getFloatOrNull
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaLibraryInfo
@@ -66,6 +63,7 @@ import app.vigroove.android.models.SortedSongPlaylistMap
 import app.vigroove.android.models.StatAlbum
 import app.vigroove.android.models.StatArtist
 import app.vigroove.android.models.StatSong
+import app.vigroove.android.models.moved
 import app.vigroove.android.service.LOCAL_KEY_PREFIX
 import app.vigroove.core.data.enums.AlbumSortBy
 import app.vigroove.core.data.enums.ArtistSortBy
@@ -76,20 +74,19 @@ import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.utils.songBundle
 import io.ktor.http.Url
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 object DatabaseDependency {
-    private var _instance by mutableStateOf(buildDatabase())
-    private val mutex = Mutex()
-    val instance get() = _instance
+    const val NAME = "data.db"
 
-    private fun buildDatabase() = Room
+    // Una sola instancia por proceso: `Database` y los Flow ya abiertos se quedan con la primera, así que
+    // cambiarla por otra dejaba escrituras que la interfaz no veía.
+    val instance = builder().build()
+
+    fun builder(name: String = NAME) = Room
         .databaseBuilder(
             context = Dependencies.application.applicationContext,
             klass = DatabaseInitializer::class.java,
-            name = "data.db"
+            name = name
         )
         .addMigrations(
             From8To9Migration(),
@@ -98,14 +95,6 @@ object DatabaseDependency {
             From22To23Migration(),
             From23To24Migration()
         )
-        .build()
-
-    // Unfortunately, this HAS to block with the current architecture
-    fun reload() = runBlocking {
-        mutex.withLock {
-            _instance = buildDatabase()
-        }
-    }
 }
 
 @Dao // WHY WHY WHY WHY
@@ -327,6 +316,9 @@ interface DatabaseAccessor {
 
     @Query("SELECT * FROM Album WHERE id = :id")
     fun album(id: String): Flow<Album?>
+
+    @Query("SELECT bookmarkedAt FROM Album WHERE id = :id")
+    fun albumBookmarkedAt(id: String): Long?
 
     // Álbum al que pertenece una canción (one-shot, para resolver la portada del disco en el player como hace
     // el escritorio). Puede haber varios mapeos; el ORDER BY lo hace determinista (si no, LIMIT 1 devolvía una
@@ -625,19 +617,20 @@ interface DatabaseAccessor {
         return songs.filter { it.mediaId !in blacklistedIds }
     }
 
+    @Query("SELECT * FROM SongPlaylistMap WHERE playlistId = :playlistId ORDER BY position")
+    fun songPlaylistMaps(playlistId: Long): List<SongPlaylistMap>
+
+    /** Primera posición libre al final de la playlist. No es el número de canciones: puede haber huecos. */
+    @Query("SELECT COALESCE(MAX(position) + 1, 0) FROM SongPlaylistMap WHERE playlistId = :playlistId")
+    fun nextPlaylistPosition(playlistId: Long): Int
+
+    @Update
+    fun updateSongPlaylistMaps(songPlaylistMaps: List<SongPlaylistMap>)
+
+    /** Mueve una canción por su índice en pantalla, no por la `position` guardada, que puede tener huecos. */
     @Transaction
-    @Query(
-        """
-        UPDATE SongPlaylistMap SET position =
-          CASE
-            WHEN position < :fromPosition THEN position + 1
-            WHEN position > :fromPosition THEN position - 1
-            ELSE :toPosition
-          END
-        WHERE playlistId = :playlistId AND position BETWEEN MIN(:fromPosition,:toPosition) and MAX(:fromPosition,:toPosition)
-        """
-    )
-    fun move(playlistId: Long, fromPosition: Int, toPosition: Int)
+    fun move(playlistId: Long, fromIndex: Int, toIndex: Int) =
+        updateSongPlaylistMaps(songPlaylistMaps(playlistId).moved(fromIndex, toIndex))
 
     @Query("DELETE FROM SongPlaylistMap WHERE playlistId = :id")
     fun clearPlaylist(id: Long)
@@ -645,9 +638,20 @@ interface DatabaseAccessor {
     @Query("DELETE FROM SongAlbumMap WHERE albumId = :id")
     fun clearAlbum(id: String)
 
-    /** Ids de temas cuyo id empieza por [prefix] (para podar la biblioteca local tras un escaneo). */
-    @Query("SELECT id FROM Song WHERE id LIKE :prefix")
-    fun songIdsLike(prefix: String): List<String>
+    /**
+     * Ids de temas locales que se pueden podar tras un escaneo. Se excluye lo que el usuario perdería sin
+     * remedio: borrar el `Song` arrastra en cascada su sitio en las playlists y su historial.
+     */
+    @Query(
+        """
+        SELECT id FROM Song
+        WHERE id LIKE '$LOCAL_KEY_PREFIX%'
+        AND likedAt IS NULL
+        AND id NOT IN (SELECT songId FROM SongPlaylistMap)
+        AND id NOT IN (SELECT songId FROM Event)
+        """
+    )
+    fun prunableLocalSongIds(): List<String>
 
     @Query("DELETE FROM Song WHERE id = :id")
     fun deleteSongById(id: String)
@@ -1282,10 +1286,6 @@ object Converters {
     @TypeConverter
     fun stringToUrl(string: String) = Url(string)
 }
-
-@Suppress("UnusedReceiverParameter")
-val DatabaseAccessor.internal: RoomDatabase
-    get() = DatabaseDependency.instance
 
 fun query(block: () -> Unit) = DatabaseDependency.instance.queryExecutor.execute(block)
 

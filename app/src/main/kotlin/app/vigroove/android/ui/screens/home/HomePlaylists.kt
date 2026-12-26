@@ -286,7 +286,7 @@ fun HomePlaylists(
                 ?.filter { it.value?.isNotEmpty() == true }
                 ?.forEach { (session, playlists) ->
                     item(
-                        key = "piped-header-${session.username}",
+                        key = "piped-header-${session.id}",
                         contentType = 0,
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
@@ -294,10 +294,10 @@ fun HomePlaylists(
                         SettingsEntryGroupText(title = session.username)
                     }
 
-                    playlists?.let {
+                    playlists?.let { sessionPlaylists ->
                         items(
-                            items = playlists,
-                            key = { "piped-${session.username}-${it.id}" }
+                            items = sessionPlaylists,
+                            key = { "piped-${session.id}-${it.id}" }
                         ) { playlist ->
                             PlaylistItem(
                                 name = playlist.name,

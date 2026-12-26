@@ -100,6 +100,7 @@ fun StationMenu(
             text = stringResource(R.string.play),
             onClick = {
                 onDismiss()
+                binder?.stopRadio()
                 binder?.player?.forcePlay(station.asMediaItem())
             }
         )

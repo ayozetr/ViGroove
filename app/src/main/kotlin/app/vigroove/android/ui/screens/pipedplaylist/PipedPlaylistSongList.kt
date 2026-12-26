@@ -110,7 +110,7 @@ fun PipedPlaylistSongList(
                         else Header(title = playlist?.name ?: stringResource(R.string.unknown)) {
                             SecondaryTextButton(
                                 text = stringResource(R.string.enqueue),
-                                enabled = playlist?.videos?.isNotEmpty() == true,
+                                enabled = !mediaItems.isNullOrEmpty(),
                                 onClick = {
                                     mediaItems?.let { binder?.player?.enqueue(it) }
                                 }
@@ -125,31 +125,27 @@ fun PipedPlaylistSongList(
                     }
                 }
 
-                itemsIndexed(items = playlist?.videos ?: emptyList()) { index, song ->
-                    song.asMediaItem?.let { mediaItem ->
-                        SongItem(
-                            song = mediaItem,
-                            thumbnailSize = Dimensions.thumbnails.song,
-                            modifier = Modifier.combinedClickable(
-                                onLongClick = {
-                                    menuState.display {
-                                        NonQueuedMediaItemMenu(
-                                            onDismiss = menuState::hide,
-                                            mediaItem = mediaItem
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    playlist?.videos?.mapNotNull(Playlist.Video::asMediaItem)
-                                        ?.let { mediaItems ->
-                                            binder?.stopRadio()
-                                            binder?.player?.forcePlayAtIndex(mediaItems, index)
-                                        }
+                // Sobre la lista ya filtrada: el índice tiene que ser el mismo que se manda a reproducir.
+                itemsIndexed(items = mediaItems.orEmpty()) { index, mediaItem ->
+                    SongItem(
+                        song = mediaItem,
+                        thumbnailSize = Dimensions.thumbnails.song,
+                        modifier = Modifier.combinedClickable(
+                            onLongClick = {
+                                menuState.display {
+                                    NonQueuedMediaItemMenu(
+                                        onDismiss = menuState::hide,
+                                        mediaItem = mediaItem
+                                    )
                                 }
-                            ),
-                            isPlaying = playing && currentMediaId == song.id
-                        )
-                    }
+                            },
+                            onClick = {
+                                binder?.stopRadio()
+                                binder?.player?.forcePlayAtIndex(mediaItems.orEmpty(), index)
+                            }
+                        ),
+                        isPlaying = playing && currentMediaId == mediaItem.mediaId
+                    )
                 }
 
                 if (playlist == null) item(key = "loading") {
@@ -165,12 +161,10 @@ fun PipedPlaylistSongList(
                 lazyListState = lazyListState,
                 icon = R.drawable.shuffle,
                 onClick = {
-                    playlist?.videos?.let { songs ->
+                    mediaItems?.let { songs ->
                         if (songs.isNotEmpty()) {
                             binder?.stopRadio()
-                            binder?.player?.forcePlayFromBeginning(
-                                songs.shuffled().mapNotNull(Playlist.Video::asMediaItem)
-                            )
+                            binder?.player?.forcePlayFromBeginning(songs.shuffled())
                         }
                     }
                 }

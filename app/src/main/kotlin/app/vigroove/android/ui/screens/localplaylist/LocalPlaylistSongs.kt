@@ -284,7 +284,6 @@ fun LocalPlaylistSongs(
                                     menuState.display {
                                         InPlaylistMediaItemMenu(
                                             playlistId = playlist.id,
-                                            positionInPlaylist = index,
                                             song = song,
                                             onDismiss = menuState::hide
                                         )
@@ -341,22 +340,26 @@ private suspend fun sync(
 ) = runCatching {
     Innertube.playlistPage(
         BrowseBody(browseId = browseId)
-    )?.completed()?.getOrNull()?.let { remotePlaylist ->
+    )?.completed()?.getOrNull()?.songsPage?.let { songsPage ->
+        // Sincronizar REEMPLAZA la playlist: con una lista vacía o a medias se perdería lo que ya había.
+        if (songsPage.continuation != null || songsPage.items.isNullOrEmpty()) return@let
+
         transaction {
             Database.clearPlaylist(playlist.id)
 
-            remotePlaylist.songsPage
-                ?.items
-                ?.map { it.asMediaItem }
-                ?.onEach { Database.insert(it) }
-                ?.mapIndexed { position, mediaItem ->
+            songsPage.items
+                .orEmpty()
+                .map { it.asMediaItem }
+                .distinctBy { it.mediaId }
+                .onEach { Database.insert(it) }
+                .mapIndexed { position, mediaItem ->
                     SongPlaylistMap(
                         songId = mediaItem.mediaId,
                         playlistId = playlist.id,
                         position = position
                     )
                 }
-                ?.let(Database::insertSongPlaylistMaps)
+                .let(Database::insertSongPlaylistMaps)
         }
     }
 }.onFailure {

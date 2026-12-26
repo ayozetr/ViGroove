@@ -33,7 +33,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.vigroove.android.Database
-import app.vigroove.android.DatabaseDependency
 import app.vigroove.android.Dependencies
 import app.vigroove.android.LocalPlayerServiceBinder
 import app.vigroove.android.R
@@ -323,7 +322,6 @@ fun OtherSettings() {
                                 stopService(intent<PrecacheService>())
                             }
                             binder?.restartForegroundOrStop()
-                            DatabaseDependency.reload()
                             reloading = false
                         }
                     },

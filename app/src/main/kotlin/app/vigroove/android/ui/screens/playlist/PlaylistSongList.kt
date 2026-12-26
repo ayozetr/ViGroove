@@ -92,6 +92,7 @@ fun PlaylistSongList(
                     shouldDedup = shouldDedup
                 )
                 ?.getOrNull()
+                ?: playlistPage
         }
     }
 
@@ -114,6 +115,7 @@ fun PlaylistSongList(
 
                     playlistPage?.songsPage?.items
                         ?.map(Innertube.SongItem::asMediaItem)
+                        ?.distinctBy { it.mediaId }
                         ?.onEach(Database::insert)
                         ?.mapIndexed { index, mediaItem ->
                             SongPlaylistMap(

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import app.vigroove.android.Database
 import app.vigroove.android.R
 import app.vigroove.android.models.Song
+import app.vigroove.android.preferences.DataPreferences
 import app.vigroove.android.preferences.OrderPreferences
 import app.vigroove.android.service.LOCAL_KEY_PREFIX
 import app.vigroove.android.transaction
@@ -37,23 +38,23 @@ import app.vigroove.android.ui.screens.Route
 import app.vigroove.android.utils.AudioMediaCursor
 import app.vigroove.android.utils.hasPermission
 import app.vigroove.android.utils.medium
+import app.vigroove.android.utils.mountedVolumes
+import app.vigroove.android.utils.staleLocalSongs
 import app.vigroove.core.data.VoiceNotes
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.isAtLeastAndroid13
 import app.vigroove.core.ui.utils.isCompositionLaunched
-import kotlinx.coroutines.CoroutineName
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -77,7 +78,11 @@ fun HomeLocalSongs(onSearchClick: () -> Unit) = with(OrderPreferences) {
     )
 
     LaunchedEffect(hasPermission) {
-        if (hasPermission) context.musicFilesAsFlow().collect()
+        if (hasPermission) context.applicationContext
+            .musicFilesAsFlow()
+            // El permiso se puede revocar con la pestaña abierta, y entonces la consulta lanza.
+            .catch { it.printStackTrace() }
+            .collect()
     }
 
     if (hasPermission) HomeSongs(
@@ -122,8 +127,11 @@ fun HomeLocalSongs(onSearchClick: () -> Unit) = with(OrderPreferences) {
     }
 }
 
-private val mediaScope = CoroutineScope(Dispatchers.IO + CoroutineName("MediaStore worker"))
-fun Context.musicFilesAsFlow(): StateFlow<List<Song>> = flow {
+/**
+ * Escanea MediaStore y vuelca lo que encuentra en la BD mientras alguien la recoja: al salir de la pestaña se
+ * para, en vez de quedarse sondeando con la actividad retenida.
+ */
+private fun Context.musicFilesAsFlow(): Flow<List<Song>> = flow {
     var version: String? = null
 
     while (currentCoroutineContext().isActive) {
@@ -160,9 +168,9 @@ fun Context.musicFilesAsFlow(): StateFlow<List<Song>> = flow {
 }.distinctUntilChanged()
     .onEach { songs ->
         transaction { songs.forEach(Database::insert) }
-        pruneStaleLocalSongs(songs)
+        pruneStaleLocalSongs(songs, mounted = mountedVolumes)
     }
-    .stateIn(mediaScope, SharingStarted.Eagerly, listOf())
+    .flowOn(Dispatchers.IO)
 
 /**
  * Borra de la BD los temas locales que MediaStore ya no devuelve.
@@ -171,18 +179,21 @@ fun Context.musicFilesAsFlow(): StateFlow<List<Song>> = flow {
  * las notas de voz ya indexadas seguirían en la pestaña Local aunque ahora se filtren al leer — y lo mismo
  * pasaba con cualquier fichero borrado del teléfono.
  *
- * **Con una lista vacía no se borra nada.** MediaStore devuelve vacío en situaciones perfectamente normales
- * (permiso recién revocado, almacenamiento aún montándose al arrancar), y sin esta guarda eso se llevaría
- * por delante la biblioteca local entera.
+ * Se conservan los que tengan "me gusta", playlist o historial (ver `prunableLocalSongIds`) y no se borra
+ * nada si falta un volumen (ver [staleLocalSongs]).
  */
-private fun pruneStaleLocalSongs(songs: List<Song>) {
-    if (songs.isEmpty()) return
-    val keep = songs.mapTo(HashSet()) { it.id }
-    runCatching {
-        transaction {
-            Database.songIdsLike("$LOCAL_KEY_PREFIX%")
-                .filter { it !in keep }
-                .forEach(Database::deleteSongById)
+private fun pruneStaleLocalSongs(songs: List<Song>, mounted: Set<String>) {
+    val known = DataPreferences.knownMediaVolumes
+    if (songs.isNotEmpty() && !known.containsAll(mounted)) DataPreferences.knownMediaVolumes = known + mounted
+
+    transaction {
+        runCatching {
+            staleLocalSongs(
+                candidates = Database.prunableLocalSongIds(),
+                found = songs.mapTo(HashSet()) { it.id },
+                known = known,
+                mounted = mounted
+            ).forEach(Database::deleteSongById)
         }
     }
 }

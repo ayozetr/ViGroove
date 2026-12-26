@@ -1,6 +1,7 @@
 package app.vigroove.android.ui.screens.searchresult
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,9 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -26,6 +29,7 @@ import app.vigroove.android.LocalPlayerAwareWindowInsets
 import app.vigroove.android.R
 import app.vigroove.android.ui.components.ShimmerHost
 import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
+import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.utils.center
 import app.vigroove.android.utils.secondary
 import app.vigroove.compose.persist.persist
@@ -77,6 +81,7 @@ inline fun <T : Innertube.Item> ItemsPage(
     val updatedProvider by rememberUpdatedState(provider)
     val lazyListState = rememberLazyListState()
     var itemsPage by persist<Innertube.ItemsPage<T>?>(tag)
+    var hasFailed by remember(tag) { mutableStateOf(false) }
 
     val shouldLoad by remember {
         derivedStateOf {
@@ -88,15 +93,21 @@ inline fun <T : Innertube.Item> ItemsPage(
         if (!shouldLoad) return@LaunchedEffect
         val provideItems = updatedProvider ?: return@LaunchedEffect
 
-        withContext(Dispatchers.IO) {
+        val result = withContext(Dispatchers.IO) {
             provideItems(itemsPage?.continuation)
-        }?.onSuccess {
-            if (it == null) {
-                if (itemsPage == null) itemsPage = Innertube.ItemsPage(null, null)
-            } else itemsPage += it
-        }?.onFailure {
-            itemsPage = itemsPage?.copy(continuation = null)
-        }?.exceptionOrNull()?.printStackTrace()
+        }
+
+        if (result?.isSuccess == true) {
+            val page = result.getOrNull()
+
+            if (page != null) itemsPage += page
+            else if (itemsPage == null) itemsPage = Innertube.ItemsPage(null, null)
+        } else {
+            result?.exceptionOrNull()?.printStackTrace()
+            // Sin nada cargado se ofrece reintentar; con algo ya en pantalla, la lista se queda ahí.
+            if (itemsPage == null) hasFailed = true
+            else itemsPage = itemsPage?.copy(continuation = null)
+        }
     }
 
     Box(modifier = modifier) {
@@ -130,7 +141,24 @@ inline fun <T : Innertube.Item> ItemsPage(
                 )
             }
 
-            if (!(itemsPage != null && itemsPage?.continuation == null)) item(key = "loading") {
+            if (hasFailed) item(key = "error") {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 32.dp)
+                        .fillMaxWidth()
+                ) {
+                    BasicText(
+                        text = stringResource(R.string.error_message),
+                        style = typography.xs.secondary.center
+                    )
+                    SecondaryTextButton(
+                        text = stringResource(R.string.retry),
+                        onClick = { hasFailed = false },
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                }
+            } else if (!(itemsPage != null && itemsPage?.continuation == null)) item(key = "loading") {
                 val isFirstLoad = itemsPage?.items.isNullOrEmpty()
 
                 ShimmerHost(

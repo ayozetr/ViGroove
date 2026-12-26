@@ -51,7 +51,7 @@ import app.vigroove.compose.persist.persistList
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.providers.piped.Piped
 import app.vigroove.providers.piped.models.Instance
-import io.ktor.http.Url
+import app.vigroove.providers.piped.pipedInstanceUrl
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 
@@ -198,14 +198,12 @@ fun SyncSettings(
                         enabled = (customInstance?.isNotBlank() == true || selectedInstance != null) &&
                             username.isNotBlank() && password.isNotBlank(),
                         onClick = {
-                            @Suppress("Wrapping") // thank you ktlint
-                            (customInstance?.let {
-                                runCatching {
-                                    Url(it)
-                                }.getOrNull() ?: runCatching {
-                                    Url("https://$it")
-                                }.getOrNull()
-                            } ?: selectedInstance?.let { instances[it].apiBaseUrl })?.let { url ->
+                            val instance = customInstance
+                                ?: selectedInstance?.let { instances[it].apiBaseUrl.toString() }
+                            val url = instance?.let(::pipedInstanceUrl)
+
+                            if (url == null) hasError = true
+                            else {
                                 coroutineScope.launch {
                                     isLoading = true
                                     val session = Piped.login(

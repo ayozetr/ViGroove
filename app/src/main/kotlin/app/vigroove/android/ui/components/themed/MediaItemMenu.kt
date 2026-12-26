@@ -79,6 +79,7 @@ import app.vigroove.android.utils.semiBold
 import app.vigroove.android.utils.toast
 import app.vigroove.core.data.enums.PlaylistSortBy
 import app.vigroove.core.data.enums.SortOrder
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.favoritesIcon
@@ -130,17 +131,14 @@ fun InHistoryMediaItemMenu(
 fun InPlaylistMediaItemMenu(
     onDismiss: () -> Unit,
     playlistId: Long,
-    positionInPlaylist: Int,
     song: Song,
     modifier: Modifier = Modifier
 ) = NonQueuedMediaItemMenu(
     mediaItem = song.asMediaItem,
     onDismiss = onDismiss,
     onRemoveFromPlaylist = {
-        transaction {
-            Database.move(playlistId, positionInPlaylist, Int.MAX_VALUE)
-            Database.delete(SongPlaylistMap(song.id, playlistId, Int.MAX_VALUE))
-        }
+        // Se borra por clave primaria, así que la posición da igual.
+        query { Database.delete(SongPlaylistMap(song.id, playlistId, position = 0)) }
     },
     modifier = modifier
 )
@@ -222,14 +220,16 @@ fun BaseMediaItemMenu(
         onStartRadio = onStartRadio,
         onPlayNext = onPlayNext,
         onEnqueue = onEnqueue,
-        onAddToPlaylist = { playlist, position ->
+        onAddToPlaylist = { playlist ->
             transaction {
+                val playlistId = Database.insert(playlist).takeIf { it != -1L } ?: playlist.id
+
                 Database.insert(mediaItem)
                 Database.insert(
                     SongPlaylistMap(
                         songId = mediaItem.mediaId,
-                        playlistId = Database.insert(playlist).takeIf { it != -1L } ?: playlist.id,
-                        position = position
+                        playlistId = playlistId,
+                        position = Database.nextPlaylistPosition(playlistId)
                     )
                 )
             }
@@ -272,7 +272,7 @@ fun MediaItemMenu(
     onHideFromDatabase: (() -> Unit)? = null,
     onRemoveFromQueue: (() -> Unit)? = null,
     onRemoveFromPlaylist: (() -> Unit)? = null,
-    onAddToPlaylist: ((Playlist, Int) -> Unit)? = null,
+    onAddToPlaylist: ((Playlist) -> Unit)? = null,
     onGoToAlbum: ((String) -> Unit)? = null,
     onGoToArtist: ((String) -> Unit)? = null,
     onRemoveFromQuickPicks: (() -> Unit)? = null,
@@ -286,6 +286,9 @@ fun MediaItemMenu(
     val context = LocalContext.current
 
     val isLocal by remember { derivedStateOf { mediaItem.isLocal } }
+    // Una emisora no es una canción: ni está en la base de datos ni su id existe en YouTube.
+    val isRadio = mediaItem.mediaId.isRadio()
+    val isOnYouTube = !isLocal && !isRadio
 
     var isViewingPlaylists by remember { mutableStateOf(false) }
     var height by remember { mutableStateOf(0.dp) }
@@ -356,7 +359,7 @@ fun MediaItemMenu(
                 onDismiss = { isCreatingNewPlaylist = false },
                 onAccept = { text ->
                     onDismiss()
-                    onAddToPlaylist(Playlist(name = text), 0)
+                    onAddToPlaylist(Playlist(name = text))
                 }
             )
 
@@ -398,7 +401,7 @@ fun MediaItemMenu(
                             ),
                             onClick = {
                                 onDismiss()
-                                onAddToPlaylist(playlistPreview.playlist, playlistPreview.songCount)
+                                onAddToPlaylist(playlistPreview.playlist)
                             }
                         )
                     }
@@ -421,7 +424,7 @@ fun MediaItemMenu(
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(
+                    if (!isRadio) IconButton(
                         icon = if (likedAt == null) R.drawable.heart_outline else R.drawable.heart,
                         color = colorPalette.favoritesIcon,
                         onClick = {
@@ -441,7 +444,7 @@ fun MediaItemMenu(
                             .size(18.dp)
                     )
 
-                    if (!isLocal) IconButton(
+                    if (isOnYouTube) IconButton(
                         icon = R.drawable.share_social,
                         color = colorPalette.text,
                         onClick = {
@@ -483,7 +486,7 @@ fun MediaItemMenu(
                 )
             }
 
-            if (!isLocal) onStartRadio?.let {
+            if (isOnYouTube) onStartRadio?.let {
                 MenuEntry(
                     icon = R.drawable.radio,
                     text = stringResource(R.string.start_radio),
@@ -494,7 +497,7 @@ fun MediaItemMenu(
                 )
             }
 
-            onAddToPlaylist?.let {
+            if (!isRadio) onAddToPlaylist?.let {
                 MenuEntry(
                     icon = R.drawable.playlist,
                     text = stringResource(R.string.add_to_playlist),
@@ -695,7 +698,7 @@ fun MediaItemMenu(
                 )
             }
 
-            if (!isLocal) onGoToAlbum?.let {
+            if (isOnYouTube) onGoToAlbum?.let {
                 albumInfo?.let { (albumId) ->
                     MenuEntry(
                         icon = R.drawable.disc,
@@ -708,7 +711,7 @@ fun MediaItemMenu(
                 }
             }
 
-            if (!isLocal) onGoToArtist?.let {
+            if (isOnYouTube) onGoToArtist?.let {
                 artistsInfo?.forEach { (id, name) ->
                     name?.let {
                         MenuEntry(
@@ -723,7 +726,7 @@ fun MediaItemMenu(
                 }
             }
 
-            if (!isLocal) MenuEntry(
+            if (isOnYouTube) MenuEntry(
                 icon = R.drawable.play,
                 text = stringResource(R.string.watch_on_youtube),
                 onClick = {
@@ -734,7 +737,7 @@ fun MediaItemMenu(
             )
 
             val errorMsg = stringResource(R.string.youtube_music_not_installed)
-            if (!isLocal) MenuEntry(
+            if (isOnYouTube) MenuEntry(
                 icon = R.drawable.musical_notes,
                 text = stringResource(R.string.open_in_youtube_music),
                 onClick = {
@@ -746,7 +749,7 @@ fun MediaItemMenu(
                 }
             )
 
-            if (!isLocal && !isCached(mediaItem.mediaId)) MenuEntry(
+            if (isOnYouTube && !isCached(mediaItem.mediaId)) MenuEntry(
                 icon = R.drawable.download,
                 text = stringResource(R.string.pre_cache),
                 onClick = {
@@ -760,7 +763,7 @@ fun MediaItemMenu(
                 }
             )
 
-            if (!mediaItem.isLocal) AnimatedContent(
+            if (isOnYouTube) AnimatedContent(
                 targetState = isBlacklisted,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = ""

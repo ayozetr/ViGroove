@@ -161,10 +161,19 @@ fun Uri?.thumbnail(size: Int) = toString().thumbnail(size)?.toUri()
 
 fun formatAsDuration(millis: Long) = DateUtils.formatElapsedTime(millis / 1000).removePrefix("0")
 
+/**
+ * Descarga las páginas que falten y las junta en una sola.
+ *
+ * Si alguna falla se devuelve lo que haya, pero con su `continuation` puesta: es la señal de que la lista
+ * está **a medias**, y quien vaya a guardarla no debe tomarla por completa.
+ */
 @Suppress("LoopWithTooManyJumpStatements")
 suspend fun Result<Innertube.PlaylistOrAlbumPage>.completed(
     maxDepth: Int = Int.MAX_VALUE,
-    shouldDedup: Boolean = false
+    shouldDedup: Boolean = false,
+    fetchPage: suspend (continuation: String) -> Result<Innertube.ItemsPage<Innertube.SongItem>?>? = {
+        Innertube.playlistPage(body = ContinuationBody(continuation = it))
+    }
 ) = runCatching {
     val page = getOrThrow()
     val songs = page.songsPage?.items.orEmpty().toMutableList()
@@ -176,24 +185,28 @@ suspend fun Result<Innertube.PlaylistOrAlbumPage>.completed(
 
     val context = currentCoroutineContext()
 
-    while (continuation != null && depth++ < maxDepth && context.isActive) {
-        val newSongs = Innertube
-            .playlistPage(
-                body = ContinuationBody(continuation = continuation)
-            )
-            ?.getOrNull()
-            ?.takeUnless { it.items.isNullOrEmpty() } ?: break
+    var incomplete = false
 
-        if (shouldDedup && newSongs.items?.any { it in songs } != false) break
+    while (continuation != null && depth++ < maxDepth) {
+        val newSongs = if (context.isActive) fetchPage(continuation)?.getOrNull() else null
+        val items = newSongs?.items
 
-        newSongs.items?.let { songs += it }
+        if (items.isNullOrEmpty()) {
+            // Una última página vacía y sin continuación es un final normal; lo demás, un corte.
+            incomplete = items == null || newSongs.continuation != null
+            break
+        }
+
+        if (shouldDedup && items.any { it in songs }) break
+
+        songs += items
         continuation = newSongs.continuation
     }
 
     page.copy(
         songsPage = Innertube.ItemsPage(
             items = songs,
-            continuation = null
+            continuation = continuation.takeIf { incomplete }
         )
     )
 }.also { it.exceptionOrNull()?.printStackTrace() }

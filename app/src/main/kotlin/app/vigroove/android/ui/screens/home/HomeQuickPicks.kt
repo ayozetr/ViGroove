@@ -140,8 +140,10 @@ fun QuickPicks(
                         return
                     }
                     // Un fallo de red sí es un error que enseñar; una respuesta vacía, no. Se guarda para
-                    // que al agotar los intentos se vea el mensaje en vez del esqueleto eterno.
-                    if (result?.exceptionOrNull() != null) relatedPageResult = result
+                    // que al agotar los intentos se vea el mensaje en vez del esqueleto eterno. Si ya hay
+                    // contenido en pantalla (la caché), se queda: vale más que un error.
+                    if (result?.exceptionOrNull() != null && relatedPageResult?.getOrNull() == null)
+                        relatedPageResult = result
                     delay(RETRY_DELAY_MS * (retry + 1))
                 }
                 // Sin nada tras varios intentos: se deja constancia para que la pantalla lo diga.

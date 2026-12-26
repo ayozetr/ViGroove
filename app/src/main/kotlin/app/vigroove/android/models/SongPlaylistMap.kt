@@ -28,3 +28,19 @@ data class SongPlaylistMap(
     @ColumnInfo(index = true) val playlistId: Long,
     val position: Int
 )
+
+/**
+ * Las filas que cambian al llevar la canción del índice [from] al [to], ya con su posición nueva.
+ *
+ * La lista viene ordenada por posición. De paso se renumera entera (0, 1, 2…), así que los huecos que hubiera
+ * —de repetidos ignorados o canciones borradas— desaparecen.
+ */
+internal fun List<SongPlaylistMap>.moved(from: Int, to: Int): List<SongPlaylistMap> {
+    if (from !in indices) return emptyList()
+
+    val current = toSet()
+    return toMutableList()
+        .apply { add(to.coerceIn(indices), removeAt(from)) }
+        .mapIndexed { index, map -> map.copy(position = index) }
+        .filterNot { it in current }
+}

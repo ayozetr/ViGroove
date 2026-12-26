@@ -102,6 +102,12 @@ fun MoodList(
             }
 
             moodResult.items.forEach { item ->
+                // YouTube repite elementos y a veces manda alguno sin id (`key` lanza): como clave de una lista
+                // perezosa, las dos cosas cierran la app.
+                val children = item.items
+                    .filter { child -> runCatching { child.key }.isSuccess }
+                    .distinctBy { it.key }
+
                 item {
                     BasicText(
                         text = item.title.orEmpty(),
@@ -112,7 +118,7 @@ fun MoodList(
                 item {
                     LazyRow {
                         items(
-                            items = item.items,
+                            items = children,
                             key = { it.key }
                         ) { childItem ->
                             if (childItem.key == DEFAULT_BROWSE_ID) return@items

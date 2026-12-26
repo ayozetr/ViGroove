@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,10 +61,12 @@ import app.vigroove.android.service.LoginRequiredException
 import app.vigroove.android.service.PlayableFormatNotFoundException
 import app.vigroove.android.service.RestrictedVideoException
 import app.vigroove.android.service.UnplayableException
+import app.vigroove.android.service.UnreachableSourceException
 import app.vigroove.android.service.VideoIdMismatchException
 import app.vigroove.android.service.isLocal
 import app.vigroove.android.ui.modifiers.onSwipe
 import app.vigroove.android.utils.CoverArt
+import app.vigroove.android.utils.findCause
 import app.vigroove.android.utils.forceSeekToNext
 import app.vigroove.android.utils.forceSeekToPrevious
 import app.vigroove.android.utils.isInPip
@@ -107,6 +110,8 @@ fun Thumbnail(
     val (window, error) = windowState()
 
     val coroutineScope = rememberCoroutineScope()
+    val currentLikedAt by rememberUpdatedState(likedAt)
+    val currentSetLikedAt by rememberUpdatedState(setLikedAt)
     val transitionState = remember { SeekableTransitionState(false) }
     val transition = rememberTransition(transitionState)
     val opacity by transition.animateFloat(label = "") { if (it) 1f else 0f }
@@ -233,7 +238,7 @@ fun Thumbnail(
                             onTap = { onShowLyrics(true) },
                             onLongPress = { onShowStatsForNerds(true) },
                             onDoubleTap = {
-                                if (likedAt == null) setLikedAt(System.currentTimeMillis())
+                                if (currentLikedAt == null) currentSetLikedAt(System.currentTimeMillis())
 
                                 coroutineScope.launch {
                                     val spec = tween<Float>(durationMillis = 500)
@@ -264,7 +269,8 @@ fun Thumbnail(
                 durationProvider = { binder?.player?.duration ?: C.TIME_UNSET },
                 onOpenDialog = onOpenDialog,
                 modifier = Modifier.height(height.px.dp),
-                shouldShowSynchronizedLyrics = shouldShowSynchronizedLyrics,
+                shouldShowSynchronizedLyrics = shouldShowSynchronizedLyrics &&
+                    !currentWindow.mediaItem.mediaId.isRadio(),
                 setShouldShowSynchronizedLyrics = setShouldShowSynchronizedLyrics,
                 showControls = showLyricsControls
             )
@@ -295,37 +301,44 @@ fun Thumbnail(
             PlaybackError(
                 isDisplayed = error != null,
                 messageProvider = {
+                    val responseCode = error?.findCause<InvalidResponseCodeException>()?.responseCode
+
                     if (currentWindow.mediaItem.isLocal) stringResource(R.string.error_local_music_deleted)
-                    else when (error?.cause?.cause) {
-                        is UnresolvedAddressException, is UnknownHostException ->
+                    else when {
+                        error?.findCause<UnresolvedAddressException>() != null ||
+                            error?.findCause<UnknownHostException>() != null ||
+                            error?.findCause<SocketTimeoutException>() != null ||
+                            error?.findCause<UnreachableSourceException>() != null ->
                             stringResource(R.string.error_network)
 
-                        is PlayableFormatNotFoundException -> stringResource(R.string.error_unplayable)
+                        error?.findCause<PlayableFormatNotFoundException>() != null ->
+                            stringResource(R.string.error_unplayable)
 
-                        is UnplayableException -> stringResource(R.string.error_source_deleted)
+                        error?.findCause<UnplayableException>() != null ->
+                            stringResource(R.string.error_source_deleted)
 
-                        is LoginRequiredException, is RestrictedVideoException ->
+                        error?.findCause<LoginRequiredException>() != null ||
+                            error?.findCause<RestrictedVideoException>() != null ->
                             stringResource(R.string.error_server_restrictions)
 
-                        is VideoIdMismatchException -> stringResource(R.string.error_id_mismatch)
+                        error?.findCause<VideoIdMismatchException>() != null ->
+                            stringResource(R.string.error_id_mismatch)
 
                         // Lo que sigue vale para todo, pero se añadió por las radios: su URL la elige el
                         // usuario, así que el fallo casi siempre es de ESE servidor —caído, mudado, o
                         // sirviendo algo que no es audio— y "error desconocido" no deja ni empezar a
                         // mirarlo. Con el código de respuesta delante se sabe si la emisora ya no existe
                         // (404), si te está bloqueando (403) o si es el formato lo que no encaja.
-                        is InvalidResponseCodeException -> stringResource(
-                            R.string.format_error_response_code,
-                            (error.cause?.cause as InvalidResponseCodeException).responseCode
-                        )
+                        responseCode != null ->
+                            stringResource(R.string.format_error_response_code, responseCode)
 
-                        is UnrecognizedInputFormatException, is ParserException ->
+                        error?.findCause<UnrecognizedInputFormatException>() != null ||
+                            error?.findCause<ParserException>() != null ->
                             stringResource(R.string.error_unsupported_stream)
 
-                        is SocketTimeoutException -> stringResource(R.string.error_network)
-
                         else -> {
-                            val detail = error?.cause?.cause ?: error?.cause
+                            // La causa del fondo es la que dice qué ha pasado; las de encima solo envuelven.
+                            val detail = generateSequence(error?.cause) { it.cause }.lastOrNull()
                             if (detail == null) stringResource(R.string.error_unknown_playback)
                             else stringResource(
                                 R.string.format_error_detail,

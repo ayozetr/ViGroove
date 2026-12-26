@@ -140,7 +140,23 @@ fun HomeDiscovery(
             )
 
             discoverPage?.getOrNull()?.let { page ->
-                if (page.moods.isNotEmpty()) {
+                // YouTube repite elementos y a veces manda alguno sin id: como clave de una lista perezosa,
+                // las dos cosas cierran la app.
+                val moods = remember(page) {
+                    page.moods.sortedBy { it.title }.distinctBy { it.endpoint.params ?: it.title }
+                }
+                val newReleaseAlbums = remember(page) {
+                    page.newReleaseAlbums
+                        .filter { it.info?.endpoint?.browseId != null }
+                        .distinctBy { it.key }
+                }
+                val trendingSongs = remember(page) {
+                    page.trending.songs
+                        .filter { it.info?.endpoint?.videoId != null }
+                        .distinctBy { it.key }
+                }
+
+                if (moods.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -176,7 +192,7 @@ fun HomeDiscovery(
                             .height((4 * (64 + 4)).dp)
                     ) {
                         items(
-                            items = page.moods.sortedBy { it.title },
+                            items = moods,
                             key = { it.endpoint.params ?: it.title }
                         ) {
                             MoodItem(
@@ -190,7 +206,7 @@ fun HomeDiscovery(
                     }
                 }
 
-                if (page.newReleaseAlbums.isNotEmpty()) {
+                if (newReleaseAlbums.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +233,7 @@ fun HomeDiscovery(
                     }
 
                     LazyRow(contentPadding = endPaddingValues) {
-                        items(items = page.newReleaseAlbums, key = { it.key }) {
+                        items(items = newReleaseAlbums, key = { it.key }) {
                             AlbumItem(
                                 album = it,
                                 thumbnailSize = Dimensions.thumbnails.album,
@@ -228,7 +244,7 @@ fun HomeDiscovery(
                     }
                 }
 
-                if (page.trending.songs.isNotEmpty()) {
+                if (trendingSongs.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -276,7 +292,7 @@ fun HomeDiscovery(
                             .height((Dimensions.thumbnails.song + Dimensions.items.verticalPadding * 2) * 4)
                     ) {
                         items(
-                            items = page.trending.songs,
+                            items = trendingSongs,
                             key = Innertube.SongItem::key
                         ) { song ->
                             SongItem(

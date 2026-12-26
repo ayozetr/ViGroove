@@ -82,14 +82,17 @@ fun AlbumScreen(browseId: String) {
                 album = currentAlbum
                 songs = currentSongs.toImmutableList()
 
-                withContext(Dispatchers.IO) {
+                // Lo que se guarda abajo vuelve a emitir aquí: sin esto se pediría la página en bucle.
+                if (albumPage == null) withContext(Dispatchers.IO) {
                     Innertube.albumPage(BrowseBody(browseId = browseId))
                         ?.completed()
                         ?.onSuccess { newAlbumPage ->
                             albumPage = newAlbumPage
 
                             transaction {
-                                Database.clearAlbum(browseId)
+                                val songsPage = newAlbumPage.songsPage
+                                if (!songsPage?.items.isNullOrEmpty() && songsPage.continuation == null)
+                                    Database.clearAlbum(browseId)
 
                                 Database.upsert(
                                     album = Album(
@@ -102,7 +105,7 @@ fun AlbumScreen(browseId: String) {
                                             ?.joinToString("") { it.name.orEmpty() },
                                         shareUrl = newAlbumPage.url,
                                         timestamp = System.currentTimeMillis(),
-                                        bookmarkedAt = album?.bookmarkedAt,
+                                        bookmarkedAt = Database.albumBookmarkedAt(browseId),
                                         otherInfo = newAlbumPage.otherInfo
                                     ),
                                     songAlbumMaps = newAlbumPage

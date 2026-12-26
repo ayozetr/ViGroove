@@ -103,6 +103,7 @@ import app.vigroove.compose.reordering.draggedItem
 import app.vigroove.compose.reordering.rememberReorderingState
 import app.vigroove.core.data.enums.PlaylistSortBy
 import app.vigroove.core.data.enums.SortOrder
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.onOverlay
@@ -486,23 +487,28 @@ fun Queue(
                     modifier = Modifier
                         .clip(16.dp.roundedShape)
                         .clickable {
-                            fun addToPlaylist(playlist: Playlist, index: Int) = transaction {
+                            fun addToPlaylist(playlist: Playlist) = transaction {
                                 val playlistId = Database
                                     .insert(playlist)
                                     .takeIf { it != -1L } ?: playlist.id
 
-                                windows.forEachIndexed { i, window ->
-                                    val mediaItem = window.mediaItem
+                                val start = Database.nextPlaylistPosition(playlistId)
 
-                                    Database.insert(mediaItem)
-                                    Database.insert(
-                                        SongPlaylistMap(
-                                            songId = mediaItem.mediaId,
-                                            playlistId = playlistId,
-                                            position = index + i
+                                // Las emisoras no están en `Song`: meterlas aquí rompería la clave foránea.
+                                windows
+                                    .map { it.mediaItem }
+                                    .filterNot { it.mediaId.isRadio() }
+                                    .distinctBy { it.mediaId }
+                                    .forEachIndexed { i, mediaItem ->
+                                        Database.insert(mediaItem)
+                                        Database.insert(
+                                            SongPlaylistMap(
+                                                songId = mediaItem.mediaId,
+                                                playlistId = playlistId,
+                                                position = start + i
+                                            )
                                         )
-                                    )
-                                }
+                                    }
                             }
 
                             menuState.display {
@@ -522,7 +528,7 @@ fun Queue(
                                     onDismiss = { isCreatingNewPlaylist = false },
                                     onAccept = { text ->
                                         menuState.hide()
-                                        addToPlaylist(Playlist(name = text), 0)
+                                        addToPlaylist(Playlist(name = text))
                                     }
                                 )
 
@@ -566,10 +572,7 @@ fun Queue(
                                             ),
                                             onClick = {
                                                 menuState.hide()
-                                                addToPlaylist(
-                                                    playlistPreview.playlist,
-                                                    playlistPreview.songCount
-                                                )
+                                                addToPlaylist(playlistPreview.playlist)
                                             }
                                         )
                                     }

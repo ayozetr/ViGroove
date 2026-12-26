@@ -1,7 +1,7 @@
 package app.vigroove.android.ui.screens.settings
 
-import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,25 +15,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.vigroove.android.Database
+import app.vigroove.android.DatabaseDependency
 import app.vigroove.android.R
-import app.vigroove.android.internal
 import app.vigroove.android.preferences.DataPreferences
 import app.vigroove.android.query
 import app.vigroove.android.service.PlayerService
 import app.vigroove.android.sync.HistorySync
 import app.vigroove.android.transaction
 import app.vigroove.android.ui.screens.Route
-import app.vigroove.android.utils.intent
+import app.vigroove.android.utils.restoreDatabase
 import app.vigroove.android.utils.toast
 import kotlinx.coroutines.flow.distinctUntilChanged
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.system.exitProcess
 
-@SuppressLint("RestrictedApi")
 @Route
 @Composable
 fun DatabaseSettings() = with(DataPreferences) {
@@ -45,16 +42,23 @@ fun DatabaseSettings() = with(DataPreferences) {
     val blacklistLength by remember { Database.blacklistLength().distinctUntilChanged() }
         .collectAsState(initial = 0)
 
+    fun toastError() = Handler(Looper.getMainLooper()).post { context.toast(R.string.error_message) }
+
     val backupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(mimeType = "application/vnd.sqlite3")
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
 
         query {
-            Database.checkpoint()
+            runCatching {
+                Database.checkpoint()
 
-            context.applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
-                FileInputStream(Database.internal.path).use { input -> input.copyTo(output) }
+                checkNotNull(context.applicationContext.contentResolver.openOutputStream(uri)).use { output ->
+                    context.getDatabasePath(DatabaseDependency.NAME).inputStream().use { it.copyTo(output) }
+                }
+            }.onFailure {
+                it.printStackTrace()
+                toastError()
             }
         }
     }
@@ -65,21 +69,17 @@ fun DatabaseSettings() = with(DataPreferences) {
         if (uri == null) return@rememberLauncherForActivityResult
 
         query {
-            Database.checkpoint()
-            Database.internal.close()
-
-            with(context) {
-                applicationContext.contentResolver.openInputStream(uri)
-                    ?.use { inputStream ->
-                        FileOutputStream(Database.internal.path).use { outputStream ->
-                            inputStream.copyTo(outputStream)
-                        }
-                    }
-
-                stopService(intent<PlayerService>())
+            runCatching {
+                checkNotNull(context.applicationContext.contentResolver.openInputStream(uri)).use {
+                    context.applicationContext.restoreDatabase(it)
+                }
+            }.onSuccess {
+                context.stopService(Intent(context, PlayerService::class.java))
+                exitProcess(0)
+            }.onFailure {
+                it.printStackTrace()
+                toastError()
             }
-
-            exitProcess(0)
         }
     }
 
@@ -94,9 +94,12 @@ fun DatabaseSettings() = with(DataPreferences) {
             // runCatching: un fallo de IO (almacenamiento lleno, stream cerrado) no debe subir sin capturar
             // por el executor de queries y tumbar la app.
             runCatching {
-                context.applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
+                checkNotNull(context.applicationContext.contentResolver.openOutputStream(uri)).use { output ->
                     HistorySync.export(output)
                 }
+            }.onFailure {
+                it.printStackTrace()
+                toastError()
             }
         }
     }
