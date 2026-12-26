@@ -70,3 +70,12 @@ object YtDlp {
             .map { File(it, binaryName) }
             .firstOrNull { it.isFile && it.canExecute() }
 }
+
+/**
+ * Mata el proceso **y sus hijos**. En Windows yt-dlp es un `.cmd`: matar solo el proceso lanzado se lleva a
+ * `cmd.exe` y deja vivo el `python.exe` que hace el trabajo, con el fichero de la descarga abierto.
+ */
+internal fun Process.killTree() {
+    runCatching { descendants().forEach { it.destroyForcibly() } }
+    destroyForcibly()
+}

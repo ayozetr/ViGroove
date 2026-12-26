@@ -40,6 +40,7 @@ import app.vigroove.providers.lrclib.LrcLib
 import app.vigroove.providers.lrclib.LrcParser
 import app.vigroove.providers.lrclib.toLrcFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -54,7 +55,11 @@ private sealed interface LyricsState {
     data object NotFound : LyricsState
 
     /** Se guardan LAS DOS versiones (cualquiera puede faltar) para poder alternar entre ellas. */
-    data class Loaded(val synced: String?, val plain: String?) : LyricsState
+    data class Loaded(
+        val synced: String?,
+        val plain: String?,
+        val fromFile: Boolean = false
+    ) : LyricsState
 }
 
 /**
@@ -65,13 +70,38 @@ data class LyricsControl(
     val songId: String,
     val artist: String,
     val title: String,
-    val hasSynced: Boolean,
-    val hasPlain: Boolean,
-    val currentText: String?,
+    val synced: String?,
+    val plain: String?,
+    val showSynced: Boolean,
     val startTime: Long,
+    /** En una radio no: la letra guardada iría a la emisora, no a la canción que suena. */
+    val canSave: Boolean,
+    /** La letra sale del disco: mandaría sobre cualquier texto que se guardase en la BD. */
+    val fromFile: Boolean,
     val onRedownload: () -> Unit,
-    val onReloadFromDb: () -> Unit
-)
+    val onSave: (synced: String?, plain: String?, startTime: Long) -> Unit
+) {
+    val isSyncedShown get() = if (showSynced) synced != null else plain == null && synced != null
+    val currentText get() = if (isSyncedShown) synced else plain
+}
+
+/**
+ * Las dos versiones (sincronizada, plana) tras editar a mano la que se estaba viendo. La otra se conserva,
+ * salvo que el texto haya cambiado de tipo: entonces la vieja taparía lo que se acaba de escribir.
+ */
+internal fun editedLyrics(
+    text: String,
+    isSynced: Boolean,
+    wasSynced: Boolean,
+    synced: String?,
+    plain: String?
+): Pair<String?, String?> {
+    val edited = text.takeIf { it.isNotBlank() }
+    return when {
+        isSynced -> edited to plain.takeIf { wasSynced }
+        else -> synced.takeUnless { wasSynced } to edited
+    }
+}
 
 /** "m:ss" o "h:mm:ss" -> Duration (mejor esfuerzo para el matching de LrcLib/KuGou). */
 private fun parseDurationText(text: String?): Duration {
@@ -155,12 +185,12 @@ fun Lyrics(
     val lyricsKey = current.id + (live?.let { "|$it" } ?: "")
 
     var state by remember(lyricsKey) { mutableStateOf<LyricsState>(LyricsState.Loading) }
-    // Fuerza una re-descarga ignorando la caché (lo dispara "Re-descargar" y "Elegir de LRCLIB").
-    var reloadToken by remember(lyricsKey) { mutableStateOf(0) }
+    // Fuerza una re-descarga ignorando la caché (lo dispara "Re-descargar").
+    var redownloadToken by remember(lyricsKey) { mutableStateOf(0) }
     val cached by remember(current.id) { Database.lyrics(current.id) }.collectAsState(initial = null)
     val showSynced = PlayerPreferences.isShowingSynchronizedLyrics
 
-    LaunchedEffect(lyricsKey, reloadToken) {
+    LaunchedEffect(lyricsKey, redownloadToken) {
         state = LyricsState.Loading
         // 0) Tema local: la letra del propio disco manda (`.lrc` hermano o incrustada en el tag). No se
         //    cachea en BD a propósito: el fichero es la fuente de verdad y así se recoge al editarlo.
@@ -168,12 +198,13 @@ fun Lyrics(
         if (fromFile != null) {
             state = LyricsState.Loaded(
                 synced = fromFile.takeIf { syncedLines(it) != null },
-                plain = fromFile.takeIf { syncedLines(it) == null }
+                plain = fromFile.takeIf { syncedLines(it) == null },
+                fromFile = true
             )
             return@LaunchedEffect
         }
         // 1) Caché en BD, SOLO si tiene contenido real (una letra en blanco no cuenta como cacheada).
-        val row = Database.lyrics(current.id).first().takeIf { reloadToken == 0 }
+        val row = Database.lyrics(current.id).first().takeIf { redownloadToken == 0 }
         val cachedSynced = row?.synced?.takeIf { it.isNotBlank() }
         val cachedPlain = row?.fixed?.takeIf { it.isNotBlank() }
         if (cachedSynced != null || cachedPlain != null) {
@@ -192,6 +223,9 @@ fun Lyrics(
                 duration = parseDurationText(current.durationText)
             )
         }.getOrNull() ?: (null to null)
+        ensureActive()
+        // Si mientras tanto se ha escrito o elegido una letra a mano, manda esa.
+        if (state != LyricsState.Loading) return@LaunchedEffect
 
         if (synced != null || plain != null) {
             // Igual que en el móvil: la de una RADIO no se guarda. Su id es el de la emisora y no cambia
@@ -215,18 +249,35 @@ fun Lyrics(
 
     // Publica hacia arriba lo que el menú necesita saber/hacer sobre la letra actual.
     val loaded = state as? LyricsState.Loaded
-    LaunchedEffect(state, cached?.startTime, showSynced) {
+    LaunchedEffect(lyricsKey, state, cached?.startTime, showSynced) {
         onStateChange(
             LyricsControl(
                 songId = current.id,
-                artist = current.artist.orEmpty(),
-                title = current.title.orEmpty(),
-                hasSynced = loaded?.synced != null,
-                hasPlain = loaded?.plain != null,
-                currentText = if (showSynced) loaded?.synced ?: loaded?.plain else loaded?.plain ?: loaded?.synced,
+                artist = searchArtist.orEmpty(),
+                title = searchTitle.orEmpty(),
+                synced = loaded?.synced,
+                plain = loaded?.plain,
+                showSynced = showSynced,
                 startTime = cached?.startTime ?: 0L,
-                onRedownload = { Database.clearLyricsFor(current.id); reloadToken++ },
-                onReloadFromDb = { reloadToken++ }
+                canSave = !current.id.isRadio(),
+                fromFile = loaded?.fromFile == true,
+                onRedownload = {
+                    Database.clearLyricsFor(current.id)
+                    redownloadToken++
+                },
+                onSave = { synced, plain, startTime ->
+                    Database.upsertLyrics(
+                        app.vigroove.core.database.models.Lyrics(
+                            songId = current.id,
+                            fixed = plain,
+                            synced = synced,
+                            startTime = startTime
+                        )
+                    )
+                    // Se enseña lo guardado sin releer la BD: la escritura es asíncrona.
+                    state = if (synced == null && plain == null) LyricsState.NotFound
+                    else LyricsState.Loaded(synced, plain, fromFile = loaded?.fromFile == true)
+                }
             )
         )
     }

@@ -26,6 +26,7 @@ import app.vigroove.android.ui.components.themed.DialogTextButton
 import app.vigroove.android.ui.components.themed.Menu
 import app.vigroove.android.ui.components.themed.MenuEntry
 import app.vigroove.android.ui.components.themed.TextFieldDialog
+import app.vigroove.android.utils.openInBrowser
 import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
@@ -45,18 +46,15 @@ import app.vigroove.composeapp.generated.resources.show_unsynchronized_lyrics
 import app.vigroove.composeapp.generated.resources.sync
 import app.vigroove.composeapp.generated.resources.text
 import app.vigroove.composeapp.generated.resources.time
-import app.vigroove.core.database.models.Lyrics
 import app.vigroove.core.ui.LocalAppearance
-import app.vigroove.desktop.data.Database
 import app.vigroove.desktop.data.PlayerPreferences
 import app.vigroove.providers.lrclib.LrcLib
 import app.vigroove.providers.lrclib.LrcParser
-import app.vigroove.providers.lrclib.toLrcFile
 import app.vigroove.providers.lrclib.models.Track
+import app.vigroove.providers.lrclib.toLrcFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
-import app.vigroove.android.utils.openInBrowser
 
 /**
  * Menú ⋯ de la letra. Port del menú del original (`ui/screens/player/Lyrics.kt`), con sus 6 acciones:
@@ -81,8 +79,8 @@ fun LyricsMenu(
 
     Menu {
         val showSynced = PlayerPreferences.isShowingSynchronizedLyrics
-        // Solo tiene sentido alternar si existen las DOS versiones.
-        if (control.hasSynced && control.hasPlain) MenuEntry(
+        // Solo tiene sentido alternar si existen las DOS versiones (y una radio nunca se sincroniza).
+        if (control.canSave && control.synced != null && control.plain != null) MenuEntry(
             icon = Res.drawable.text,
             text = stringResource(
                 if (showSynced) Res.string.show_unsynchronized_lyrics else Res.string.show_synchronized_lyrics
@@ -93,7 +91,8 @@ fun LyricsMenu(
             }
         )
 
-        MenuEntry(
+        val canReplaceText = control.canSave && !control.fromFile
+        if (canReplaceText) MenuEntry(
             icon = Res.drawable.pencil,
             text = stringResource(Res.string.edit_lyrics),
             onClick = { editing = true }
@@ -115,13 +114,13 @@ fun LyricsMenu(
             onClick = { control.onRedownload(); onDismiss() }
         )
 
-        MenuEntry(
+        if (canReplaceText) MenuEntry(
             icon = Res.drawable.sync,
             text = stringResource(Res.string.pick_from_lrclib),
             onClick = { picking = true }
         )
 
-        if (control.hasSynced) MenuEntry(
+        if (control.canSave && control.synced != null) MenuEntry(
             icon = Res.drawable.time,
             text = stringResource(Res.string.set_lyrics_start_offset),
             secondaryText = stringResource(Res.string.set_lyrics_start_offset_description),
@@ -141,16 +140,14 @@ private fun EditLyricsDialog(control: LyricsControl, onDismiss: () -> Unit) {
         isTextInputValid = { true }, // una letra vacía es válida: es como se borra
         onDismiss = onDismiss,
         onAccept = { text ->
-            val isSynced = LrcLibHelpers.isSynced(text)
-            Database.upsertLyrics(
-                Lyrics(
-                    songId = control.songId,
-                    fixed = if (isSynced) null else text,
-                    synced = if (isSynced) text else null,
-                    startTime = control.startTime
-                )
+            val (synced, plain) = editedLyrics(
+                text = text,
+                isSynced = LrcLibHelpers.isSynced(text),
+                wasSynced = control.isSyncedShown,
+                synced = control.synced,
+                plain = control.plain
             )
-            control.onReloadFromDb()
+            control.onSave(synced, plain, control.startTime)
             onDismiss()
         }
     )
@@ -193,15 +190,7 @@ private fun OffsetDialog(control: LyricsControl, onDismiss: () -> Unit) {
                 text = stringResource(Res.string.set),
                 primary = true,
                 onClick = {
-                    Database.upsertLyrics(
-                        Lyrics(
-                            songId = control.songId,
-                            fixed = if (control.hasPlain) control.currentText else null,
-                            synced = if (control.hasSynced) control.currentText else null,
-                            startTime = offset.toLong()
-                        )
-                    )
-                    control.onReloadFromDb()
+                    control.onSave(control.synced, control.plain, offset.toLong())
                     onDismiss()
                 }
             )
@@ -232,6 +221,7 @@ private fun PickFromLrcLibDialog(control: LyricsControl, onDismiss: () -> Unit) 
 
         when (val list = tracks) {
             null -> BasicText(text = "…", style = typography.xs.secondary, modifier = Modifier.padding(16.dp))
+
             else -> if (list.isEmpty()) BasicText(
                 text = "No results",
                 style = typography.xs.secondary,
@@ -242,19 +232,10 @@ private fun PickFromLrcLibDialog(control: LyricsControl, onDismiss: () -> Unit) 
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                val text = track.syncedLyrics ?: track.plainLyrics
-                                if (text != null) {
-                                    val isSynced = track.syncedLyrics != null
-                                    Database.upsertLyrics(
-                                        Lyrics(
-                                            songId = control.songId,
-                                            fixed = if (isSynced) null else text,
-                                            synced = if (isSynced) text else null,
-                                            startTime = control.startTime
-                                        )
-                                    )
-                                    control.onReloadFromDb()
-                                }
+                                val synced = track.syncedLyrics?.takeIf { it.isNotBlank() }
+                                val plain = track.plainLyrics?.takeIf { it.isNotBlank() }
+                                if (synced != null || plain != null)
+                                    control.onSave(synced, plain, control.startTime)
                                 onDismiss()
                             }
                             .padding(horizontal = 24.dp, vertical = 8.dp)

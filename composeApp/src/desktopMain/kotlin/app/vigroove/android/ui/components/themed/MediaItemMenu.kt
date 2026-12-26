@@ -59,6 +59,7 @@ import app.vigroove.composeapp.generated.resources.start_radio
 import app.vigroove.composeapp.generated.resources.time
 import app.vigroove.core.data.enums.PlaylistSortBy
 import app.vigroove.core.data.enums.SortOrder
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.database.models.Song
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
@@ -194,8 +195,14 @@ fun MediaItemMenu(
     }
 
     val songRow = remember(item) { item.toSong() }
+    // Una emisora no es una canción: ni tiene relacionados, ni cabe en una playlist, ni en favoritos.
+    val isLive = item.id.isRadio()
 
-    PlaylistAwareMenu(songToAdd = songRow, onDismiss = onDismiss) { openPlaylists ->
+    PlaylistAwareMenu(
+        songToAdd = songRow.takeUnless { isLive },
+        onDismiss = onDismiss,
+        header = songRow
+    ) { openPlaylists ->
         if (controller != null) {
             MenuEntry(
                 icon = Res.drawable.play_skip_forward,
@@ -207,7 +214,7 @@ fun MediaItemMenu(
                 text = stringResource(Res.string.enqueue),
                 onClick = { controller.enqueue(item); onDismiss() }
             )
-            MenuEntry(
+            if (!isLive) MenuEntry(
                 icon = Res.drawable.radio,
                 text = stringResource(Res.string.start_radio),
                 onClick = { controller.startRadio(item); onDismiss() }
@@ -233,7 +240,7 @@ fun MediaItemMenu(
         AddToPlaylistEntry(openPlaylists)
 
         val liked = likedAt != null
-        MenuEntry(
+        if (!isLive) MenuEntry(
             icon = if (liked) Res.drawable.heart else Res.drawable.heart_outline,
             text = if (liked) "Unlike" else stringResource(Res.string.like),
             onClick = {
@@ -245,7 +252,7 @@ fun MediaItemMenu(
         // "Ocultar": marca `Song.blacklisted`, la columna que existía sin ninguna forma de activarla.
         // Saca el tema de las sugerencias (Quick Picks), no de la biblioteca.
         val hidden by remember(item.id) { Database.blacklisted(item.id) }.collectAsState(initial = false)
-        MenuEntry(
+        if (!isLive) MenuEntry(
             icon = Res.drawable.remove_circle_outline,
             text = stringResource(
                 if (hidden) Res.string.remove_from_blacklist else Res.string.add_to_blacklist
@@ -270,7 +277,7 @@ fun MediaItemMenu(
             )
         }
 
-        onShowSpeedDialog?.let { show ->
+        onShowSpeedDialog?.takeUnless { isLive }?.let { show ->
             val speed = app.vigroove.desktop.data.PlayerPreferences.speed
             MenuEntry(
                 icon = Res.drawable.speed,
@@ -326,9 +333,7 @@ private fun PlaylistAwareMenu(
     onDismiss: () -> Unit,
     /** Qué tema encabeza el menú. Normalmente el mismo de [songToAdd]; se separa por los que no se pueden
      *  añadir a una playlist pero sí tienen cabecera. */
-    header: MenuHeaderData? = songToAdd?.let {
-        MenuHeaderData(it.id, it.title, it.artistsText, it.thumbnailUrl)
-    },
+    header: Song? = songToAdd,
     content: @Composable ColumnScope.(openPlaylists: (() -> Unit)?) -> Unit
 ) {
     var viewingPlaylists by remember { mutableStateOf(false) }
@@ -349,14 +354,6 @@ private fun PlaylistAwareMenu(
     }
 }
 
-/** Lo mínimo que necesita [MenuHeader]: no ata la cabecera ni a `Song` ni a `PlayableItem`. */
-data class MenuHeaderData(
-    val id: String,
-    val title: String?,
-    val artist: String?,
-    val artworkUrl: String?
-)
-
 /**
  * Cabecera del menú: miniatura, título, artista y un corazón para dar/quitar "me gusta".
  *
@@ -365,9 +362,9 @@ data class MenuHeaderData(
  * izquierdo, equivocarse de fila es lo normal, no la excepción.
  */
 @Composable
-private fun MenuHeader(data: MenuHeaderData) {
+private fun MenuHeader(song: Song) {
     val (colorPalette, typography, _, thumbnailShape) = LocalAppearance.current
-    val likedAt by remember(data.id) { Database.likedAt(data.id) }.collectAsState(initial = null)
+    val likedAt by remember(song.id) { Database.likedAt(song.id) }.collectAsState(initial = null)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -376,19 +373,19 @@ private fun MenuHeader(data: MenuHeaderData) {
         modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp)
     ) {
         AsyncImage(
-            model = data.artworkUrl,
+            model = song.thumbnailUrl,
             contentDescription = null,
             modifier = Modifier.size(Dimensions.thumbnails.song).clip(thumbnailShape)
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             BasicText(
-                text = data.title.orEmpty(),
+                text = song.title,
                 style = typography.xs.semiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            data.artist?.takeIf { it.isNotBlank() }?.let {
+            song.artistsText?.takeIf { it.isNotBlank() }?.let {
                 BasicText(
                     text = it,
                     style = typography.xxs.secondary.copy(color = colorPalette.textSecondary),
@@ -397,7 +394,7 @@ private fun MenuHeader(data: MenuHeaderData) {
                 )
             }
         }
-        Image(
+        if (!song.id.isRadio()) Image(
             painter = painterResource(
                 if (likedAt == null) Res.drawable.heart_outline else Res.drawable.heart
             ),
@@ -407,19 +404,9 @@ private fun MenuHeader(data: MenuHeaderData) {
             ),
             modifier = Modifier
                 .clip(CircleShape)
-                // Se construye un `Song` con lo que la cabecera ya tiene: `toggleLike` lo necesita
-                // entero por si el tema todavía no estaba en la biblioteca y hay que insertarlo.
-                .clickable {
-                    Database.toggleLike(
-                        Song(
-                            id = data.id,
-                            title = data.title.orEmpty(),
-                            artistsText = data.artist,
-                            durationText = null,
-                            thumbnailUrl = data.artworkUrl
-                        )
-                    )
-                }
+                // `toggleLike` necesita el tema entero por si todavía no estaba en la biblioteca y hay que
+                // insertarlo.
+                .clickable { Database.toggleLike(song) }
                 .padding(8.dp)
                 .size(18.dp)
         )

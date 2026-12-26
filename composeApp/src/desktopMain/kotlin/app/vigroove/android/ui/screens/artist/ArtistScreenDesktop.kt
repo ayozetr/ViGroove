@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,10 +46,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import app.vigroove.android.ui.components.BackButton
 import app.vigroove.android.ui.components.LocalMenuState
+import app.vigroove.android.ui.components.ShimmerHost
 import app.vigroove.android.ui.components.themed.Attribution
 import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.HeaderIconButton
+import app.vigroove.android.ui.components.themed.LoadError
 import app.vigroove.android.ui.components.themed.MediaItemMenu
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.ui.items.AlbumItem
@@ -116,11 +119,15 @@ fun ArtistScreenDesktop(
     val controller = LocalPlayerController.current
     val (currentId, playing) = playingSong()
 
-    var page by remember { mutableStateOf<Innertube.ArtistPage?>(null) }
-    LaunchedEffect(browseId) {
+    var page by remember(browseId) { mutableStateOf<Innertube.ArtistPage?>(null) }
+    var failed by remember(browseId) { mutableStateOf(false) }
+    var attempt by remember(browseId) { mutableIntStateOf(0) }
+    LaunchedEffect(browseId, attempt) {
+        failed = false
         page = withContext(Dispatchers.IO) {
             Innertube.artistPage(BrowseBody(browseId = browseId))?.getOrNull()
         }
+        failed = page == null
     }
 
     // Fila persistida del artista (para el estado de bookmark). Race-free: la UI observa la BD.
@@ -142,7 +149,7 @@ fun ArtistScreenDesktop(
     val overviewListState = rememberLazyListState()
 
     // Pestaña activa: 0 = Resumen, 1 = Canciones, 2 = Álbumes, 3 = Sencillos.
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember(browseId) { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
     fun playSong(song: Innertube.SongItem) {
@@ -266,7 +273,14 @@ fun ArtistScreenDesktop(
                 )
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    when (tab) {
+                    // Las listas paginadas salen de los endpoints de `page`: sin ella no hay qué pedir.
+                    if (tab != 0 && page == null) Column(modifier = Modifier.fillMaxSize()) {
+                        headerContent()
+                        if (failed) LoadError(onRetry = { attempt++ })
+                        else ShimmerHost {
+                            repeat(4) { SongItemPlaceholder(thumbnailSize = Dimensions.thumbnails.song) }
+                        }
+                    } else when (tab) {
                         // Resumen: cabecera + miniatura + adelanto de canciones + álbumes + sencillos + descripción.
                         0 -> LazyColumn(
                             state = overviewListState,
@@ -276,6 +290,7 @@ fun ArtistScreenDesktop(
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     headerContent()
                                     thumbnailContent()
+                                    if (failed) LoadError(onRetry = { attempt++ })
                                 }
                             }
 
@@ -370,7 +385,7 @@ fun ArtistScreenDesktop(
                         }
 
                         // Canciones: lista COMPLETA paginada (carga por continuación al llegar al final; antes solo
-                        // mostraba el adelanto ~10). `provider` devuelve null mientras `page` no ha cargado (shimmer).
+                        // mostraba el adelanto ~10).
                         1 -> ItemsPage(
                             tag = "artist/$browseId/songs",
                             header = headerContent,

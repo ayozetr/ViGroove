@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -25,6 +26,7 @@ import app.vigroove.android.ui.components.ShimmerHost
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.HeaderPlaceholder
 import app.vigroove.android.ui.components.themed.HomeTab
+import app.vigroove.android.ui.components.themed.LoadError
 import app.vigroove.android.ui.components.themed.NavigationRailDesktop
 import app.vigroove.android.ui.items.SongItemPlaceholder
 import app.vigroove.android.ui.screens.home.MoodItem
@@ -95,11 +97,15 @@ private fun MoreMoodsList(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (moodsPage != null) return@LaunchedEffect
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(attempt) {
+        failed = false
         moodsPage = withContext(Dispatchers.IO) {
             Innertube.browse(BrowseBody(browseId = DEFAULT_BROWSE_ID))?.getOrNull()
         }
+        failed = moodsPage == null
     }
 
     LazyVerticalGrid(
@@ -109,7 +115,7 @@ private fun MoreMoodsList(
             .fillMaxSize()
     ) {
         item(key = "header", contentType = 0, span = { GridItemSpan(columns) }) {
-            if (moodsPage == null) HeaderPlaceholder(modifier = Modifier.shimmer())
+            if (moodsPage == null && !failed) HeaderPlaceholder(modifier = Modifier.shimmer())
             else Header(title = stringResource(Res.string.moods_and_genres))
         }
 
@@ -125,7 +131,7 @@ private fun MoreMoodsList(
 
                 itemsIndexed(
                     items = moods,
-                    key = { j, item -> "item:$j,${item.key}" }
+                    key = { j, item -> "item:$i,$j,${item.key}" }
                 ) { _, mood ->
                     MoodItem(
                         mood = mood,
@@ -138,7 +144,9 @@ private fun MoreMoodsList(
             }
         }
 
-        if (moodsPage == null) item(key = "loading", contentType = 0, span = { GridItemSpan(columns) }) {
+        if (failed) item(key = "error", contentType = 0, span = { GridItemSpan(columns) }) {
+            LoadError(onRetry = { attempt++ })
+        } else if (moodsPage == null) item(key = "loading", contentType = 0, span = { GridItemSpan(columns) }) {
             ShimmerHost(modifier = Modifier.fillMaxWidth()) {
                 repeat(4) {
                     SongItemPlaceholder(thumbnailSize = Dimensions.thumbnails.song)

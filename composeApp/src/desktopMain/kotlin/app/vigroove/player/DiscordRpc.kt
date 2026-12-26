@@ -160,12 +160,12 @@ object DiscordRpc {
     // ---- Conexión ----
     private fun connect(): Boolean {
         val p = openPipe() ?: return false
-        send(p, 0, """{"v":1,"client_id":"$CLIENT_ID"}""") // handshake
         // Espera READY CON LÍMITE: si algo aceptó la conexión pero no responde (un `discord-ipc-N` viejo, un
         // proceso ajeno ocupando esa ruta, un Discord medio muerto), `readFrame` —lectura bloqueante del
         // pipe— colgaría este hilo para siempre. Se lee en un future y, si no llega en 5 s, se cierra el pipe
         // (lo que desbloquea la lectura) y se reintentará más tarde.
         val frame = try {
+            send(p, 0, """{"v":1,"client_id":"$CLIENT_ID"}""") // handshake
             java.util.concurrent.CompletableFuture
                 .supplyAsync { readFrame(p) }
                 .get(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -173,7 +173,8 @@ object DiscordRpc {
             p.close()
             return false
         }
-        if (frame == null) { p.close(); return false }
+        // `running`: si lo han apagado mientras se esperaba a READY, `stop()` ya pasó y nadie cerraría esta.
+        if (frame == null || !running) { p.close(); return false }
         pipe = p
         return true
     }

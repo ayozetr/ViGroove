@@ -10,7 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,9 +54,11 @@ object RadioNowPlaying {
      * se quedaría colgado el último título en la interfaz.
      */
     fun track(playableId: String?, isPlaying: () -> Boolean = { true }) {
-        job?.cancel()
-        _title.value = null
-        _artwork.value = null
+        synchronized(this) {
+            job?.cancel()
+            _title.value = null
+            _artwork.value = null
+        }
         if (playableId == null || !playableId.isRadio()) return
 
         val url = playableId.removePrefix(RADIO_KEY_PREFIX)
@@ -75,12 +79,24 @@ object RadioNowPlaying {
                     continue
                 }
                 val now = runCatching { RadioMetadata.nowPlaying(url) }.getOrNull()
-                if (now != _title.value) {
-                    _title.value = now
-                    _artwork.value = now?.let { resolveArtwork(it) }
+                // La lectura es bloqueante y no se entera de la cancelación: sin volver a mirarla, el título
+                // de la emisora anterior aparecía en la que se acababa de poner.
+                val changed = publish { (now != _title.value).also { _title.value = now } }
+                if (changed) {
+                    val cover = now?.let { resolveArtwork(it) }
+                    publish { _artwork.value = cover }
                 }
                 delay(POLL_SECONDS * 1000)
             }
+        }
+    }
+
+    /** Publica solo si esta corrutina sigue vigente; el candado es el mismo con el que [track] la cancela. */
+    private suspend fun <T> publish(block: () -> T): T {
+        val context = currentCoroutineContext()
+        return synchronized(this) {
+            context.ensureActive()
+            block()
         }
     }
 

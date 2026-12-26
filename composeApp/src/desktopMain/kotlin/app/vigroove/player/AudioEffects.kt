@@ -16,8 +16,9 @@ import uk.co.caprica.vlcj.player.base.MediaPlayer
  * (en Android el original delega en el ecualizador del sistema).
  */
 object AudioEffects {
-    private var player: MediaPlayer? = null
-    private var factory: MediaPlayerFactory? = null
+    @Volatile private var player: MediaPlayer? = null
+
+    @Volatile private var factory: MediaPlayerFactory? = null
 
     private val _volume = MutableStateFlow(PlayerPreferences.volume)
     val volume: StateFlow<Int> = _volume.asStateFlow()
@@ -60,6 +61,12 @@ object AudioEffects {
         }
         runCatching { player.audio().setVolume(_volume.value.coerceIn(0, 100)) }
         applyEqualizer()
+    }
+
+    /** Suelta el reproductor antes de liberarlo: a partir de aquí los ajustes solo tocan la preferencia. */
+    fun detach() {
+        player = null
+        factory = null
     }
 
     // ---------- Volumen ----------

@@ -637,6 +637,13 @@ private const val RETRY_DELAY_MS = 1500L
 /** Vídeo con el que se siembran las recomendaciones cuando aún no hay nada escuchado. */
 private const val SEED_VIDEO_ID = "J7p4bzqLvCw"
 
+/**
+ * Con qué tema se piden las recomendaciones en cada intento: los más escuchados ([topIds]) y, al final, uno
+ * que siempre las tiene. Hay temas sin relacionados, y con ellos insistir no sirve de nada.
+ */
+internal fun relatedSeeds(topIds: List<String>): List<String> =
+    List(RELATED_ATTEMPTS - 1) { topIds.getOrNull(it) ?: topIds.lastOrNull() ?: SEED_VIDEO_ID } + SEED_VIDEO_ID
+
 @Composable
 private fun QuickPicksTab() {
     val controller = LocalPlayerController.current
@@ -653,22 +660,22 @@ private fun QuickPicksTab() {
     LaunchedEffect(attempt) {
         failed = false
         related = null
-        val song = Database.trending(1).firstOrNull()?.firstOrNull()
-        trending = song
+        val top = Database.trending(RELATED_ATTEMPTS).firstOrNull().orEmpty()
+        trending = top.firstOrNull()
 
         // `relatedPage` devuelve null por dos motivos distintos y ninguno es raro: que la petición falle,
         // y que YouTube conteste sin la pestaña de relacionados (ver el `return@runCatchingCancellable
         // null` de `RelatedPage.kt`). Sin reintento, cualquiera de los dos dejaba la pestaña cargando
         // hasta que el usuario salía y volvía a entrar — que es justo lo que la hacía "arreglarse sola".
-        repeat(RELATED_ATTEMPTS) { retry ->
+        relatedSeeds(top.map { it.id }).forEachIndexed { retry, seed ->
+            if (retry > 0) delay(RETRY_DELAY_MS * retry)
             val page = withContext(Dispatchers.Default) {
-                Innertube.relatedPage(NextBody(videoId = song?.id ?: SEED_VIDEO_ID))?.getOrNull()
+                Innertube.relatedPage(NextBody(videoId = seed))?.getOrNull()
             }
             if (page != null) {
                 related = page
                 return@LaunchedEffect
             }
-            delay(RETRY_DELAY_MS * (retry + 1))
         }
         failed = true
     }
@@ -748,7 +755,8 @@ private fun QuickPicksTab() {
                 }
 
                 items(
-                    items = songs.dropLast(if (trending == null) 0 else 1),
+                    // El más escuchado ya encabeza la rejilla: repetirlo sería una clave duplicada.
+                    items = songs.filter { it.key != trending?.id }.distinctBy { it.key },
                     key = Innertube.Item::key
                 ) { song ->
                     SongItem(

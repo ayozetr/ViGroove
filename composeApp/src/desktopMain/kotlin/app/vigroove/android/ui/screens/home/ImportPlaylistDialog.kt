@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import app.vigroove.desktop.tracksTextFocus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,11 +38,12 @@ import app.vigroove.android.utils.semiBold
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.utils.roundedShape
 import app.vigroove.desktop.data.Database
+import app.vigroove.desktop.tracksTextFocus
 import app.vigroove.musicimport.ImportInfo
 import app.vigroove.musicimport.MusicImport
 import app.vigroove.musicimport.PlaylistImporter
+import app.vigroove.musicimport.toSong
 import app.vigroove.providers.innertube.Innertube
-import app.vigroove.musicimport.PlaylistImporter.toSong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll

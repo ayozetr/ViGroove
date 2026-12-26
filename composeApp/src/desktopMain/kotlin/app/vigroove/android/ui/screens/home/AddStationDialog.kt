@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import app.vigroove.android.ui.components.themed.DefaultDialog
 import app.vigroove.android.ui.components.themed.DialogTextButton
+import app.vigroove.android.ui.components.themed.LoadError
 import app.vigroove.android.utils.center
 import app.vigroove.android.utils.medium
 import app.vigroove.android.utils.secondary
@@ -151,21 +153,25 @@ private fun DirectorySearch(onAdd: (List<RadioStation>) -> Unit) = Column(modifi
     val (colorPalette, typography) = LocalAppearance.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<RadioBrowser.Station>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
     var added by remember { mutableStateOf(setOf<String>()) }
 
     val country = remember { java.util.Locale.getDefault().country.ifBlank { "ES" } }
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, attempt) {
         loading = true
         // Debounce: esto salta con cada tecla, y el directorio no necesita una petición por letra.
         if (query.isNotBlank()) delay(400)
-        results = withContext(Dispatchers.IO) {
+        val found = withContext(Dispatchers.IO) {
             runCatching {
                 if (query.isBlank()) RadioBrowser.topIn(country)
                 else RadioBrowser.search(query, country)
-            }.getOrDefault(emptyList())
+            }
         }
+        results = found.getOrDefault(emptyList())
+        failed = found.isFailure
         loading = false
     }
 
@@ -177,8 +183,9 @@ private fun DirectorySearch(onAdd: (List<RadioStation>) -> Unit) = Column(modifi
     Spacer(Modifier.height(8.dp))
 
     Box(modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 260.dp)) {
-        if (results.isEmpty()) BasicText(
-            text = stringResource(Res.string.no_directory_results),
+        if (results.isEmpty() && failed && !loading) LoadError(onRetry = { attempt++ })
+        else if (results.isEmpty()) BasicText(
+            text = if (loading) "…" else stringResource(Res.string.no_directory_results),
             style = typography.xxs.secondary.center.copy(color = colorPalette.textSecondary),
             modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
         ) else LazyColumn(modifier = Modifier.fillMaxWidth()) {

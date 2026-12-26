@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,12 +33,13 @@ import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScr
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.HeaderIconButton
 import app.vigroove.android.ui.components.themed.LayoutWithAdaptiveThumbnail
+import app.vigroove.android.ui.components.themed.LoadError
 import app.vigroove.android.ui.components.themed.PlaylistDownloadIcon
 import app.vigroove.android.ui.components.themed.PlaylistInfo
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.ui.components.themed.adaptiveThumbnailContent
-import app.vigroove.core.ui.utils.isLandscape
 import app.vigroove.android.ui.items.SongItem
+import app.vigroove.android.utils.openInBrowser
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.bookmark
 import app.vigroove.composeapp.generated.resources.bookmark_outline
@@ -47,6 +49,7 @@ import app.vigroove.composeapp.generated.resources.shuffle
 import app.vigroove.core.database.models.Song
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
+import app.vigroove.core.ui.utils.isLandscape
 import app.vigroove.desktop.data.Database
 import app.vigroove.player.LocalPlayerController
 import app.vigroove.player.playingSong
@@ -59,7 +62,6 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
-import app.vigroove.android.utils.openInBrowser
 
 @Composable
 fun PlaylistScreenDesktop(
@@ -70,8 +72,11 @@ fun PlaylistScreenDesktop(
     val controller = LocalPlayerController.current
     val (currentId, playing) = playingSong()
 
-    var page by remember { mutableStateOf<Innertube.PlaylistOrAlbumPage?>(null) }
-    LaunchedEffect(browseId) {
+    var page by remember(browseId) { mutableStateOf<Innertube.PlaylistOrAlbumPage?>(null) }
+    var failed by remember(browseId) { mutableStateOf(false) }
+    var attempt by remember(browseId) { mutableIntStateOf(0) }
+    LaunchedEffect(browseId, attempt) {
+        failed = false
         // Carga COMPLETA: la primera página solo trae ~100 temas; se siguen las continuaciones hasta el final
         // (con un tope de páginas para playlists gigantes). Antes se quedaba truncada en el primer tramo.
         page = withContext(Dispatchers.IO) {
@@ -88,6 +93,7 @@ fun PlaylistScreenDesktop(
             }
             first.copy(songsPage = Innertube.ItemsPage(items = all, continuation = null))
         }
+        failed = page == null
     }
 
     // Estado "guardada en la biblioteca" (playlist local con este browseId), para el toggle del marcador.
@@ -181,7 +187,8 @@ fun PlaylistScreenDesktop(
                                 // En vertical, la carátula va aquí (cabecera); en horizontal, a la izquierda.
                                 if (!isLandscape) thumbnailContent()
 
-                                PlaylistInfo(playlist = page)
+                                if (failed) LoadError(onRetry = { attempt++ })
+                                else PlaylistInfo(playlist = page)
                             }
                         }
 

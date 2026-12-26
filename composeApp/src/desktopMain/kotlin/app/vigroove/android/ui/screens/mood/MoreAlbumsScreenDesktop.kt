@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -23,6 +24,7 @@ import app.vigroove.android.ui.components.ShimmerHost
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.HeaderPlaceholder
 import app.vigroove.android.ui.components.themed.HomeTab
+import app.vigroove.android.ui.components.themed.LoadError
 import app.vigroove.android.ui.components.themed.NavigationRailDesktop
 import app.vigroove.android.ui.items.AlbumItem
 import app.vigroove.android.ui.items.AlbumItemPlaceholder
@@ -89,11 +91,15 @@ private fun MoreAlbumsList(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (albumsPage != null) return@LaunchedEffect
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(attempt) {
+        failed = false
         albumsPage = withContext(Dispatchers.IO) {
             Innertube.browse(BrowseBody(browseId = DEFAULT_BROWSE_ID))?.getOrNull()
         }
+        failed = albumsPage == null
     }
 
     LazyVerticalGrid(
@@ -103,7 +109,7 @@ private fun MoreAlbumsList(
             .fillMaxSize()
     ) {
         item(key = "header", contentType = 0, span = { GridItemSpan(maxLineSpan) }) {
-            if (albumsPage == null) HeaderPlaceholder(modifier = Modifier.shimmer())
+            if (albumsPage == null && !failed) HeaderPlaceholder(modifier = Modifier.shimmer())
             else Header(title = stringResource(Res.string.new_released_albums))
         }
 
@@ -125,7 +131,9 @@ private fun MoreAlbumsList(
             }
         }
 
-        if (albumsPage == null) item(key = "loading", contentType = 0, span = { GridItemSpan(maxLineSpan) }) {
+        if (failed) item(key = "error", contentType = 0, span = { GridItemSpan(maxLineSpan) }) {
+            LoadError(onRetry = { attempt++ })
+        } else if (albumsPage == null) item(key = "loading", contentType = 0, span = { GridItemSpan(maxLineSpan) }) {
             ShimmerHost(modifier = Modifier.fillMaxWidth()) {
                 repeat(16) {
                     AlbumItemPlaceholder(thumbnailSize = Dimensions.thumbnails.album)

@@ -17,10 +17,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.vigroove.android.ui.components.ShimmerHost
 import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
+import app.vigroove.android.ui.components.themed.LoadError
 import app.vigroove.android.utils.center
 import app.vigroove.android.utils.secondary
 import app.vigroove.core.ui.LocalAppearance
@@ -28,6 +30,22 @@ import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.utils.plus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/**
+ * Lo acumulado más la página [next]. La lista se da por terminada si no trae continuación, si repite la que
+ * se acaba de pedir o si no aporta nada nuevo; si no, se pediría lo mismo una y otra vez.
+ */
+@PublishedApi
+internal fun <T : Innertube.Item> Innertube.ItemsPage<T>?.append(
+    next: Innertube.ItemsPage<T>?
+): Innertube.ItemsPage<T> {
+    if (next == null) return Innertube.ItemsPage(items = this?.items, continuation = null)
+
+    val merged = this + next
+    val isStuck = this != null &&
+        (next.continuation == this.continuation || merged.items.orEmpty().size == this.items.orEmpty().size)
+    return merged.copy(continuation = next.continuation.takeUnless { isStuck })
+}
 
 /** Lista paginada genérica (port de ViTune): carga por continuación al llegar al final + shimmer. */
 @Composable
@@ -48,20 +66,26 @@ inline fun <T : Innertube.Item> ItemsPage(
     val updatedProvider by rememberUpdatedState(provider)
     val lazyListState = rememberLazyListState()
     var itemsPage by remember(tag) { mutableStateOf<Innertube.ItemsPage<T>?>(null) }
+    var failed by remember(tag) { mutableStateOf(false) }
+    val hasMore = itemsPage == null || itemsPage?.continuation != null
 
     val shouldLoad by remember {
         derivedStateOf { lazyListState.layoutInfo.visibleItemsInfo.any { it.key == "loading" } }
     }
 
-    LaunchedEffect(shouldLoad, updatedProvider) {
-        if (!shouldLoad) return@LaunchedEffect
-        withContext(Dispatchers.IO) { updatedProvider(itemsPage?.continuation) }
-            ?.onSuccess { page ->
-                if (page == null) {
-                    if (itemsPage == null) itemsPage = Innertube.ItemsPage(null, null)
-                } else itemsPage = itemsPage + page
+    // En bucle: si la página es corta, la fila de carga sigue a la vista y `shouldLoad` no cambia, así que
+    // nadie volvería a lanzar el efecto.
+    LaunchedEffect(tag, shouldLoad) {
+        while (shouldLoad && (itemsPage == null || itemsPage?.continuation != null)) {
+            val result = withContext(Dispatchers.IO) { updatedProvider(itemsPage?.continuation) }
+            if (result == null || result.isFailure) {
+                failed = true
+                break
             }
-            ?.onFailure { itemsPage = itemsPage?.copy(continuation = null) }
+            itemsPage = itemsPage.append(result.getOrNull())
+            // Dos fotogramas: uno para componer la página y otro para que `shouldLoad` vea ya su medida.
+            repeat(2) { withFrameNanos { } }
+        }
     }
 
     Box(modifier = modifier) {
@@ -71,7 +95,7 @@ inline fun <T : Innertube.Item> ItemsPage(
             val displayed = itemsPage?.items?.let { if (transform != null) transform(it) else it } ?: emptyList()
             items(items = displayed, key = Innertube.Item::key, itemContent = itemContent)
 
-            if (itemsPage != null && itemsPage?.items.isNullOrEmpty()) item(key = "empty") {
+            if (!hasMore && itemsPage?.items.isNullOrEmpty()) item(key = "empty") {
                 BasicText(
                     text = emptyItemsText,
                     style = typography.xs.secondary.center,
@@ -79,7 +103,8 @@ inline fun <T : Innertube.Item> ItemsPage(
                 )
             }
 
-            if (!(itemsPage != null && itemsPage?.continuation == null)) item(key = "loading") {
+            if (failed) item(key = "error") { LoadError(onRetry = { failed = false }) }
+            else if (hasMore) item(key = "loading") {
                 val isFirstLoad = itemsPage?.items.isNullOrEmpty()
                 ShimmerHost(modifier = if (isFirstLoad) Modifier.fillParentMaxSize() else Modifier) {
                     repeat(if (isFirstLoad) initialPlaceholderCount else continuationPlaceholderCount) {

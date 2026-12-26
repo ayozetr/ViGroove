@@ -23,9 +23,14 @@ import app.vigroove.core.database.models.SongPlaylistMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Fachada de la base de datos Room (KMP) para el escritorio. Las lecturas exponen los [Flow]
@@ -101,6 +106,7 @@ object Database {
 
     /** Oculta el tema (o lo devuelve). Se inserta la fila si no existía, como en `like`. */
     fun toggleBlacklist(song: Song) {
+        if (song.id.isRadio()) return // una emisora no es un tema: ver `like`
         scope.launch {
             dao.insert(song)
             dao.toggleBlacklist(song.id)
@@ -184,22 +190,14 @@ object Database {
      */
     suspend fun upsertScannedSongs(songs: List<Song>) = dao.upsertScannedSongs(songs)
 
-    /**
-     * Poda la biblioteca local: borra los temas de [folderPath] cuyo fichero ya no está (los que no salieron
-     * en el escaneo, [keepIds]). Solo se llama DESPUÉS de un escaneo con la carpeta accesible, así que un
-     * disco desmontado o una carpeta que ya no existe **no** borra nada.
-     */
-    fun pruneLocalSongs(folderPath: String, keepIds: Set<String>) {
-        scope.launch {
-            // El LIKE trata los `_`/`%` del path como COMODINES, así que puede devolver temas de una carpeta
-            // hermana (escanear `/music/live_2020` casaría `/music/livex2020`). Se re-filtra por prefijo EXACTO
-            // en Kotlin antes de borrar nada: el LIKE es un superconjunto, el startsWith lo acota a lo correcto.
-            val prefix = "local:$folderPath/"
-            dao.songIdsLike("$prefix%")
-                .filter { it.startsWith(prefix) && it !in keepIds }
-                .forEach { dao.deleteSongById(it) }
-        }
-    }
+    /** Ids guardados que empiezan EXACTAMENTE por [prefix]. */
+    suspend fun songIdsWithPrefix(prefix: String): List<String> =
+        // El LIKE trata los `_`/`%` del path como COMODINES (y no distingue mayúsculas), así que puede devolver
+        // temas de una carpeta hermana: `/music/live_2020` casaría `/music/livex2020`. El startsWith lo acota.
+        dao.songIdsLike("$prefix%").filter { it.startsWith(prefix) }
+
+    /** Borra temas de la biblioteca, con sus "me gusta" y sus huecos en playlists. Ver `idsToPrune`. */
+    suspend fun deleteSongs(ids: List<String>) = ids.forEach { dao.deleteSongById(it) }
 
     /** Guarda una búsqueda en el historial. No hace nada si el usuario lo tiene pausado en Ajustes. */
     fun insert(searchQuery: SearchQuery) {
@@ -271,6 +269,7 @@ object Database {
      * tiempo para el "Top").
      */
     suspend fun recordPlaybackNow(songId: String, playTimeMs: Long) {
+        if (closed) return
         if (!DataPreferences.pausePlaytime) {
             runCatching { dao.incrementTotalPlayTimeMs(songId, playTimeMs) }
         }
@@ -297,6 +296,27 @@ object Database {
      */
     suspend fun checkpoint() = dao.checkpoint()
 
+    @Volatile private var closed = false
+
+    /**
+     * Espera a las escrituras en marcha, vuelca el WAL y **cierra** la base de datos. Hace falta antes de
+     * sustituir `data.db`: Windows no deja reemplazar un fichero que sigue abierto.
+     *
+     * No tiene vuelta atrás: después de esto la app solo puede cerrarse. Bloquea; llamar desde IO.
+     */
+    fun close() {
+        if (closed) return
+        runBlocking {
+            withTimeoutOrNull(CLOSE_TIMEOUT_MS) { scope.coroutineContext.job.children.toList().joinAll() }
+            closed = true
+            scope.cancel()
+            dao.checkpoint()
+        }
+        instance.close()
+    }
+
+    private const val CLOSE_TIMEOUT_MS = 5_000L
+
     suspend fun songArtistInfo(songId: String): List<Info> = dao.songArtistInfo(songId)
 
     suspend fun songAlbumInfo(songId: String): Info? = dao.songAlbumInfo(songId)
@@ -313,7 +333,9 @@ object Database {
         scope.launch {
             if (dao.findPlaylistByBrowseId(browseId) != null) return@launch
             val playlistId = dao.insert(Playlist(name = name, browseId = browseId, thumbnail = thumbnail))
-            songs.forEachIndexed { index, song ->
+            // Sin repetidos ANTES de numerar: la tabla no admite dos veces el mismo tema y el segundo se
+            // descartaba dejando un hueco en las posiciones.
+            songs.distinctBy { it.id }.forEachIndexed { index, song ->
                 dao.insert(song)
                 dao.insert(SongPlaylistMap(song.id, playlistId, index))
             }
@@ -328,7 +350,7 @@ object Database {
     fun importPlaylist(name: String, thumbnail: String?, songs: List<Song>) {
         scope.launch {
             val playlistId = dao.insert(Playlist(name = name, thumbnail = thumbnail))
-            songs.forEachIndexed { index, song ->
+            songs.distinctBy { it.id }.forEachIndexed { index, song ->
                 dao.insert(song)
                 dao.insert(SongPlaylistMap(song.id, playlistId, index))
             }
@@ -341,16 +363,21 @@ object Database {
     /** Borra una playlist (CASCADE elimina sus `SongPlaylistMap`). */
     fun delete(playlist: Playlist) { scope.launch { dao.delete(playlist) } }
 
-    /** Añade un tema a una playlist existente (garantiza la fila `Song` y lo coloca en [position]). */
+    /**
+     * Añade un tema a una playlist existente (garantiza la fila `Song`). Va al final: [position] suele ser el
+     * número de temas, que en una playlist con huecos en la numeración ya puede estar ocupada.
+     */
     fun addToPlaylist(song: Song, playlistId: Long, position: Int) {
+        if (song.id.isRadio()) return
         scope.launch {
             dao.insert(song)
-            dao.insert(SongPlaylistMap(song.id, playlistId, position))
+            dao.insert(SongPlaylistMap(song.id, playlistId, maxOf(position, dao.nextPlaylistPosition(playlistId))))
         }
     }
 
     /** Crea una playlist nueva llamada [name] y le añade [song] como primer tema. */
     fun addToNewPlaylist(song: Song, name: String) {
+        if (song.id.isRadio()) return
         scope.launch {
             val playlistId = dao.insert(Playlist(name = name))
             dao.insert(song)
@@ -358,19 +385,14 @@ object Database {
         }
     }
 
-    /**
-     * Quita un tema de la playlist re-secuenciando las posiciones: lo mueve al final (lo que
-     * desplaza las posteriores hacia arriba) y luego lo borra. Es el patrón del original.
-     */
+    /** Quita un tema de la playlist y renumera el resto. Se identifica por id: [position] puede no cuadrar. */
+    @Suppress("UnusedParameter")
     fun removeFromPlaylist(songId: String, playlistId: Long, position: Int) {
-        scope.launch {
-            dao.move(playlistId, position, Int.MAX_VALUE)
-            dao.delete(SongPlaylistMap(songId, playlistId, Int.MAX_VALUE))
-        }
+        scope.launch { dao.removePlaylistSong(playlistId, songId) }
     }
 
-    /** Reordena un tema dentro de la playlist (de [fromPosition] a [toPosition]). */
+    /** Reordena la playlist: el tema que se ve en la fila [fromPosition] pasa a la [toPosition]. */
     fun movePlaylistSong(playlistId: Long, fromPosition: Int, toPosition: Int) {
-        scope.launch { dao.move(playlistId, fromPosition, toPosition) }
+        scope.launch { dao.movePlaylistSong(playlistId, fromPosition, toPosition) }
     }
 }

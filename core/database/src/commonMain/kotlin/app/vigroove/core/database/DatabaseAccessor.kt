@@ -351,7 +351,7 @@ interface DatabaseAccessor {
         SELECT * FROM SortedSongPlaylistMap
         INNER JOIN Song on Song.id = SortedSongPlaylistMap.songId
         WHERE playlistId = :id
-        ORDER BY SortedSongPlaylistMap.position
+        ORDER BY SortedSongPlaylistMap.position, SortedSongPlaylistMap.songId
         """
     )
     fun playlistSongs(id: Long): Flow<List<Song>>
@@ -563,19 +563,37 @@ interface DatabaseAccessor {
     @Query("UPDATE Song SET blacklisted = NOT blacklisted WHERE id = :songId")
     suspend fun toggleBlacklist(songId: String)
 
+    /** Mismo orden que [playlistSongs]: la fila N de la pantalla es el elemento N de esta lista. */
+    @Query("SELECT * FROM SongPlaylistMap WHERE playlistId = :playlistId ORDER BY position, songId")
+    suspend fun playlistMaps(playlistId: Long): List<SongPlaylistMap>
+
+    @Query("SELECT COALESCE(MAX(position) + 1, 0) FROM SongPlaylistMap WHERE playlistId = :playlistId")
+    suspend fun nextPlaylistPosition(playlistId: Long): Int
+
+    @Update
+    suspend fun updatePlaylistMaps(songPlaylistMaps: List<SongPlaylistMap>)
+
+    /**
+     * Mueve el tema de la fila [from] a la fila [to].
+     *
+     * Trabaja con filas y renumera la playlist entera en vez de desplazar posiciones: las que se guardaron con
+     * temas repetidos tienen huecos en la numeración, y ahí la fila que se ve y la posición no coinciden.
+     */
     @Transaction
-    @Query(
-        """
-        UPDATE SongPlaylistMap SET position =
-          CASE
-            WHEN position < :fromPosition THEN position + 1
-            WHEN position > :fromPosition THEN position - 1
-            ELSE :toPosition
-          END
-        WHERE playlistId = :playlistId AND position BETWEEN MIN(:fromPosition,:toPosition) and MAX(:fromPosition,:toPosition)
-        """
-    )
-    suspend fun move(playlistId: Long, fromPosition: Int, toPosition: Int)
+    suspend fun movePlaylistSong(playlistId: Long, from: Int, to: Int) {
+        val maps = playlistMaps(playlistId).toMutableList()
+        if (from !in maps.indices || to !in maps.indices) return
+        maps.add(to, maps.removeAt(from))
+        updatePlaylistMaps(renumbered(maps))
+    }
+
+    /** Quita un tema de la playlist y cierra el hueco. */
+    @Transaction
+    suspend fun removePlaylistSong(playlistId: Long, songId: String) {
+        val (removed, kept) = playlistMaps(playlistId).partition { it.songId == songId }
+        removed.forEach { delete(it) }
+        updatePlaylistMaps(renumbered(kept))
+    }
 
     @Query("DELETE FROM SongPlaylistMap WHERE playlistId = :id")
     suspend fun clearPlaylist(id: Long)
@@ -726,3 +744,7 @@ interface DatabaseAccessor {
         raw(RoomRawQuery("PRAGMA wal_checkpoint(FULL)"))
     }
 }
+
+/** Las filas que hay que tocar para que las posiciones sean 0, 1, 2… en el orden de [maps]. */
+private fun renumbered(maps: List<SongPlaylistMap>): List<SongPlaylistMap> =
+    maps.mapIndexedNotNull { index, map -> map.takeIf { it.position != index }?.copy(position = index) }

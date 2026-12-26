@@ -3,7 +3,9 @@ package app.vigroove.desktop
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -53,10 +55,15 @@ object KeyboardShortcuts {
         onQuit: () -> Unit
     ): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
+        val group = shortcutGroup(
+            ctrl = event.isCtrlPressed,
+            alt = event.isAltPressed,
+            meta = event.isMetaPressed
+        ) ?: return false
 
         // Ctrl+F y Ctrl+Q van ANTES de la guarda de foco: llevan modificador, así que no se confunden con
         // escribir, y buscar mientras ya estás escribiendo es justo lo que se espera.
-        if (event.isCtrlPressed) {
+        if (group == ShortcutGroup.Ctrl) {
             when (event.key) {
                 Key.F -> {
                     onSearch()
@@ -101,7 +108,8 @@ object KeyboardShortcuts {
                     return true
                 }
 
-                else -> Unit
+                // Con Ctrl y sin atajo propio NO se sigue: Ctrl+S barajaba la cola y Ctrl+L daba "me gusta".
+                else -> return false
             }
         }
 
@@ -158,4 +166,17 @@ object KeyboardShortcuts {
     // valor audible. Repetir esa lógica aquí habría dado dos ideas distintas de "silenciado".
     private fun changeVolume(delta: Int) =
         AudioEffects.setVolume((PlayerPreferences.volume + delta).coerceIn(0, 100))
+}
+
+/** A qué tabla de atajos va una pulsación según sus modificadores. */
+internal enum class ShortcutGroup { Plain, Ctrl }
+
+/**
+ * `null` = no es para nosotros. Con Alt o Meta manda el escritorio, y Ctrl+Alt es además como llega **AltGr**
+ * en Windows: sin descartarlo, escribir "€" o "@" contaba como un atajo con Ctrl.
+ */
+internal fun shortcutGroup(ctrl: Boolean, alt: Boolean, meta: Boolean): ShortcutGroup? = when {
+    alt || meta -> null
+    ctrl -> ShortcutGroup.Ctrl
+    else -> ShortcutGroup.Plain
 }

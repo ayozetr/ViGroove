@@ -245,8 +245,8 @@ fun FullPlayer(onCollapse: () -> Unit) {
     // Estado que publica el panel de letras para poder montar su menú desde la barra de arriba.
     var lyricsControl by remember(current.id) { mutableStateOf<LyricsControl?>(null) }
 
-    // Al saltar de una canción a una emisora con la letra abierta, el panel se queda vacío para siempre
-    // (no hay letra que buscar). Se cierra solo.
+    // Al saltar a una emisora con la letra abierta, el panel se cierra: puede que no diga qué suena, y
+    // entonces no hay letra que buscar.
     LaunchedEffect(current.id) { if (current.id.isRadio()) showLyrics = false }
     val likedAt by remember(current.id) { Database.likedAt(current.id) }.collectAsState(initial = null)
 
@@ -258,6 +258,9 @@ fun FullPlayer(onCollapse: () -> Unit) {
     // En una radio la carátula la pone lo que esté sonando (ver `RadioNowPlaying`), no el tema: cambia sola
     // con cada canción. Si la emisora no manda metadatos, se queda la imagen que el usuario le puso.
     val liveArtwork by RadioNowPlaying.artwork.collectAsState()
+    // En un directo solo hay letra que buscar si la emisora dice qué canción suena.
+    val liveTitle by RadioNowPlaying.title.collectAsState()
+    val hasLyrics = !current.id.isRadio() || !liveTitle.isNullOrBlank()
 
     LaunchedEffect(current.id) {
         coverResolved = false
@@ -307,10 +310,8 @@ fun FullPlayer(onCollapse: () -> Unit) {
             }
             Spacer(Modifier.weight(1f))
             VolumeControl()
-            // Descargar y letras no aplican a un directo: se ocultan en vez de dejar botones que no hacen
-            // nada (una radio no se puede descargar, y no hay una "canción" cuya letra buscar).
-            val isLive = current.id.isRadio()
-            if (!isLive) DownloadButton(item = current)
+            // Una radio no se puede descargar: se oculta en vez de dejar un botón que no hace nada.
+            if (!current.id.isRadio()) DownloadButton(item = current)
             // Toggle: cola de reproducción.
             Box(
                 modifier = Modifier.size(40.dp).clip(20.dp.roundedShape)
@@ -326,7 +327,8 @@ fun FullPlayer(onCollapse: () -> Unit) {
             }
             // Toggle: alterna entre carátula y letra. Su menú ⋯ va DENTRO del panel de la letra (como en
             // el original); estuvo un rato en el clic derecho de este botón y era poco descubrible.
-            if (!isLive) Box(
+            // Con el panel abierto se queda siempre: es la única forma de volver a la carátula.
+            if (hasLyrics || showLyrics) Box(
                 modifier = Modifier.size(40.dp).clip(20.dp.roundedShape)
                     .clickable { showLyrics = !showLyrics; if (showLyrics) showQueue = false else lyricsExpanded = false },
                 contentAlignment = Alignment.Center
@@ -389,9 +391,9 @@ fun FullPlayer(onCollapse: () -> Unit) {
                         .clip(thumbnailShape)
                         // Clic → letra; doble-clic → me gusta. (Sin swipe horizontal: en escritorio, un arrastre
                         // al hacer clic cambiaba de tema sin querer.)
-                        .pointerInput(current.id) {
+                        .pointerInput(current.id, hasLyrics) {
                             detectTapGestures(
-                                onTap = { showLyrics = !showLyrics; if (showLyrics) showQueue = false },
+                                onTap = { if (hasLyrics) showLyrics = true },
                                 onDoubleTap = {
                                     Database.like(current.toSong(), if (likedAt == null) System.currentTimeMillis() else null)
                                 }

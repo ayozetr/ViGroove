@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,6 +85,7 @@ import app.vigroove.composeapp.generated.resources.discord_rich_presence_descrip
 import app.vigroove.composeapp.generated.resources.empty_history
 import app.vigroove.composeapp.generated.resources.equalizer
 import app.vigroove.composeapp.generated.resources.equalizer_description
+import app.vigroove.composeapp.generated.resources.error_message
 import app.vigroove.composeapp.generated.resources.fade_between_tracks
 import app.vigroove.composeapp.generated.resources.fade_off
 import app.vigroove.composeapp.generated.resources.fetch_live_covers
@@ -179,9 +181,9 @@ import app.vigroove.desktop.data.RadioPreferences
 import app.vigroove.desktop.data.UI_SCALE_RANGE
 import app.vigroove.player.AudioEffects
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -285,13 +287,17 @@ private fun AppearanceSettingsSection() = with(AppearancePreferences) {
         SettingsGroup(title = stringResource(Res.string.interface_size)) {
             // El escritorio NO hereda el escalado del sistema (ver `AppearancePreferences.uiScale`), así
             // que en un panel 4K la ventana se dibuja al 100% y todo sale minúsculo. Esto es la salida.
+            //
+            // Se aplica al SOLTAR: cambiar la densidad a media pulsación cancela el arrastre en curso.
+            var pendingScale by remember(uiScale) { mutableFloatStateOf(uiScale) }
             SliderSettingsEntry(
                 title = stringResource(Res.string.ui_scale),
-                value = uiScale,
+                value = pendingScale,
                 valueRange = UI_SCALE_RANGE,
-                valueText = "${(uiScale * 100).roundToInt()}%",
+                valueText = "${(pendingScale * 100).roundToInt()}%",
                 // A pasos de 5%: el slider da valores continuos y un 113% no lo quiere nadie.
-                onValueChange = { uiScale = (it * 20).roundToInt() / 20f }
+                onValueChange = { pendingScale = (it * 20).roundToInt() / 20f },
+                onValueChangeFinished = { uiScale = pendingScale }
             )
             SettingsDescription(text = stringResource(Res.string.ui_scale_description))
         }
@@ -548,7 +554,8 @@ private fun SliderSettingsEntry(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     valueText: String,
-    onValueChange: (Float) -> Unit
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: (() -> Unit)? = null
 ) {
     val (colorPalette, typography) = LocalAppearance.current
     Column(modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 8.dp)) {
@@ -562,6 +569,7 @@ private fun SliderSettingsEntry(
         Slider(
             value = value,
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
             colors = SliderDefaults.colors(
                 thumbColor = colorPalette.accent,
@@ -774,6 +782,25 @@ private fun DatabaseSettingsSection() {
             )
         }
 
+        // Sin esto, una copia fallida (disco lleno, sin permisos) parecía hecha.
+        var backupError by remember { mutableStateOf<String?>(null) }
+
+        backupError?.let { reason ->
+            DefaultDialog(onDismiss = { backupError = null }) {
+                BasicText(
+                    text = stringResource(Res.string.error_message),
+                    style = typography.s.semiBold,
+                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp)
+                )
+                BasicText(
+                    text = reason,
+                    style = typography.xs.secondary,
+                    modifier = Modifier.padding(bottom = 8.dp, start = 16.dp, end = 16.dp)
+                )
+                DialogTextButton(text = stringResource(Res.string.close), onClick = { backupError = null })
+            }
+        }
+
         SettingsGroup(
             title = stringResource(Res.string.backup),
             description = stringResource(Res.string.backup_description)
@@ -784,7 +811,7 @@ private fun DatabaseSettingsSection() {
                 onClick = {
                     // El diálogo, en el hilo de UI (es modal nativo); la copia y el volcado del WAL, fuera.
                     chooseBackupTarget(backupTitle)?.let { target ->
-                        scope.launch { exportDatabaseTo(target) }
+                        scope.launch { backupError = exportDatabaseTo(target) }
                     }
                 }
             )
@@ -795,7 +822,11 @@ private fun DatabaseSettingsSection() {
         var restoreError by remember { mutableStateOf<RestoreError?>(null) }
 
         restoreError?.let { error ->
-            DefaultDialog(onDismiss = { restoreError = null }) {
+            val dismiss = {
+                if (error is RestoreError.Failed && error.mustExit) exitProcess(0)
+                restoreError = null
+            }
+            DefaultDialog(onDismiss = dismiss) {
                 BasicText(
                     text = stringResource(Res.string.nothing_was_restored),
                     style = typography.s.semiBold,
@@ -821,7 +852,7 @@ private fun DatabaseSettingsSection() {
                     style = typography.xs.secondary,
                     modifier = Modifier.padding(bottom = 8.dp, start = 16.dp, end = 16.dp)
                 )
-                DialogTextButton(text = stringResource(Res.string.close), onClick = { restoreError = null })
+                DialogTextButton(text = stringResource(Res.string.close), onClick = dismiss)
             }
         }
 
@@ -928,8 +959,10 @@ private fun chooseBackupTarget(dialogTitle: String): File? {
  * y con una biblioteca grande congelaba la ventana entera mientras SQLite volcaba el WAL. El diálogo de
  * fichero se queda donde estaba (es modal nativo de AWT y tiene que abrirse en el hilo de UI); lo que se va
  * fuera es el trabajo: volcar el WAL y copiar el fichero.
+ *
+ * Devuelve el motivo si no se pudo, o `null` si la copia está hecha.
  */
-private suspend fun exportDatabaseTo(target: File) = withContext(Dispatchers.IO) {
+private suspend fun exportDatabaseTo(target: File): String? = withContext(Dispatchers.IO) {
     runCatching {
         // La BD va en modo WAL: lo reciente vive en `data.db-wal`, no en `data.db`. Sin volcar el WAL
         // antes, el backup sale INCOMPLETO (y hasta con filas ya borradas). Es lo que hace el original.
@@ -939,8 +972,7 @@ private suspend fun exportDatabaseTo(target: File) = withContext(Dispatchers.IO)
             target.toPath(),
             StandardCopyOption.REPLACE_EXISTING
         )
-    }
-    Unit
+    }.exceptionOrNull()?.let { it.message ?: it::class.simpleName.orEmpty() }
 }
 
 /**
@@ -953,7 +985,9 @@ private sealed interface RestoreError {
     data class TooSmall(val name: String) : RestoreError
     data class NotSqlite(val name: String) : RestoreError
     data class WrongVersion(val found: Int) : RestoreError
-    data class Failed(val reason: String) : RestoreError
+
+    /** [mustExit]: falló con la BD ya cerrada. La biblioteca sigue intacta, pero hay que reabrir la app. */
+    data class Failed(val reason: String, val mustExit: Boolean) : RestoreError
 }
 
 /**
@@ -1013,15 +1047,22 @@ private suspend fun importDatabase(dialogTitle: String): RestoreError? {
     // El diálogo y la validación (100 bytes) van en el hilo de UI; el volcado del WAL y las dos copias
     // del fichero, no: con una biblioteca grande el `runBlocking { checkpoint() }` que había aquí dejaba
     // la ventana congelada sin ninguna señal de que estuviera trabajando.
-    return withContext(Dispatchers.IO) { restoreFrom(source) }
+    // `NonCancellable`: salir de Ajustes a mitad no puede dejar la BD cerrada y a medio sustituir.
+    return withContext(NonCancellable + Dispatchers.IO) { restoreFrom(source) }
 }
 
-private fun restoreFrom(source: File): RestoreError? {
+private suspend fun restoreFrom(source: File): RestoreError? {
+    val target = databaseFile
+    val incoming = File(target.parentFile, "${target.name}.restoring")
+    var isClosed = false
+
     return runCatching {
-        val target = databaseFile
-        // Volcar el WAL ANTES de sobrescribir: si no, lo que quedara pendiente en `data.db-wal` podría
-        // escribirse encima de la BD recién restaurada. Es lo que hace el original antes de restaurar.
-        runBlocking { Database.checkpoint() }   // ya se corre en IO: ver `importDatabase`
+        // Lo que más falla (disco lleno, origen ilegible) se hace a un lado y con la BD todavía abierta.
+        Files.copy(source.toPath(), incoming.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        // Cerrarla ANTES de sobrescribir: vuelca el WAL, que si no podría escribirse encima de la BD recién
+        // restaurada, y suelta el fichero, que en Windows no se puede sustituir mientras esté abierto.
+        isClosed = true
+        Database.close()
         // Red de seguridad: el fichero puede ser una BD válida y aun así no ser la que el usuario creía.
         // Restaurar no se puede deshacer, así que lo que había se guarda al lado en vez de evaporarse.
         if (target.isFile) Files.copy(
@@ -1029,13 +1070,16 @@ private fun restoreFrom(source: File): RestoreError? {
             File(target.parentFile, "${target.name}.before-restore").toPath(),
             StandardCopyOption.REPLACE_EXISTING
         )
-        Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        Files.move(incoming.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         // Descartar WAL/SHM antiguos para que SQLite abra la BD recién restaurada al arrancar.
         File(target.parentFile, "${target.name}-wal").delete()
         File(target.parentFile, "${target.name}-shm").delete()
     }.fold(
         onSuccess = { exitProcess(0) },
-        onFailure = { RestoreError.Failed(it.message ?: it::class.simpleName.orEmpty()) }
+        onFailure = {
+            incoming.delete()
+            RestoreError.Failed(it.message ?: it::class.simpleName.orEmpty(), mustExit = isClosed)
+        }
     )
 }
 

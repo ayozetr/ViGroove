@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,16 +50,22 @@ import app.vigroove.android.ui.components.FadingRow
 import app.vigroove.android.ui.components.ShimmerHost
 import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vigroove.android.ui.components.themed.Header
+import app.vigroove.android.ui.components.themed.LoadError
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.ui.components.themed.TextPlaceholder
 import app.vigroove.android.ui.items.AlbumItem
 import app.vigroove.android.ui.items.AlbumItemPlaceholder
 import app.vigroove.android.ui.items.SongItem
-import app.vigroove.android.utils.center
 import app.vigroove.android.utils.color
 import app.vigroove.android.utils.rememberSnapLayoutInfo
-import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
+import app.vigroove.composeapp.generated.resources.Res
+import app.vigroove.composeapp.generated.resources.discover
+import app.vigroove.composeapp.generated.resources.moods_and_genres
+import app.vigroove.composeapp.generated.resources.more
+import app.vigroove.composeapp.generated.resources.new_released_albums
+import app.vigroove.composeapp.generated.resources.search
+import app.vigroove.composeapp.generated.resources.trending
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.core.ui.shimmer
@@ -69,14 +76,6 @@ import app.vigroove.player.toPlayableItem
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.requests.discoverPage
 import org.jetbrains.compose.resources.stringResource
-import app.vigroove.composeapp.generated.resources.Res
-import app.vigroove.composeapp.generated.resources.discover
-import app.vigroove.composeapp.generated.resources.moods_and_genres
-import app.vigroove.composeapp.generated.resources.new_released_albums
-import app.vigroove.composeapp.generated.resources.trending
-import app.vigroove.composeapp.generated.resources.more
-import app.vigroove.composeapp.generated.resources.error_message
-import app.vigroove.composeapp.generated.resources.search
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -107,8 +106,11 @@ fun HomeDiscovery(
 
     var discoverPage by remember { mutableStateOf<Result<Innertube.DiscoverPage>?>(null) }
 
-    LaunchedEffect(Unit) {
-        if (discoverPage?.isSuccess != true) discoverPage = Innertube.discoverPage()
+    var attempt by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(attempt) {
+        discoverPage = null
+        discoverPage = Innertube.discoverPage()
     }
 
     BoxWithConstraints {
@@ -174,7 +176,9 @@ fun HomeDiscovery(
                             .height((4 * (64 + 4)).dp)
                     ) {
                         items(
-                            items = page.moods.sortedBy { it.title },
+                            items = page.moods
+                                .distinctBy { it.endpoint.params ?: it.title }
+                                .sortedBy { it.title },
                             key = { it.endpoint.params ?: it.title }
                         ) {
                             MoodItem(
@@ -215,7 +219,7 @@ fun HomeDiscovery(
                     }
 
                     LazyRow(contentPadding = endPaddingValues) {
-                        items(items = page.newReleaseAlbums, key = { it.key }) {
+                        items(items = page.newReleaseAlbums.distinctBy { it.key }, key = { it.key }) {
                             AlbumItem(
                                 album = it,
                                 thumbnailSize = Dimensions.thumbnails.album,
@@ -272,7 +276,7 @@ fun HomeDiscovery(
                             .height((Dimensions.thumbnails.song + Dimensions.items.verticalPadding * 2) * 4)
                     ) {
                         items(
-                            items = page.trending.songs,
+                            items = page.trending.songs.distinctBy { it.key },
                             key = Innertube.SongItem::key
                         ) { song ->
                             SongItem(
@@ -295,13 +299,7 @@ fun HomeDiscovery(
                     }
                 }
             } ?: discoverPage?.exceptionOrNull()?.let {
-                BasicText(
-                    text = stringResource(Res.string.error_message),
-                    style = typography.s.secondary.center,
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(all = 16.dp)
-                )
+                LoadError(onRetry = { attempt++ })
             } ?: ShimmerHost {
                 TextPlaceholder(modifier = sectionTextModifier)
                 LazyHorizontalGrid(

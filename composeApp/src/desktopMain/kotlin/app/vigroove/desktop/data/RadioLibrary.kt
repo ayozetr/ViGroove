@@ -57,6 +57,11 @@ object RadioLibrary {
     // responde ya, y el disco va detrás.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val writeLock = Any()
+
+    /** Hay cambios en memoria que aún no están en disco. */
+    @Volatile private var dirty = false
+
     private val _stations = MutableStateFlow<List<RadioStation>>(emptyList())
     val stations: StateFlow<List<RadioStation>> = _stations.asStateFlow()
 
@@ -72,37 +77,72 @@ object RadioLibrary {
         // Se descarta la duplicada por URL: añadir dos veces la misma emisora no aporta nada y ensucia la
         // lista. Se compara sin distinguir mayúsculas ni la barra final, que es como la gente las pega.
         val key = normalise(station.streamUrl)
-        if (_stations.value.any { normalise(it.streamUrl) == key }) return
-        _stations.value = (_stations.value + station).sortedForDisplay()
-        persist()
+        mutate { list -> if (list.any { normalise(it.streamUrl) == key }) list else list + station }
     }
 
     fun addAll(stations: List<RadioStation>): Int {
-        val existing = _stations.value.mapTo(mutableSetOf()) { normalise(it.streamUrl) }
-        val nuevas = stations.filter { existing.add(normalise(it.streamUrl)) }
-        if (nuevas.isEmpty()) return 0
-        _stations.value = (_stations.value + nuevas).sortedForDisplay()
-        persist()
-        resolvePlaylists(nuevas)
+        var nuevas = emptyList<RadioStation>()
+        mutate { list ->
+            val existing = list.mapTo(mutableSetOf()) { normalise(it.streamUrl) }
+            nuevas = stations.filter { existing.add(normalise(it.streamUrl)) }
+            list + nuevas
+        }
+        if (nuevas.isNotEmpty()) resolvePlaylists(nuevas)
         return nuevas.size
     }
 
     fun update(station: RadioStation) {
-        _stations.value = _stations.value
-            .map { if (it.id == station.id) station else it }
-            .sortedForDisplay()
-        persist()
+        mutate { list -> list.map { if (it.id == station.id) station else it } }
+        // Al editarla también se puede pegar un `.pls`; si la URL no es una lista, esto no hace nada.
+        resolvePlaylists(listOf(station))
     }
 
-    fun remove(id: String) {
-        _stations.value = _stations.value.filterNot { it.id == id }
-        persist()
-    }
+    fun remove(id: String) = mutate { list -> list.filterNot { it.id == id } }
 
     /** Marca o desmarca una favorita; las favoritas suben al principio de la lista. */
-    fun toggleFavorite(id: String) {
-        val station = _stations.value.firstOrNull { it.id == id } ?: return
-        update(station.copy(favorite = !station.favorite))
+    fun toggleFavorite(id: String) = mutate { list ->
+        list.map { if (it.id == id) it.copy(favorite = !it.favorite) else it }
+    }
+
+    /**
+     * Cambia SOLO la URL, y solo si sigue siendo [from]: quien llama viene de una petición de red, y
+     * entretanto el usuario puede haber renombrado, marcado, editado o borrado la emisora.
+     *
+     * Devuelve la emisora ya cambiada, o `null` si no se ha tocado.
+     */
+    fun updateStreamUrl(id: String, from: String, to: String): RadioStation? {
+        var updated: RadioStation? = null
+        mutate { list ->
+            list.map { station ->
+                if (station.id == id && station.streamUrl == from) station.copy(streamUrl = to).also { updated = it }
+                else station
+            }
+        }
+        return updated
+    }
+
+    /** Único camino para cambiar la lista: lee y escribe sobre el estado actual, sin pisar otro cambio. */
+    private fun mutate(change: (List<RadioStation>) -> List<RadioStation>) {
+        synchronized(this) {
+            val before = _stations.value
+            val after = change(before).sortedForDisplay()
+            if (after == before) return
+            _stations.value = after
+            dirty = true
+        }
+        scope.launch { flush() }
+    }
+
+    /**
+     * Guarda lo que haya pendiente. De uno en uno y leyendo la lista YA dentro del candado: con una copia por
+     * escritura, la más vieja podía acabar la última y deshacer un cambio. Lo llama también el cierre.
+     */
+    fun flush() {
+        synchronized(writeLock) {
+            if (!dirty) return
+            dirty = false
+            write(_stations.value)
+        }
     }
 
     /**
@@ -115,7 +155,7 @@ object RadioLibrary {
         scope.launch {
             stations.forEach { station ->
                 val real = RadioMetadata.resolvePlaylist(station.streamUrl)
-                if (real != station.streamUrl) update(station.copy(streamUrl = real))
+                if (real != station.streamUrl) updateStreamUrl(station.id, from = station.streamUrl, to = real)
             }
         }
     }
@@ -129,11 +169,6 @@ object RadioLibrary {
      * lista truncada si el proceso muere a media escritura, y una lista de emisoras a medias no se nota
      * hasta que faltan.
      */
-    private fun persist() {
-        val snapshot = _stations.value
-        scope.launch { write(snapshot) }
-    }
-
     private fun write(stations: List<RadioStation>) {
         runCatching {
             file.parentFile?.mkdirs()

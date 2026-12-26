@@ -3,8 +3,14 @@ package app.vigroove.desktop
 import app.vigroove.core.data.AppDirs
 import java.io.File
 import java.io.RandomAccessFile
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
+import java.nio.channels.ServerSocketChannel
+import java.nio.channels.SocketChannel
+import java.nio.file.Files
+import kotlin.concurrent.thread
 
 /**
  * Impide que ViGroove se abra dos veces.
@@ -42,4 +48,32 @@ object SingleInstance {
         // arrancar dos veces es molesto; el de no arrancar nunca, inaceptable.
         true
     }
+
+    private val socketFile get() = File(AppDirs.data, "instance.sock").toPath()
+
+    /**
+     * Escucha a las siguientes instancias, que se conectan para pedir que se enseñe la ventana.
+     *
+     * Es un socket Unix (los hay también en Windows 10 en adelante) y no un puerto: vive en la carpeta de
+     * datos del usuario y no abre nada a la red. MPRIS no basta porque necesita D-Bus, que en Windows no hay.
+     */
+    fun listen(onRaise: () -> Unit) {
+        if (lock == null) return // sin el candado puede haber otra instancia, y el socket sería el suyo
+        runCatching {
+            Files.deleteIfExists(socketFile) // el que dejó una sesión anterior
+            val server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
+                .bind(UnixDomainSocketAddress.of(socketFile))
+            thread(isDaemon = true, name = "single-instance") {
+                while (server.isOpen) {
+                    val connected = runCatching { server.accept().close() }.isSuccess
+                    if (connected) onRaise() else runCatching { server.close() }
+                }
+            }
+        }
+    }
+
+    /** Pide a la instancia abierta que enseñe su ventana. `false` si no contesta nadie. */
+    fun raiseRunning(): Boolean = runCatching {
+        SocketChannel.open(UnixDomainSocketAddress.of(socketFile)).close()
+    }.isSuccess
 }

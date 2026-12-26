@@ -29,19 +29,26 @@ object LocalLibraryScanner {
 
     /**
      * Escanea [folderPath] y **sincroniza** la biblioteca local: añade/refresca lo que hay y **quita lo que
-     * ya no está** en disco. Si la carpeta no existe (disco desmontado, ruta borrada) no hace NADA — así un
-     * fallo de montaje no se lleva por delante la biblioteca entera.
+     * ya no está** en disco. Si la carpeta no existe, o está pero no se ha podido leer entera, no quita NADA:
+     * ver [idsToPrune].
      */
     fun scan(folderPath: String) {
         val root = File(folderPath).takeIf { it.isDirectory } ?: return
         scope.launch {
             val found = mutableSetOf<String>()
+            val excluded = mutableSetOf<String>()
+            var complete = true
             val batch = mutableListOf<Song>()
             root.walkTopDown()
+                .onFail { _, _ -> complete = false }
                 .filter { it.isFile && it.extension.lowercase() in audioExts }
                 // Fuera las notas de voz: los audios de WhatsApp son `.opus`, que es formato de música
                 // legítimo, así que la extensión no sirve para distinguirlos — ver [VoiceNotes].
-                .filter { !VoiceNotes.isVoiceNote(it.name, it.absolutePath) }
+                .filter { file ->
+                    val voiceNote = VoiceNotes.isVoiceNote(file.name, file.absolutePath)
+                    if (voiceNote) excluded += "local:${file.absolutePath}"
+                    !voiceNote
+                }
                 .forEach { file ->
                     val id = "local:${file.absolutePath}"
                     found += id
@@ -65,7 +72,16 @@ object LocalLibraryScanner {
                 }
             if (batch.isNotEmpty()) Database.upsertScannedSongs(batch.toList())
             // Los que estaban en la BD y ya no aparecen = ficheros borrados/movidos → fuera.
-            Database.pruneLocalSongs(root.absolutePath, found)
+            val prefix = "local:" + root.absolutePath.removeSuffix(File.separator) + File.separator
+            Database.deleteSongs(
+                idsToPrune(
+                    root = root.absoluteFile,
+                    knownIds = Database.songIdsWithPrefix(prefix),
+                    foundIds = found,
+                    excludedIds = excluded,
+                    scanComplete = complete
+                )
+            )
         }
     }
 
@@ -114,6 +130,47 @@ object LocalLibraryScanner {
                 f.nameWithoutExtension.lowercase() in setOf("cover", "folder", "front") &&
                 f.extension.lowercase() in setOf("jpg", "jpeg", "png")
         }?.firstOrNull()?.toURI()?.toString()
+}
+
+/**
+ * Qué temas locales hay que quitar de la biblioteca tras escanear [root]. Borrar uno se lleva sus "me gusta",
+ * su tiempo escuchado y su sitio en las playlists, así que **ante la duda no se borra**.
+ *
+ * El caso que obliga a esto: un disco sin montar deja su punto de montaje como una carpeta que existe, se lee
+ * y está VACÍA, indistinguible a primera vista de haber borrado toda la música. Por eso:
+ *  - sin ningún tema encontrado, o con alguna carpeta ilegible, no se quita nada;
+ *  - de cada tema que falta se busca la carpeta más cercana que aún se pueda leer. Si está vacía (un montaje
+ *    dentro de la biblioteca) o sigue listando lo que falta (enlace roto, sin permisos), se queda.
+ *
+ * [excludedIds] son los que están pero ya no se quieren (notas de voz). [list] da los nombres de una carpeta,
+ * o `null` si no se puede leer.
+ */
+internal fun idsToPrune(
+    root: File,
+    knownIds: Collection<String>,
+    foundIds: Set<String>,
+    excludedIds: Set<String>,
+    scanComplete: Boolean,
+    list: (File) -> Set<String>? = { it.list()?.toSet() }
+): List<String> {
+    if (!scanComplete || foundIds.isEmpty()) return emptyList()
+
+    val listings = HashMap<File, Set<String>?>()
+
+    fun isGone(file: File): Boolean {
+        var missing = file
+        while (missing != root) {
+            val parent = missing.parentFile ?: return false
+            val names = listings.getOrPut(parent) { list(parent) }
+            if (names != null) return names.isNotEmpty() && missing.name !in names
+            missing = parent
+        }
+        return false
+    }
+
+    return knownIds.filter { id ->
+        id !in foundIds && (id in excludedIds || isGone(File(id.removePrefix("local:"))))
+    }
 }
 
 /** Selector de carpeta (Compose Desktop no trae uno nativo) con Swing en el EDT. */

@@ -57,7 +57,7 @@ object YtDlpUpdater {
                 CompletableFuture.supplyAsync { process.inputStream.bufferedReader().readText() }
                     .get(15, TimeUnit.SECONDS)
             } finally {
-                if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
+                if (!process.waitFor(2, TimeUnit.SECONDS)) process.killTree()
             }
             // Solo el token de versión (yyyy.mm.dd[.n]): con redirectErrorStream, un warning junto al número
             // hacía que el trim() nunca igualara al tag y se re-descargaran 3 MB en cada arranque.

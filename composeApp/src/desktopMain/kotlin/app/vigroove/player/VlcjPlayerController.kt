@@ -24,13 +24,14 @@ import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 import uk.co.caprica.vlcj.player.component.AudioPlayerComponent
 import java.util.concurrent.atomic.AtomicInteger
 
+private const val POLL_TICK_MS = 500L
+private const val FADE_TICK_MS = 100L
+
 /**
  * Reproductor de escritorio con libVLC (vlcj). Resuelve la URL reproducible con `yt-dlp -g`
  * y la reproduce con el `MediaPlayer` de VLC. Publica el estado como StateFlow para la UI.
  */
-private const val POLL_TICK_MS = 500L
-private const val FADE_TICK_MS = 100L
-
+@Suppress("LargeClass") // Todo su estado va bajo un mismo candado: partirlo obligaría a compartirlo.
 class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController {
     private val _currentItem = MutableStateFlow<PlayableItem?>(null)
     private val _queue = MutableStateFlow<List<PlayableItem>>(emptyList())
@@ -61,6 +62,37 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
 
     private val component: AudioPlayerComponent
     private val player: MediaPlayer
+
+    private val released = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Protege la cola, el tema en curso y las órdenes a libVLC. Aquí entran la interfaz, D-Bus, el
+     * temporizador y las corrutinas de carga: sin él se perdían cambios en la cola y se podía mandar
+     * reproducir sobre un reproductor ya liberado.
+     *
+     * **Los eventos nativos NO lo pueden tomar**: `stop()` espera al hilo de VLC con el candado cogido.
+     */
+    private val lock = Any()
+
+    /**
+     * Número de la carga vigente. Cada una se queda con el suyo y, si al volver ya no coincide, es que el
+     * usuario ha pedido otra cosa: ni reproduce ni cuenta como fallo del tema que suena AHORA.
+     */
+    @Volatile private var loadToken = 0L
+
+    /** Hay una carga en marcha (resolviendo la URL o esperando a reintentar). */
+    @Volatile private var pendingLoad = false
+
+    /** Lo que quiere el usuario. Una pausa mientras se resuelve la URL no tiene medio que pausar. */
+    @Volatile private var playWhenReady = false
+
+    /** yt-dlp de la carga vigente, para matarlo si se pide otro tema. */
+    private var resolver: Process? = null
+
+    /** Cuándo se le dio el medio a libVLC (reloj monotónico, ms). */
+    private var loadedAt = 0L
+    private var radioAttempts = 0
+    private var instantEnds = 0
 
     // Reintentos por tema: las URLs de stream de YouTube caducan/fallan a veces; re-resolvemos y reintentamos.
     private val retryCount = AtomicInteger(0)
@@ -128,8 +160,17 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                 }
             }
             // No llamar de vuelta al player desde el hilo nativo: diferir con una corrutina.
-            override fun finished(mp: MediaPlayer) { scope.launch { onFinished() } }
-            override fun error(mp: MediaPlayer) { scope.launch { onPlaybackFailure("Playback error — couldn't play this track.") } }
+            // El número de carga se lee AQUÍ y no dentro de la corrutina: para cuando corra puede haber otro tema.
+            override fun finished(mp: MediaPlayer) {
+                val token = loadToken
+                scope.launch { onFinished(token) }
+            }
+            override fun error(mp: MediaPlayer) {
+                val token = loadToken
+                _isPlaying.value = false
+                statsPause()
+                scope.launch { onPlaybackFailure(PLAYBACK_ERROR, token) }
+            }
         })
         // Polling de posición como respaldo de los eventos (+ salto de tramos SponsorBlock).
         //
@@ -142,21 +183,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                 // Durante un fundido se refresca más a menudo: a 2 Hz la rampa de volumen se oiría a
                 // escalones. Fuera del fundido vuelve a 500 ms, que es de sobra para la barra de posición.
                 delay(if (fadeApplied) FADE_TICK_MS else POLL_TICK_MS)
-                if (_isPlaying.value) {
-                    val t = player.status().time()
-                    _positionMs.value = t
-                    val len = player.status().length()
-                    if (len > 0) _durationMs.value = len
-                    // SponsorBlock: si la posición cae en un tramo "music_offtopic", salta a su final.
-                    if (app.vigroove.desktop.data.PlayerPreferences.sponsorBlock && sbSegments.isNotEmpty()) {
-                        val seg = sbSegments.firstOrNull { t >= it.startMs && t < it.endMs - 300 }
-                        if (seg != null) {
-                            player.controls().setTime(seg.endMs)
-                            _positionMs.value = seg.endMs
-                        }
-                    }
-                    applyFade(position = t, duration = len)
-                }
+                if (_isPlaying.value) pollPosition()
             }
         }
 
@@ -178,6 +205,24 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                 QueuePersistence.save(q, i, _positionMs.value)
             }
         }
+    }
+
+    private fun pollPosition(): Unit = synchronized(lock) {
+        // Se vuelve a mirar ya con el candado: si acaban de cambiar de tema, la posición es del anterior.
+        if (released.get() || !_isPlaying.value) return@synchronized
+        val t = player.status().time()
+        _positionMs.value = t
+        val len = player.status().length()
+        if (len > 0) _durationMs.value = len
+        // SponsorBlock: si la posición cae en un tramo "music_offtopic", salta a su final.
+        if (app.vigroove.desktop.data.PlayerPreferences.sponsorBlock && sbSegments.isNotEmpty()) {
+            val seg = sbSegments.firstOrNull { t >= it.startMs && t < it.endMs - 300 }
+            if (seg != null) {
+                player.controls().setTime(seg.endMs)
+                _positionMs.value = seg.endMs
+            }
+        }
+        applyFade(position = t, duration = len)
     }
 
     // ---- Estadísticas de escucha (Historial + "Top") ----
@@ -206,15 +251,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             return
         }
 
-        val windowMs = (seconds * 1000).toLong()
-        val remaining = if (duration > 0) duration - position else Long.MAX_VALUE
-        // Entrada = primeros segundos del tema; salida = últimos. Con `duration <= 0` (aún sin longitud
-        // conocida) `remaining` vale MAX_VALUE, así que no se atenúa por error.
-        val factor = when {
-            position < windowMs -> position.toFloat() / windowMs
-            remaining < windowMs -> remaining.toFloat() / windowMs
-            else -> 1f
-        }.coerceIn(0f, 1f)
+        val factor = fadeFactor(position, duration, windowMs = (seconds * 1000).toLong())
 
         if (factor >= 1f && !fadeApplied) return
         AudioEffects.applyFadeFactor(factor)
@@ -267,27 +304,73 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         if (awaitWrite) runBlocking { db.recordPlaybackNow(id, played) } else db.recordPlayback(id, played)
     }
 
-    private fun onFinished() {
+    private fun onFinished(token: Long): Unit = synchronized(lock) {
+        if (released.get() || token != loadToken) return@synchronized
+        val playedMs = nowMs() - loadedAt
+        if (_currentItem.value?.id?.isRadio() == true) {
+            onRadioDropped(playedMs)
+            return@synchronized
+        }
+        instantEnds = nextInstantEnds(instantEnds, playedMs)
+        val loopSize = if (_repeatMode.value == RepeatMode.ONE) 1 else _queue.value.size
+        if (_repeatMode.value != RepeatMode.OFF && isEndlessLoop(instantEnds, loopSize)) {
+            instantEnds = 0
+            _isPlaying.value = false
+            statsFlush()
+            _error.value = RuntimeException(PLAYBACK_ERROR)
+            return@synchronized
+        }
         when (_repeatMode.value) {
-            RepeatMode.ONE -> playIndex(_currentIndex.value)
+            RepeatMode.ONE -> playIndex(_currentIndex.value, autoplay = false)
+
             else -> {
                 val next = _currentIndex.value + 1
                 when {
-                    next < _queue.value.size -> playIndex(next)
-                    _repeatMode.value == RepeatMode.ALL && _queue.value.isNotEmpty() -> playIndex(0)
+                    next < _queue.value.size -> playIndex(next, autoplay = false)
+
+                    _repeatMode.value == RepeatMode.ALL && _queue.value.isNotEmpty() -> playIndex(0, autoplay = false)
+
                     // Se acabó la cola: no habrá otro playIndex que vuelque las estadísticas, así que aquí.
-                    else -> { _isPlaying.value = false; statsFlush() }
+                    else -> {
+                        _isPlaying.value = false
+                        statsFlush()
+                    }
                 }
             }
         }
     }
 
     /**
+     * Un directo no termina: si libVLC dice que ha acabado es que el servidor ha cortado. Se reconecta a la
+     * MISMA emisora, cada vez con más espera, en vez de pasar a la siguiente como si fuera una canción.
+     */
+    private fun onRadioDropped(playedMs: Long) {
+        _isPlaying.value = false
+        statsPause()
+        val item = _currentItem.value ?: return
+        radioAttempts = nextRadioAttempt(radioAttempts, playedMs)
+        val wait = radioReconnectDelayMs(radioAttempts)
+        if (wait == null) giveUp(PLAYBACK_ERROR) else reloadAfter(wait, item)
+    }
+
+    private fun nowMs() = System.nanoTime() / 1_000_000
+
+    /**
      * Reproduce el tema [index] de la cola. [startSeconds] arranca en ese punto: lo usa la REANUDACIÓN, que
      * antes llamaba a `attemptPlay` por su cuenta y por eso NO registraba el tema (ni Historial, ni tiempo
      * para "Top", ni SponsorBlock) — el primer tema de cada sesión se perdía.
+     *
+     * [autoplay] = lo ha pedido el usuario y tiene que sonar. En los avances automáticos va a `false`: se
+     * respeta la pausa que hubiera (p. ej. la del temporizador, si saltó mientras se cargaba el tema).
      */
-    private fun playIndex(index: Int, startSeconds: Long = 0, step: Int = 1, skipExplicit: Boolean = true) {
+    private fun playIndex(
+        index: Int,
+        startSeconds: Long = 0,
+        step: Int = 1,
+        skipExplicit: Boolean = true,
+        autoplay: Boolean = true
+    ): Unit = synchronized(lock) {
+        if (released.get()) return@synchronized
         val queue = _queue.value
         // "Ocultar explícitos": el reproductor también los salta. Se busca el primero apto EN EL SENTIDO DE
         // LA MARCHA ([step]); si no queda ninguno, se para (guarda anti-bucle: con una cola entera de
@@ -302,18 +385,20 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             if (target !in queue.indices) {
                 // Hacia ATRÁS no hay nada apto: no se toca nada. Pulsar "anterior" al principio de la cola no
                 // puede APAGAR la música — lo natural es que siga sonando lo que sonaba.
-                if (step < 0) return
+                if (step < 0) return@synchronized
                 // Hacia delante sí se acabó la cola: hay que PARAR de verdad, no solo decir que se ha parado.
                 // Antes solo se ponía `_isPlaying = false` y el audio seguía sonando: el botón mostraba
                 // "play" con música, la barra se congelaba (`SmoothPosition` cancela su interpolación al ver
                 // `isPlaying=false`) y el polling dejaba de refrescar la posición.
                 runCatching { player.controls().stop() }
+                supersedeLoad()
                 _isPlaying.value = false
                 statsFlush()
-                return
+                return@synchronized
             }
         }
-        val item = queue.getOrNull(target) ?: return
+        val item = queue.getOrNull(target) ?: return@synchronized
+        if (autoplay) playWhenReady = true
         // **Se para el medio anterior YA**, antes de resolver el nuevo. `attemptPlay` lanza yt-dlp en una
         // corrutina y no llama a `play()` hasta que responde (hasta 30 s), así que sin este stop el tema
         // ANTERIOR seguía sonando mientras la pantalla ya mostraba el nuevo: título, artista y carátula de
@@ -326,12 +411,16 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         //
         // El precio es el silencio mientras se resuelve (~1 s), que es lo correcto: has pedido otro tema.
         runCatching { player.controls().stop() }
+        _isPlaying.value = false
+        supersedeLoad()
+        radioAttempts = 0
+        if (autoplay) instantEnds = 0
         statsFlush() // cierra la escucha del tema anterior ANTES de cambiar de tema
         statsSongId = item.id
         resumeSeconds = null // ya se carga el medio aquí: no queda reanudación pendiente
         _currentIndex.value = target
         _currentItem.value = item
-        _positionMs.value = 0L
+        _positionMs.value = startSeconds * 1000
         // La duración TAMBIÉN se resetea: la del tema anterior seguía publicada hasta que VLC emitiera
         // `lengthChanged` del nuevo, y en esa ventana cualquiera que hiciera `duration - position` (la barra,
         // "hasta que acabe el tema"…) calculaba con la duración equivocada.
@@ -341,13 +430,24 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         // Radio: empieza (o corta) el sondeo de "qué suena ahora". Se llama SIEMPRE, también al pasar a una
         // canción normal, porque es lo que limpia el último título en directo — si no, se quedaría pegado.
         RadioNowPlaying.track(item.id) { _isPlaying.value }
+        sbSegments = emptyList()
+        if (!playWhenReady) {
+            // En pausa se cambia de tema pero no se carga: queda pendiente para el siguiente play.
+            resumeSeconds = startSeconds
+            return@synchronized
+        }
+        loadSponsorBlock(item)
+        registerPlayed(item)
+        attemptPlay(item)
+    }
+
+    private fun loadSponsorBlock(item: PlayableItem) {
         // SponsorBlock: descarga los tramos a saltar del tema (solo remotos) en segundo plano.
         //
         // **Se mira el ajuste ANTES de pedir nada**, y no solo al saltar. Antes se descargaba siempre y el
         // toggle solo decidía si se hacía caso: apagarlo NO cortaba el tráfico, así que la app seguía
         // hablando con sponsor.ajay.app en cada tema aunque el usuario lo hubiera desactivado. El original
         // corta en el mismo sitio (`PlayerService.maybeSponsorBlock`: `if (!enabled) { cancel; return }`).
-        sbSegments = emptyList()
         if (!item.id.startsWith("local:") && !item.id.isRadio() &&
             app.vigroove.desktop.data.PlayerPreferences.sponsorBlock
         ) {
@@ -356,6 +456,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                 if (_currentItem.value?.id == item.id) sbSegments = segs
             }
         }
+    }
+
+    private fun registerPlayed(item: PlayableItem) {
         // Registra el tema (alimenta "Songs") + sus enlaces artista/álbum en orden (FKs de los maps).
         //
         // Las RADIOS se quedan fuera: una emisora no es una canción. Si entrara aquí, aparecería en
@@ -374,7 +477,6 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             artistName = item.artist,
             albumId = item.albumId
         )
-        attemptPlay(item, startSeconds = startSeconds)
     }
 
     private fun formatDuration(ms: Long): String {
@@ -396,51 +498,96 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     private fun isLocal(item: PlayableItem) =
         item.id.startsWith("local:") || DownloadManager.localPath(item.id) != null
 
-    /** Resuelve el MRL (fichero local o URL de stream) y lo reproduce. */
-    private fun attemptPlay(item: PlayableItem, startSeconds: Long = 0) {
+    /** Deja sin efecto la carga en curso, si la hay, y mata su yt-dlp. Devuelve el número de la siguiente. */
+    private fun supersedeLoad(): Long = synchronized(lock) {
+        pendingLoad = false
+        resolver?.killTree()
+        resolver = null
+        ++loadToken
+    }
+
+    /**
+     * Resuelve el MRL (fichero local o URL de stream) y lo reproduce desde [_positionMs]. El punto de
+     * arranque se mira al ir a sonar y no al empezar a cargar, así un salto hecho mientras tanto se respeta.
+     */
+    private fun attemptPlay(item: PlayableItem) {
+        val token = synchronized(lock) { supersedeLoad().also { pendingLoad = true } }
         scope.launch(Dispatchers.IO) {
             // Ficheros locales: se pasa la RUTA PELADA, no un URI. `File.toURI()` de Java devuelve
             // `file:/ruta` (con UNA sola barra) y libVLC lo rechaza con un error de reproducción; con la
             // ruta tal cual, VLC la abre sin problema. (Afectaba a la pestaña Local y a las descargas.)
             // Radio: la URL del stream ES el id, así que va tal cual a libVLC — reproduce ICY/HTTP sin
-            // ayuda y yt-dlp aquí solo añadiría un proceso y una espera.
+            // ayuda y yt-dlp aquí solo añadiría un proceso y una espera. Solo HTTP: la URL puede venir de un
+            // directorio público y libVLC abriría igual un `file:` o un `smb:`.
             val mrl: String? = when {
                 item.id.startsWith("local:") -> item.id.removePrefix("local:")
-                item.id.isRadio() -> item.id.removePrefix(RADIO_KEY_PREFIX)
-                DownloadManager.localPath(item.id) != null -> DownloadManager.localPath(item.id)
-                else -> resolveStreamUrl(item.id)
+                item.id.isRadio() -> item.id.removePrefix(RADIO_KEY_PREFIX).takeIf { isHttpUrl(it) }
+                else -> DownloadManager.localPath(item.id) ?: resolveStreamUrl(item.id, token)
             }
             if (mrl == null) {
                 // MISMA política que un error de VLC: reintenta y respeta "skip on error". Antes esta rama
                 // ponía el error a pelo, así que un vídeo caído ATASCABA la cola aunque el ajuste estuviera activo.
-                onPlaybackFailure("Couldn't load this track. Check your connection, or update yt-dlp.")
+                onPlaybackFailure("Couldn't load this track. Check your connection, or update yt-dlp.", token)
                 return@launch
             }
-            // Solo el tema actual: evita pisar una reproducción más reciente si el resolver tardó.
-            if (_currentItem.value?.id != item.id) return@launch
-            try {
-                val options = buildList {
-                    // `:start-time` (segundos) arranca directamente en la posición de reanudación.
-                    //
-                    // En un DIRECTO no se pide: no hay a dónde saltar. Hoy libVLC lo ignora y suena igual
-                    // (comprobado con `:start-time=3600` sobre LOS40), pero depender de que lo ignore es
-                    // frágil — con otro formato podría intentar buscar y retrasar el arranque.
-                    if (startSeconds > 0 && !item.id.isRadio()) add(":start-time=$startSeconds")
-                    // Normalización dinámica de volumen (filtro `normvol` de libVLC): temas al mismo nivel.
-                    if (app.vigroove.desktop.data.PlayerPreferences.normalizeVolume) {
-                        add(":audio-filter=normvol")
-                        add(":norm-max-level=2.0")
-                    }
+            startMedia(item, mrl, token)
+        }
+    }
+
+    private fun startMedia(item: PlayableItem, mrl: String, token: Long): Unit = synchronized(lock) {
+        // Solo la carga vigente: evita pisar una reproducción más reciente si el resolver tardó, y no tocar
+        // libVLC si la app se ha cerrado mientras tanto.
+        if (released.get() || token != loadToken) return@synchronized
+        val startSeconds = _positionMs.value / 1000
+        if (!playWhenReady) {
+            pendingLoad = false
+            resumeSeconds = startSeconds
+            return@synchronized
+        }
+        try {
+            val options = buildList {
+                // `:start-time` (segundos) arranca directamente en la posición de reanudación.
+                //
+                // En un DIRECTO no se pide: no hay a dónde saltar. Hoy libVLC lo ignora y suena igual
+                // (comprobado con `:start-time=3600` sobre LOS40), pero depender de que lo ignore es
+                // frágil — con otro formato podría intentar buscar y retrasar el arranque.
+                if (startSeconds > 0 && !item.id.isRadio()) add(":start-time=$startSeconds")
+                // Normalización dinámica de volumen (filtro `normvol` de libVLC): temas al mismo nivel.
+                if (app.vigroove.desktop.data.PlayerPreferences.normalizeVolume) {
+                    add(":audio-filter=normvol")
+                    add(":norm-max-level=2.0")
                 }
-                if (options.isEmpty()) player.media().play(mrl)
-                else player.media().play(mrl, *options.toTypedArray())
-            } catch (e: Throwable) {
-                // Por `onPlaybackFailure`, no `_error.value = e` a pelo: es la política ÚNICA ante un fallo
-                // (reintentos + "saltar si falla"). Poniendo el error a mano, esta rama se saltaba las dos
-                // — justo lo contrario de lo que prometen los comentarios de arriba, y el mismo despiste que
-                // ya se arregló en la rama de `mrl == null`.
-                onPlaybackFailure(e.message ?: "Playback error — couldn't play this track.")
             }
+            // El fundido de entrada se aplica ANTES de sonar: el sondeo tarda hasta medio segundo en dar su
+            // primera vuelta, y ese rato se oía a todo volumen.
+            applyFade(position = startSeconds * 1000, duration = 0)
+            loadedAt = nowMs()
+            if (options.isEmpty()) player.media().play(mrl)
+            else player.media().play(mrl, *options.toTypedArray())
+            pendingLoad = false
+            audioFiltersDirty = false
+        } catch (e: Throwable) {
+            // Por `onPlaybackFailure`, no `_error.value = e` a pelo: es la política ÚNICA ante un fallo
+            // (reintentos + "saltar si falla"). Poniendo el error a mano, esta rama se saltaba las dos
+            // — justo lo contrario de lo que prometen los comentarios de arriba, y el mismo despiste que
+            // ya se arregló en la rama de `mrl == null`.
+            _isPlaying.value = false
+            onPlaybackFailure(e.message ?: PLAYBACK_ERROR, token)
+        }
+    }
+
+    private fun isHttpUrl(url: String) =
+        url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
+
+    /** Vuelve a cargar [item] dentro de [waitMs], salvo que entretanto se pida otra cosa. */
+    private fun reloadAfter(waitMs: Long, item: PlayableItem) {
+        // Número nuevo: libVLC puede avisar de error Y de final por el mismo corte, y el segundo aviso saltaría
+        // de tema con el reintento ya en marcha.
+        val token = supersedeLoad()
+        pendingLoad = true
+        scope.launch {
+            delay(waitMs)
+            synchronized(lock) { if (!released.get() && token == loadToken) attemptPlay(item) }
         }
     }
 
@@ -467,20 +614,29 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         val uuid = station.directoryId?.takeIf { it.isNotBlank() } ?: return false
         if (!refreshedStations.add(station.id)) return false
 
+        val token = supersedeLoad()
+        pendingLoad = true
         scope.launch {
             val fresh = runCatching { RadioBrowser.byUuid(uuid)?.url }.getOrNull()
-            if (fresh == null || fresh == station.streamUrl) {
+            val updated = fresh?.takeIf { isHttpUrl(it) && it != station.streamUrl }
+                ?.let { RadioLibrary.updateStreamUrl(station.id, from = station.streamUrl, to = it) }
+            if (updated == null) {
                 // El directorio no sabe más que nosotros: se sigue por donde se habría ido igualmente.
-                onPlaybackFailure("Playback error — couldn't play this track.")
+                onPlaybackFailure(PLAYBACK_ERROR, token)
                 return@launch
             }
-            val updated = station.copy(streamUrl = fresh)
-            RadioLibrary.update(updated)
             // La cola guarda el item con la URL vieja dentro de su id, así que se sustituye ahí también:
             // si no, "siguiente" y "anterior" seguirían volviendo a la dirección muerta.
             val nuevo = updated.toPlayable()
-            _queue.value = _queue.value.map { if (it.id == item.id) nuevo else it }
-            if (_currentItem.value?.id == item.id) attemptPlay(nuevo)
+            synchronized(lock) {
+                _queue.value = _queue.value.map { if (it.id == item.id) nuevo else it }
+                if (released.get() || token != loadToken) return@synchronized
+                // El tema en curso también: la interfaz y el sondeo de títulos van por su id.
+                _currentItem.value = nuevo
+                statsSongId = nuevo.id
+                RadioNowPlaying.track(nuevo.id) { _isPlaying.value }
+                attemptPlay(nuevo)
+            }
         }
         return true
     }
@@ -492,24 +648,35 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      * 2) si no, y "skip on error" está activo, salta al siguiente;
      * 3) si no, muestra el error.
      */
-    private fun onPlaybackFailure(message: String) {
+    private fun onPlaybackFailure(message: String, token: Long): Unit = synchronized(lock) {
+        if (released.get() || token != loadToken) return@synchronized
+        pendingLoad = false
+        // Sigue sonando: lo que ha fallado es la recarga para aplicar un filtro. No se corta la música por
+        // eso; el ajuste queda apuntado para la próxima carga.
+        if (_isPlaying.value) {
+            audioFiltersDirty = true
+            return@synchronized
+        }
         val item = _currentItem.value
         // Antes que nada: si es una emisora del directorio, puede que solo se haya mudado de servidor.
-        if (item != null && tryRefreshFromDirectory(item)) return
-        val prefs = app.vigroove.desktop.data.PlayerPreferences
-        if (item != null && !isLocal(item) && retryCount.incrementAndGet() <= maxRetries) {
-            scope.launch {
-                delay(400)
-                // `startSeconds`: si no, un corte de red a los 2:30 reiniciaba el tema desde el principio.
-                if (_currentItem.value?.id == item.id) {
-                    attemptPlay(item, startSeconds = _positionMs.value / 1000)
-                }
-            }
-        } else if (prefs.skipOnError && _currentIndex.value + 1 < _queue.value.size) {
-            onFinishedManual(forward = true)
-        } else {
-            _error.value = RuntimeException(message)
+        if (item != null && tryRefreshFromDirectory(item)) return@synchronized
+        // Emisora que ya estaba reconectando: el servidor puede tardar en volver, sigue con las esperas largas.
+        if (item?.id?.isRadio() == true && radioAttempts > 0) {
+            onRadioDropped(playedMs = 0)
+            return@synchronized
         }
+        // Se reanuda donde iba: un corte de red a los 2:30 no reinicia el tema desde el principio.
+        if (item != null && !isLocal(item) && retryCount.incrementAndGet() <= maxRetries)
+            reloadAfter(RETRY_DELAY_MS, item)
+        else giveUp(message)
+    }
+
+    /** Sin más intentos: salta al siguiente si el ajuste está activo o, si no, enseña el error. */
+    private fun giveUp(message: String) {
+        supersedeLoad()
+        if (app.vigroove.desktop.data.PlayerPreferences.skipOnError && _currentIndex.value + 1 < _queue.value.size)
+            onFinishedManual(forward = true, autoplay = false)
+        else _error.value = RuntimeException(message)
     }
 
     /**
@@ -517,7 +684,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      * yt-dlp escribía bastante en stderr llenaba el buffer y se bloqueaba, y `waitFor()` (sin límite) dejaba
      * el hilo colgado para siempre — el tema no arrancaba nunca y sin ningún error.
      */
-    private fun resolveStreamUrl(videoId: String): String? {
+    private fun resolveStreamUrl(videoId: String, token: Long): String? {
         var process: Process? = null
         return try {
             process = ProcessBuilder(
@@ -525,6 +692,13 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                 "https://www.youtube.com/watch?v=$videoId"
             ).redirectErrorStream(true).start()
             val proc = process!!
+            synchronized(lock) {
+                if (token != loadToken) {
+                    proc.killTree()
+                    return null
+                }
+                resolver = proc
+            }
             // La URL es la 1ª línea; el resto (avisos de yt-dlp) se consume para no bloquear su escritura. La
             // lectura va en un future para poder ACOTARLA en el tiempo: `readLines()` bloquea hasta que yt-dlp
             // cierra la salida, y si se colgara con la salida abierta (un stall de red que mantiene viva la
@@ -535,19 +709,25 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                     .supplyAsync { proc.inputStream.bufferedReader().readLines() }
                     .get(30, java.util.concurrent.TimeUnit.SECONDS)
             } catch (e: java.util.concurrent.TimeoutException) {
-                proc.destroyForcibly()
+                proc.killTree()
                 return null
             }
             if (!proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
-                proc.destroyForcibly()
+                proc.killTree()
                 return null
             }
             if (proc.exitValue() != 0) return null
             lines.firstOrNull { it.startsWith("http") }?.trim()?.takeIf { it.isNotBlank() }
         } catch (e: Exception) {
             // Incluye el IOException de "yt-dlp no está instalado"; el mensaje al usuario lo pone quien llama.
-            process?.destroyForcibly()
+            process?.killTree()
             null
+        } finally {
+            synchronized(lock) {
+                if (resolver === process) {
+                    resolver = null
+                }
+            }
         }
     }
 
@@ -563,65 +743,73 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      * falso — `play()` solo reanuda el medio ya cargado, sin recargarlo. Tocabas el normalizador en pausa,
      * dabas a play y no pasaba nada; había que esperar a cambiar de tema. Parecía un ajuste roto.
      */
-    private fun reloadAudioFilters() {
-        val item = _currentItem.value ?: return
-        if (!_isPlaying.value) { audioFiltersDirty = true; return }
-        audioFiltersDirty = false
-        attemptPlay(item, startSeconds = _positionMs.value / 1000)
+    private fun reloadAudioFilters(): Unit = synchronized(lock) {
+        val item = _currentItem.value ?: return@synchronized
+        if (!_isPlaying.value) {
+            audioFiltersDirty = true
+            return@synchronized
+        }
+        attemptPlay(item)
     }
 
-    override fun play() {
+    override fun play(): Unit = synchronized(lock) {
+        if (released.get()) return@synchronized
+        playWhenReady = true
         val rs = resumeSeconds
         if (rs != null && _currentIndex.value in _queue.value.indices) {
             // Cola restaurada y medio aún sin cargar: se reproduce por `playIndex` (NO por `attemptPlay` a
             // secas) para que la reanudación registre el tema en el Historial/"Top" y baje SponsorBlock.
-            playIndex(_currentIndex.value, startSeconds = rs)
-            return
+            playIndex(_currentIndex.value, startSeconds = rs, skipExplicit = false)
+            return@synchronized
         }
         // Tras un fallo, el medio NO está cargado: `controls().play()` no haría nada y el error se quedaría
         // en pantalla para siempre — el botón de play muerto, sin más salida que cambiar de tema. Darle a
         // play después de un error es, literalmente, pedir un reintento: se recarga.
         if (_error.value != null && _currentIndex.value in _queue.value.indices) {
             playIndex(_currentIndex.value, startSeconds = _positionMs.value / 1000)
-            return
+            return@synchronized
         }
+        // Ya se está cargando: sonará al terminar, que para eso se ha marcado `playWhenReady`.
+        if (pendingLoad) return@synchronized
         // Se tocó un filtro de audio estando en pausa: hay que RECARGAR el medio, porque libVLC solo aplica
         // los filtros al cargar. Reanudar a secas dejaría el ajuste sin efecto hasta el siguiente tema.
         val item = _currentItem.value
         if (audioFiltersDirty && item != null) {
-            audioFiltersDirty = false
-            attemptPlay(item, startSeconds = _positionMs.value / 1000)
-            return
+            attemptPlay(item)
+            return@synchronized
         }
         player.controls().play()
     }
     override fun pause() {
-        // setPause(true), NO controls().pause() (que es un TOGGLE): pause() se llama desde el sleep timer,
-        // MPRIS Pause() y Stop(); con el toggle, pausar algo ya pausado lo REANUDABA (música sola tras el timer).
-        player.controls().setPause(true)
+        synchronized(lock) {
+            if (released.get()) return
+            playWhenReady = false
+            // setPause(true), NO controls().pause() (que es un TOGGLE): pause() se llama desde el sleep timer,
+            // MPRIS Pause() y Stop(); con el toggle, pausar algo ya pausado lo REANUDABA (música sola tras el timer).
+            player.controls().setPause(true)
+        }
         QueuePersistence.save(_queue.value, _currentIndex.value, _positionMs.value)
     }
     override fun playPause() {
-        if (resumeSeconds != null) { play(); return }
         // Delega en `play()` al reanudar (no `controls().play()` a pelo) para que también recargue si hay un
         // filtro pendiente. Si no, tocar el normalizador en pausa y darle al Espacio se lo saltaba.
-        if (_isPlaying.value) player.controls().pause() else play()
+        if (resumeSeconds == null && _isPlaying.value) pause() else play()
     }
-    override fun seekTo(ms: Long) {
+    override fun seekTo(ms: Long): Unit = synchronized(lock) {
         // En un DIRECTO no se salta, y da igual de dónde venga la orden: la barra, una línea de la letra,
         // las flechas del teclado o MPRIS. La posición de una radio es el tiempo que llevas conectado, no
         // el punto de la canción, así que `setTime` te saca del buffer en vivo y libVLC ya no vuelve solo:
         // la emisión se queda desincronizada y no hay forma de recuperar el directo sin reconectar.
         //
         // Se corta aquí y no en cada sitio que llama porque las vías son cuatro y siempre aparece una más.
-        if (_currentItem.value?.id?.isRadio() == true) return
+        if (released.get() || _currentItem.value?.id?.isRadio() == true) return@synchronized
 
         if (resumeSeconds != null) {
             // Medio aún no cargado (cola restaurada): ajusta el punto de reanudación, SIN borrarlo — buscar
             // el segundo 0 sigue siendo una reanudación pendiente, no "ya no hay nada que reanudar".
             resumeSeconds = (ms / 1000).coerceAtLeast(0)
             _positionMs.value = ms.coerceAtLeast(0)
-            return
+            return@synchronized
         }
         player.controls().setTime(ms)
         // La posición se apunta AQUÍ, sin esperar a que libVLC avise. En pausa **nadie avisa**: el evento
@@ -647,12 +835,12 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         }
         if (_positionMs.value > 3000) { seekTo(0) } else onFinishedManual(forward = false)
     }
-    private fun onFinishedManual(forward: Boolean) {
+    private fun onFinishedManual(forward: Boolean, autoplay: Boolean = true): Unit = synchronized(lock) {
         val step = if (forward) 1 else -1
         val target = _currentIndex.value + step
         // El sentido se propaga: al saltar explícitos hay que seguir buscando hacia donde iba la marcha.
-        if (target in _queue.value.indices) playIndex(target, step = step)
-        else if (forward && _repeatMode.value == RepeatMode.ALL) playIndex(0)
+        if (target in _queue.value.indices) playIndex(target, step = step, autoplay = autoplay)
+        else if (forward && _repeatMode.value == RepeatMode.ALL) playIndex(0, autoplay = autoplay)
     }
     override fun setRepeatMode(mode: RepeatMode) {
         _repeatMode.value = mode
@@ -666,27 +854,27 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      * (algo normal — encolar dos veces, una radio que repite) devolvía la posición de la OTRA copia y la
      * reproducción saltaba de tema al barajar.
      */
-    override fun shuffleQueue() {
+    override fun shuffleQueue(): Unit = synchronized(lock) {
         val queue = _queue.value
+        if (queue.isEmpty()) return@synchronized
         val index = _currentIndex.value
         if (index !in queue.indices) {
             _queue.value = queue.shuffled()
             _currentIndex.value = 0
-            return
+            return@synchronized
         }
         val rest = queue.toMutableList().apply { removeAt(index) }.shuffled().toMutableList()
         rest.add(index, queue[index])
         _queue.value = rest
     }
     override fun forcePlay(item: PlayableItem) = forcePlayAtIndex(listOf(item), 0)
-    override fun forcePlayAtIndex(items: List<PlayableItem>, index: Int) {
+    override fun forcePlayAtIndex(items: List<PlayableItem>, index: Int): Unit = synchronized(lock) {
         _queue.value = items
         playIndex(index)
     }
     override fun startRadio(seed: PlayableItem) {
         // Reproduce el tema semilla al instante; los relacionados se encolan cuando llegan.
-        _queue.value = listOf(seed)
-        playIndex(0)
+        forcePlay(seed)
         // Se cancela la radio anterior. Sin esto, lanzar dos seguidas dejaba viva la primera: su
         // `_isLoadingRadio = false` apagaba el indicador mientras la segunda seguía cargando, y el usuario
         // veía "listo" con la cola aún a medias. El resto del controlador ya cancela así sus jobs.
@@ -703,46 +891,62 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                 ?.filter { it.id != seed.id }
                 .orEmpty()
             // Solo si seguimos en esta radio (el usuario no ha cambiado de reproducción mientras cargaba).
-            if (items.isNotEmpty() && _currentItem.value?.id == seed.id) {
-                _queue.value = _queue.value + items
+            synchronized(lock) {
+                if (items.isNotEmpty() && _currentItem.value?.id == seed.id) {
+                    _queue.value = _queue.value + items
+                }
             }
             _isLoadingRadio.value = false
         }
     }
-    override fun addNext(item: PlayableItem) {
+    override fun addNext(item: PlayableItem): Unit = synchronized(lock) {
+        if (_currentItem.value == null) {
+            forcePlay(item)
+            return@synchronized
+        }
         val list = _queue.value.toMutableList()
         list.add((_currentIndex.value + 1).coerceIn(0, list.size), item)
         _queue.value = list
     }
-    override fun enqueue(item: PlayableItem) { _queue.value = _queue.value + item }
+
+    // Sin nada en curso, encolar es empezar a escuchar (como el original): añadirlo a secas dejaba la cola sin
+    // tema actual, el mini-player escondido y el botón de play sin nada que reproducir.
+    override fun enqueue(item: PlayableItem): Unit = synchronized(lock) {
+        if (_currentItem.value == null) forcePlay(item) else { _queue.value = _queue.value + item }
+    }
     /**
      * Quita un tema de la cola **manteniendo el índice apuntando al mismo tema** (igual que hace `moveItem`).
      * Sin este reajuste, quitar un tema anterior al actual descuadraba todo: se resaltaba la fila equivocada,
      * "siguiente" no hacía nada y al acabar el tema la reproducción PARABA en vez de seguir.
      */
-    override fun removeAt(index: Int) {
+    override fun removeAt(index: Int): Unit = synchronized(lock) {
         val queue = _queue.value
-        if (index !in queue.indices) return
+        if (released.get() || index !in queue.indices) return@synchronized
         val cur = _currentIndex.value
         val updated = queue.toMutableList().also { it.removeAt(index) }
         _queue.value = updated
         when {
             // Se quitó uno ANTERIOR: el que suena se ha desplazado una posición hacia atrás.
             index < cur -> _currentIndex.value = cur - 1
+
             // Se quitó el que SONABA: pasa al que ocupa ahora su hueco; si la cola queda vacía, se para.
             index == cur -> if (updated.isEmpty()) {
                 player.controls().stop()
+                supersedeLoad()
                 statsFlush()
+                resumeSeconds = null
                 _currentIndex.value = -1
                 _currentItem.value = null
-            } else playIndex(index.coerceAtMost(updated.lastIndex))
+                RadioNowPlaying.track(null)
+            } else playIndex(index.coerceAtMost(updated.lastIndex), autoplay = false)
+
             // Se quitó uno POSTERIOR: el índice actual no cambia.
             else -> Unit
         }
     }
-    override fun moveItem(from: Int, to: Int) {
+    override fun moveItem(from: Int, to: Int): Unit = synchronized(lock) {
         val list = _queue.value.toMutableList()
-        if (from !in list.indices || to !in list.indices) return
+        if (from !in list.indices || to !in list.indices) return@synchronized
         val cur = _currentIndex.value
         list.add(to, list.removeAt(from))
         _queue.value = list
@@ -800,7 +1004,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         // se persiste y `applySpeed` la reaplica en cada tema, un cero dejaba la app muda para siempre.
         // El `coerceAtLeast(0.01f)` es exactamente lo que hace el original al aplicarla.
         app.vigroove.desktop.data.PlayerPreferences.speed = speed
-        runCatching { player.controls().setRate(speed.coerceAtLeast(MIN_SPEED)) }
+        setRate(speed)
     }
 
     /**
@@ -811,8 +1015,15 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      */
     private fun applySpeed() {
         val speed = app.vigroove.desktop.data.PlayerPreferences.speed
-        if (speed != 1f) runCatching { player.controls().setRate(speed.coerceAtLeast(MIN_SPEED)) }
+        if (speed != 1f) setRate(speed)
     }
+
+    private fun setRate(speed: Float) {
+        synchronized(lock) {
+            if (!released.get()) runCatching { player.controls().setRate(speed.coerceAtLeast(MIN_SPEED)) }
+        }
+    }
+
     /**
      * Suelta VLC y guarda lo que hay que guardar. **Se puede llamar más de una vez, y se llama**: por la X
      * de la ventana y por el shutdown hook de la JVM (que cubre SIGTERM: apagar, cerrar sesión, `kill`).
@@ -821,18 +1032,24 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
      * lo que convenga apostar. Lo demás ya aguantaba solo — `statsFlush` se anula el `statsSongId` antes de
      * volver, así que la segunda pasada no cuenta la escucha dos veces, y `save` sobrescribe.
      */
-    private val released = java.util.concurrent.atomic.AtomicBoolean(false)
-
     override fun release() {
         if (!released.compareAndSet(false, true)) return
         // `awaitWrite`: al cerrar hay que ESPERAR a la escritura o la JVM se muere antes y se pierde.
         statsFlush(awaitWrite = true)
         QueuePersistence.save(_queue.value, _currentIndex.value, _positionMs.value)
-        try { player.controls().stop() } catch (_: Exception) {}
-        component.release()
+        synchronized(lock) {
+            supersedeLoad()
+            AudioEffects.detach()
+            try { player.controls().stop() } catch (_: Exception) {}
+            component.release()
+        }
     }
 
     private companion object {
+        const val PLAYBACK_ERROR = "Playback error — couldn't play this track."
+
+        const val RETRY_DELAY_MS = 400L
+
         /** Velocidad mínima que se le pasa a libVLC. El mismo valor que usa el original al aplicarla. */
         const val MIN_SPEED = 0.01f
     }

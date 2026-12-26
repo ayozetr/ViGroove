@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,6 +46,7 @@ import app.vigroove.android.ui.components.themed.FloatingActionsContainerWithScr
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.HeaderIconButton
 import app.vigroove.android.ui.components.themed.LayoutWithAdaptiveThumbnail
+import app.vigroove.android.ui.components.themed.LoadError
 import app.vigroove.android.ui.components.themed.PlaylistDownloadIcon
 import app.vigroove.android.ui.components.themed.PlaylistInfo
 import app.vigroove.android.ui.components.themed.SecondaryTextButton
@@ -97,11 +99,15 @@ fun AlbumScreenDesktop(
     val controller = LocalPlayerController.current
     val (currentId, playing) = playingSong()
 
-    var page by remember { mutableStateOf<Innertube.PlaylistOrAlbumPage?>(null) }
-    LaunchedEffect(browseId) {
+    var page by remember(browseId) { mutableStateOf<Innertube.PlaylistOrAlbumPage?>(null) }
+    var failed by remember(browseId) { mutableStateOf(false) }
+    var attempt by remember(browseId) { mutableIntStateOf(0) }
+    LaunchedEffect(browseId, attempt) {
+        failed = false
         page = withContext(Dispatchers.IO) {
             Innertube.albumPage(BrowseBody(browseId = browseId))?.getOrNull()
         }
+        failed = page == null
     }
 
     // Fila persistida del álbum (para el estado de bookmark). Race-free: la UI observa la BD.
@@ -114,7 +120,7 @@ fun AlbumScreenDesktop(
     val otherVersionsListState = rememberLazyListState()
 
     // Pestaña activa: 0 = Canciones, 1 = Otras versiones. El rail solo aparece si hay otras versiones.
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember(browseId) { mutableStateOf(0) }
 
     val thumbnailContent = adaptiveThumbnailContent(url = page?.thumbnail?.size(1200) ?: page?.thumbnail?.url)
 
@@ -228,7 +234,8 @@ fun AlbumScreenDesktop(
                                             // En vertical la carátula va aquí; en horizontal, a la izquierda.
                                             if (!isLandscape) thumbnailContent()
 
-                                            PlaylistInfo(playlist = page)
+                                            if (failed) LoadError(onRetry = { attempt++ })
+                                            else PlaylistInfo(playlist = page)
                                         }
                                     }
 

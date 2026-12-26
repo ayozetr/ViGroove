@@ -39,6 +39,7 @@ import app.vigroove.composeapp.generated.resources.set_sleep_timer
 import app.vigroove.composeapp.generated.resources.sleep_timer_until_song_end
 import app.vigroove.composeapp.generated.resources.stop
 import app.vigroove.composeapp.generated.resources.stop_sleep_timer_prompt
+import app.vigroove.core.data.isRadio
 import app.vigroove.core.ui.LocalAppearance
 import app.vigroove.desktop.data.PlayerPreferences
 import app.vigroove.player.PlayerController
@@ -56,6 +57,10 @@ fun SleepTimerDialog(
 ) {
     val (_, typography) = LocalAppearance.current
     val millisLeft by controller.sleepTimerMillisLeft.collectAsState()
+    val currentItem by controller.currentItem.collectAsState()
+    val duration by controller.durationMs.collectAsState()
+    // Un directo no acaba nunca: sin duración, "hasta que acabe el tema" no haría nada.
+    val hasEnd = duration > 0 && currentItem?.id?.isRadio() != true
 
     if (millisLeft != null) {
         ConfirmationDialog(
@@ -98,7 +103,7 @@ fun SleepTimerDialog(
             StepButton(text = "+", enabled = amount < 60) { amount++ }
         }
 
-        SecondaryTextButton(
+        if (hasEnd) SecondaryTextButton(
             text = stringResource(Res.string.sleep_timer_until_song_end),
             onClick = {
                 // Lo que le queda al tema está en tiempo DEL TEMA, pero el temporizador cuenta en tiempo de

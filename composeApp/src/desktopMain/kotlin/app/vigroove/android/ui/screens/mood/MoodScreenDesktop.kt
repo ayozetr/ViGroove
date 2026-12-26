@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -25,19 +26,17 @@ import app.vigroove.android.ui.components.ShimmerHost
 import app.vigroove.android.ui.components.themed.Header
 import app.vigroove.android.ui.components.themed.HeaderPlaceholder
 import app.vigroove.android.ui.components.themed.HomeTab
+import app.vigroove.android.ui.components.themed.LoadError
 import app.vigroove.android.ui.components.themed.NavigationRailDesktop
 import app.vigroove.android.ui.components.themed.TextPlaceholder
 import app.vigroove.android.ui.items.AlbumItem
 import app.vigroove.android.ui.items.AlbumItemPlaceholder
 import app.vigroove.android.ui.items.ArtistItem
 import app.vigroove.android.ui.items.PlaylistItem
-import app.vigroove.android.utils.center
-import app.vigroove.android.utils.secondary
 import app.vigroove.android.utils.semiBold
 import app.vigroove.composeapp.generated.resources.Res
 import app.vigroove.composeapp.generated.resources.chevron_back
 import app.vigroove.composeapp.generated.resources.disc
-import app.vigroove.composeapp.generated.resources.error_message
 import app.vigroove.composeapp.generated.resources.mood
 import app.vigroove.core.ui.Dimensions
 import app.vigroove.core.ui.LocalAppearance
@@ -48,7 +47,6 @@ import app.vigroove.providers.innertube.requests.browse
 import com.valentinilk.shimmer.shimmer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jetbrains.compose.resources.stringResource
 
 /**
  * Cuando un género no trae su propio `browseId`, YouTube espera este, y los `params` del mood son los
@@ -108,8 +106,10 @@ private fun MoodList(
         mutableStateOf<Result<BrowseResult>?>(null)
     }
 
-    LaunchedEffect(browseId, mood.endpoint.params) {
-        if (moodPage?.isSuccess == true) return@LaunchedEffect
+    var attempt by remember(browseId, mood.endpoint.params) { mutableIntStateOf(0) }
+
+    LaunchedEffect(browseId, mood.endpoint.params, attempt) {
+        moodPage = null
         moodPage = withContext(Dispatchers.IO) {
             Innertube.browse(BrowseBody(browseId = browseId, params = mood.endpoint.params))
         }
@@ -144,7 +144,7 @@ private fun MoodList(
                 }
                 item {
                     LazyRow {
-                        items(items = section.items, key = { it.key }) { childItem ->
+                        items(items = section.items.distinctBy { it.key }, key = { it.key }) { childItem ->
                             if (childItem.key == DEFAULT_BROWSE_ID) return@items
 
                             when (childItem) {
@@ -183,13 +183,7 @@ private fun MoodList(
             }
         }
     } ?: moodPage?.exceptionOrNull()?.let {
-        BasicText(
-            text = stringResource(Res.string.error_message),
-            style = typography.s.secondary.center,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .padding(all = 16.dp)
-        )
+        LoadError(onRetry = { attempt++ })
     } ?: ShimmerHost {
         HeaderPlaceholder(modifier = Modifier.shimmer())
         repeat(4) {

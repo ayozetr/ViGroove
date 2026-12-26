@@ -78,7 +78,7 @@ fun main() {
     // Una sola instancia. Si ya hay otra, se le pide que se asome y este proceso se va: pulsar el lanzador
     // con la app abierta tiene que traer SU ventana, no arrancar un segundo reproductor sobre la misma BD.
     if (!SingleInstance.acquire()) {
-        app.vigroove.player.raiseRunningInstance()
+        if (!SingleInstance.raiseRunning()) app.vigroove.player.raiseRunningInstance()
         return
     }
     ui()
@@ -115,6 +115,21 @@ private fun ui() = application {
     }
 
     val navigator = remember { Navigator() }
+    val menuState = remember { MenuState() }
+
+    // Traer la ventana delante: lo piden el panel (MPRIS) y una segunda instancia, desde sus propios hilos.
+    val windowState = rememberWindowState()
+    var frame by remember { mutableStateOf<java.awt.Window?>(null) }
+    val raise = remember {
+        {
+            java.awt.EventQueue.invokeLater {
+                windowState.isMinimized = false
+                frame?.toFront()
+                frame?.requestFocus()
+            }
+        }
+    }
+    remember { SingleInstance.listen(raise) }
 
     // Apagado por SIGTERM: cerrar sesión, apagar el equipo o un `kill` a secas.
     //
@@ -130,7 +145,9 @@ private fun ui() = application {
         Runtime.getRuntime().addShutdownHook(
             Thread {
                 app.vigroove.player.MprisService.stop()
+                app.vigroove.player.DownloadManager.shutdown()
                 runCatching { controller.release() }
+                runCatching { app.vigroove.desktop.data.RadioLibrary.flush() }
             }
         )
     }
@@ -140,7 +157,7 @@ private fun ui() = application {
         app.vigroove.player.MprisService.start(
             controller = controller,
             scope = scope,
-            onRaise = { navigator.playerExpanded = true },
+            onRaise = raise,
             onQuit = { controller.release(); exitApplication() }
         )
         onDispose { app.vigroove.player.MprisService.stop() }
@@ -158,6 +175,7 @@ private fun ui() = application {
         onCloseRequest = { app.vigroove.player.MprisService.stop(); controller.release(); exitApplication() },
         title = "ViGroove",
         icon = appIcon,
+        state = windowState,
         // Espacio = play/pausa global. Va en `onPreviewKeyEvent` (fase descendente) para adelantarse al
         // botón "siguiente" enfocado, que si no captura el Espacio como click. PERO se salta cuando hay un
         // campo de texto enfocado (diálogo de nueva playlist, editar letra, importar, búsqueda…): si no, el
@@ -182,13 +200,31 @@ private fun ui() = application {
         onKeyEvent = { event ->
             if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
                 when {
-                    navigator.playerExpanded -> { navigator.playerExpanded = false; true }
-                    navigator.canPop -> { navigator.pop(); true }
+                    menuState.isDisplayed -> {
+                        menuState.hide()
+                        true
+                    }
+
+                    navigator.playerExpanded -> {
+                        navigator.playerExpanded = false
+                        true
+                    }
+
+                    navigator.canPop -> {
+                        navigator.pop()
+                        true
+                    }
+
                     else -> false
                 }
             } else false
         }
     ) {
+        androidx.compose.runtime.DisposableEffect(window) {
+            frame = window
+            onDispose { frame = null }
+        }
+
         // Color dinámico: carga la carátula del tema en reproducción y la pasa al tema para derivar
         // el acento (y el fondo del reproductor) de sus colores, como en ViTune móvil.
         val currentItem by controller.currentItem.collectAsState()
@@ -220,7 +256,7 @@ private fun ui() = application {
                         fontScale = fontScale
                     )
                 },
-                LocalMenuState provides remember { MenuState() },
+                LocalMenuState provides menuState,
                 LocalPlayerAwareWindowInsets provides WindowInsets(0, 0, 0, 0),
                 LocalPlayerController provides controller,
                 LocalNavigator provides navigator,
