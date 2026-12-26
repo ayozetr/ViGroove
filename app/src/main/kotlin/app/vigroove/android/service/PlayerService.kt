@@ -1867,7 +1867,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             cache: Cache,
             chunkLength: Long? = DEFAULT_CHUNK_LENGTH,
             findMediaItem: suspend (videoId: String) -> MediaItem? = { null },
-            uriCache: UriCache<String, Long?> = UriCache()
+            uriCache: UriCache<String, Long?> = UriCache(),
+            quickStarts: QuickStarts<FoundAudio> = QuickStarts(
+                findStart = { YouTubeDLResponse.fromString(Dependencies.runStart(it)) },
+                findWhole = ::findAudio
+            )
         ): DataSource.Factory = ResolvingDataSource.Factory(
             ConditionalCacheDataSourceFactory(
                 cacheDataSourceFactory = cache.readOnlyWhen { PlayerPreferences.pauseCache }.asDataSource,
@@ -1906,6 +1910,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     .withAdditionalHeaders(mapOf("Range" to "bytes=$rangeText"))
             } ?: this
 
+            fun quickStart() =
+                if (chunkLength == null || dataSpec.position != 0L) null
+                else quickStarts.start(mediaId)?.let { start ->
+                    dataSpec
+                        .withUri(start.url.orEmpty().toUri())
+                        .ranged(start.fileSize)
+                }
+
             val cachedSpec = when {
                 dataSpec.isLocal -> dataSpec
                 chunkLength == null -> null
@@ -1920,17 +1932,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     dataSpec
                         .withUri(cachedUri.uri)
                         .ranged(cachedUri.meta)
-                } ?: run {
+                } ?: quickStart() ?: run {
+                    val start = quickStarts.take(mediaId)
                     val (body, download) = runBlocking(Dispatchers.IO) {
-                        overlapping(
-                            headStart = RESOLVE_HEAD_START,
-                            first = { Innertube.player(PlayerBody(videoId = mediaId))?.getOrNull() },
-                            second = {
-                                runCatching { Dependencies.runDownload(mediaId) }
-                                    .mapCatching { YouTubeDLResponse.fromString(it) }
-                                    .onFailure { it.printStackTrace() }
-                            }
-                        )
+                        start?.whole?.await() ?: findAudio(mediaId)
                     }
                     val youtubeFormat = body?.streamingData?.highestQualityFormat
 
@@ -1985,6 +1990,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         uri = uri
                     )
 
+                    // Lo guardado es de otro archivo: seguir con este sonaría roto. Al reintentar se empieza con él.
+                    if (start != null && !start.file.isSameFile(info)) {
+                        cache.removeResource(mediaId)
+                        throw VideoIdMismatchException()
+                    }
+
                     dataSpec
                         .withUri(uri)
                         .ranged(info.fileSize)
@@ -1994,6 +2005,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             // Con un simple corte las URLs siguen valiendo; volver a sacarlas cuesta varios segundos.
             if (error !is IOException || error.findCause<InvalidResponseCodeException>() != null) uriCache.clear()
         }
+
+        /** Pregunta a la vez a YouTube, por los datos de la canción, y a yt-dlp, por su audio. */
+        private suspend fun findAudio(mediaId: String): FoundAudio = overlapping(
+            headStart = RESOLVE_HEAD_START,
+            first = { Innertube.player(PlayerBody(videoId = mediaId))?.getOrNull() },
+            second = {
+                runCatching { Dependencies.runDownload(mediaId) }
+                    .mapCatching { YouTubeDLResponse.fromString(it) }
+                    .onFailure { it.printStackTrace() }
+            }
+        )
 
         /** El final de una canción guardada, cuando lo que queda es menos que un trozo entero. */
         private fun cachedTail(cache: Cache, mediaId: String, dataSpec: DataSpec, chunkLength: Long): DataSpec? {

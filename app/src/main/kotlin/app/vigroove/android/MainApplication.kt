@@ -638,6 +638,9 @@ object Dependencies {
         }.onFailure { Log.w("Python", "Couldn't warm up yt-dlp", it) }
     }
 
+    /** Dónde está el principio de una canción: tarda alrededor de un segundo, pero solo vale para el primer minuto. */
+    fun runStart(id: String): String = module.callAttr("start", id).toString()
+
     fun runDownload(id: String): String = module
         .callAttr("download", quickjsPath.absolutePath, id, ytDlpCache.absolutePath)
         .toString()

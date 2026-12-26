@@ -8,6 +8,7 @@ import traceback
 
 yt_dlp = None
 _updated = None
+_visitor = None
 
 
 def load(path=None):
@@ -72,8 +73,65 @@ def _keep_solved_players(cache_dir: str):
         traceback.print_exc()
 
 
+def _remember_visitor():
+    """Keeps the visitor id of the first page, so that the next songs do not have to load theirs."""
+    from yt_dlp.extractor.youtube import YoutubeIE
+
+    original = YoutubeIE._extract_visitor_data
+    if getattr(original, "remembers", False):
+        return
+
+    def extract(self, *args):
+        global _visitor
+        visitor = original(self, *args)
+        _visitor = _visitor or visitor
+        return visitor
+
+    extract.remembers = True
+    YoutubeIE._extract_visitor_data = extract
+
+
+def start(video_id: str) -> str:
+    """
+    Where the first minute of a song is, in about a second. This client needs neither the player nor to wait, but
+    YouTube answers 403 to it from there on: `download` is still needed for the rest. The file is the same one.
+    """
+    global _visitor
+    try:
+        _remember_visitor()
+    except Exception:
+        traceback.print_exc()
+
+    visitor = _visitor
+    args = {"player_client": ["visionos"], "skip": ["hls", "dash"]}
+    if visitor:
+        args.update(player_skip=["webpage", "configs", "js", "initial_data"], visitor_data=[visitor])
+    options = {
+        "format": "bestaudio",
+        "extractor_args": {"youtube": args},
+        "extractor_retries": 0,
+        "socket_timeout": 8,
+        "cachedir": False,
+        "no_warnings": True,
+    }
+    try:
+        return json.dumps(yt_dlp.YoutubeDL(options).extract_info(video_id, download=False))
+    except Exception:
+        if not visitor:
+            raise
+        # It may be the visitor that no longer works, and not the song.
+        _visitor = None
+        return start(video_id)
+
+
 def prepare(quickjs_bin: str, cache_dir: str):
-    """Works out today's player beforehand with a video that is always there, unless it was done lately."""
+    """Gets ready what every song needs, with a video that is always there."""
+    try:
+        start("jNQXAC9IVRw")
+    except Exception:
+        traceback.print_exc()
+
+    # The player lasts for days: once it is worked out, it is only checked now and then.
     _keep_solved_players(cache_dir)
     players = _solved_players(cache_dir)
     if players and time.time() - os.path.getmtime(players[0]) < 12 * 60 * 60:

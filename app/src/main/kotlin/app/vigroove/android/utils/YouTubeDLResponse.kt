@@ -14,6 +14,10 @@ data class YouTubeDLResponse(
     @SerialName("filesize")
     val fileSize: Long
 ) {
+    /** ¿Es el mismo archivo? Si no, no se puede empezar con uno y seguir con el otro. */
+    fun isSameFile(other: YouTubeDLResponse) =
+        id == other.id && formatId == other.formatId && fileSize == other.fileSize
+
     companion object {
         val json = Json {
             isLenient = true

@@ -60,6 +60,11 @@ seconds on a phone. yt-dlp can keep the result but leaves that off, so `download
 and prepares it when the app opens. It uses a private attribute of yt-dlp: if that ever goes, songs are only slower.
 Being this quick, it has to wait for `available_at`: before that moment YouTube answers 403.
 
+**A song starts with one address and goes on with another.** The `visionos` client needs neither the player nor to wait,
+so `start` in `download.py` has the audio in about a second, but YouTube answers 403 to it after the first minute or so.
+`QuickStarts` plays the first 512 KB from there while `download` finds the address of all of it. Both are the same file;
+if one day they are not, what was kept is thrown away instead of mixing them.
+
 **Ask for at most 10 MB at a time, always with a `Range`.** Otherwise YouTube serves the audio at about 35 KB/s, which
 made downloads take minutes. `ChunkedDataSourceFactory` splits the requests.
 
