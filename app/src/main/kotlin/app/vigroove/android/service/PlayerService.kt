@@ -85,6 +85,7 @@ import app.vigroove.android.preferences.PlayerPreferences
 import app.vigroove.android.query
 import app.vigroove.android.transaction
 import app.vigroove.android.utils.ActionReceiver
+import app.vigroove.android.utils.ChunkedDataSourceFactory
 import app.vigroove.android.utils.ConditionalCacheDataSourceFactory
 import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.GlyphInterface
@@ -1870,7 +1871,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         ): DataSource.Factory = ResolvingDataSource.Factory(
             ConditionalCacheDataSourceFactory(
                 cacheDataSourceFactory = cache.readOnlyWhen { PlayerPreferences.pauseCache }.asDataSource,
-                upstreamDataSourceFactory = context.defaultDataSource,
+                upstreamDataSourceFactory = ChunkedDataSourceFactory(context.defaultDataSource),
                 // Sin `key` tampoco se cachea: son los segmentos de un HLS, y un directo no tiene fin
                 // que guardar. `CacheDataSource` caería en usar la URI como clave y llenaría el disco con
                 // trozos que nadie va a volver a oír.

@@ -1,6 +1,9 @@
 import importlib
 import json
+import os
+import shutil
 import sys
+import time
 import traceback
 
 yt_dlp = None
@@ -33,9 +36,58 @@ def load(path=None):
         return load()
 
 
-def download(quickjs_bin: str, video_id: str) -> str:
-    opts = {"format": "bestaudio", "js_runtimes": {"quickjs": {"path": quickjs_bin}}}
+def _options(quickjs_bin: str, cache_dir: str) -> dict:
+    return {
+        "format": "bestaudio",
+        "js_runtimes": {"quickjs": {"path": quickjs_bin}},
+        "cachedir": os.path.join(cache_dir, yt_dlp.version.__version__),
+    }
 
-    return json.dumps(
-        yt_dlp.YoutubeDL(opts).extract_info(video_id, download=False), indent=4
-    )
+
+def _solved_players(cache_dir: str) -> list:
+    """The players of YouTube already worked out by this yt-dlp, newest first."""
+    folder = os.path.join(cache_dir, yt_dlp.version.__version__, "challenge-solver")
+    if not os.path.isdir(folder):
+        return []
+    files = [entry.path for entry in os.scandir(folder) if entry.name.startswith("player")]
+    return sorted(files, key=os.path.getmtime, reverse=True)
+
+
+def _keep_solved_players(cache_dir: str):
+    """
+    Working out YouTube's player takes QuickJS over ten seconds on a phone, and yt-dlp does it again for every
+    song: it can keep the result, but leaves that off because it never deletes the old ones. They are 4 MB each.
+    """
+    try:
+        from yt_dlp.extractor.youtube.jsc._builtin.ejs import EJSBaseJCP
+
+        EJSBaseJCP._ENABLE_PREPROCESSED_PLAYER_CACHE = True
+        for path in _solved_players(cache_dir)[2:]:
+            os.remove(path)
+        # What another version kept may not suit this one.
+        for name in os.listdir(cache_dir) if os.path.isdir(cache_dir) else ():
+            if name != yt_dlp.version.__version__:
+                shutil.rmtree(os.path.join(cache_dir, name), ignore_errors=True)
+    except Exception:
+        traceback.print_exc()
+
+
+def prepare(quickjs_bin: str, cache_dir: str):
+    """Works out today's player beforehand with a video that is always there, unless it was done lately."""
+    _keep_solved_players(cache_dir)
+    players = _solved_players(cache_dir)
+    if players and time.time() - os.path.getmtime(players[0]) < 12 * 60 * 60:
+        return
+    yt_dlp.YoutubeDL(_options(quickjs_bin, cache_dir)).extract_info("jNQXAC9IVRw", download=False)
+    # If the player is still the same one, nothing was written: note that it was checked.
+    for path in _solved_players(cache_dir)[:1]:
+        os.utime(path)
+
+
+def download(quickjs_bin: str, video_id: str, cache_dir: str) -> str:
+    _keep_solved_players(cache_dir)
+
+    info = yt_dlp.YoutubeDL(_options(quickjs_bin, cache_dir)).extract_info(video_id, download=False)
+    # YouTube answers 403 to whoever asks for the audio before an ad would have ended.
+    time.sleep(min(max((info.get("available_at") or 0) - time.time(), 0), 10))
+    return json.dumps(info, indent=4)

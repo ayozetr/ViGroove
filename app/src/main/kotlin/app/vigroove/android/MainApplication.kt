@@ -629,13 +629,17 @@ object Dependencies {
             .also { if (!it.canExecute()) it.setExecutable(true) }
     }
 
-    /** Arranca Python y carga yt-dlp, que tarda varios segundos, para que no los espere la primera canción. */
+    private val ytDlpCache by lazy { application.cacheDir.resolve("yt-dlp") }
+
+    /** Arranca Python y deja yt-dlp listo, que tarda bastantes segundos, para que no los espere la primera canción. */
     fun warmUp() {
-        runCatching { module }.onFailure { Log.w("Python", "Couldn't warm up yt-dlp", it) }
+        runCatching {
+            module.callAttr("prepare", quickjsPath.absolutePath, ytDlpCache.absolutePath)
+        }.onFailure { Log.w("Python", "Couldn't warm up yt-dlp", it) }
     }
 
     fun runDownload(id: String): String = module
-        .callAttr("download", quickjsPath.absolutePath, id)
+        .callAttr("download", quickjsPath.absolutePath, id, ytDlpCache.absolutePath)
         .toString()
 
     /** Busca un yt-dlp más nuevo y lo pone ya. Lanza si no se pudo. */

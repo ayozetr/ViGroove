@@ -20,6 +20,66 @@ import java.io.EOFException
 import java.io.IOException
 import kotlin.math.pow
 
+private const val MAX_REQUEST_LENGTH = 10L * 1024 * 1024
+
+/** Lo que mide el trozo que empieza en [offset], o `null` si ya no queda nada. */
+internal fun requestLengthAt(offset: Long, total: Long): Long? =
+    (total - offset).coerceAtMost(MAX_REQUEST_LENGTH).takeIf { it > 0 }
+
+/**
+ * Pide el audio de YouTube en trozos, y siempre diciendo cuál: sin `Range`, o con uno de más de 10 MB, lo sirve a
+ * unos 35 KB/s, y una descarga tardaba minutos. Quien lee de aquí no nota los cortes.
+ */
+class ChunkedDataSourceFactory(private val parent: DataSource.Factory) : DataSource.Factory {
+    class Source(private val parent: DataSource) : DataSource by parent {
+        private var whole: DataSpec? = null
+        private var total = 0L
+        private var offset = 0L
+
+        override fun open(dataSpec: DataSpec): Long {
+            val length = dataSpec.audioLength ?: return parent.open(dataSpec)
+            val first = requestLengthAt(offset = 0L, total = length) ?: return parent.open(dataSpec)
+
+            whole = dataSpec
+            total = length
+            offset = first
+            parent.open(dataSpec.subrange(0L, first))
+            return length
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val read = parent.read(buffer, offset, length)
+            if (read != C.RESULT_END_OF_INPUT || !openNext()) return read
+
+            return parent.read(buffer, offset, length)
+        }
+
+        private fun openNext(): Boolean {
+            val spec = whole ?: return false
+            val next = requestLengthAt(offset, total) ?: return false
+
+            parent.close()
+            parent.open(spec.subrange(offset, next))
+            offset += next
+            return true
+        }
+
+        override fun close() {
+            whole = null
+            parent.close()
+        }
+
+        private val DataSpec.audioLength: Long?
+            get() = when {
+                uri.host?.endsWith(".googlevideo.com") != true -> null
+                length != C.LENGTH_UNSET.toLong() -> length
+                else -> uri.getQueryParameter("clen")?.toLongOrNull()?.minus(position)
+            }
+    }
+
+    override fun createDataSource() = Source(parent.createDataSource())
+}
+
 class RangeHandlerDataSourceFactory(private val parent: DataSource.Factory) : DataSource.Factory {
     class Source(private val parent: DataSource) : DataSource by parent {
         override fun open(dataSpec: DataSpec) = runCatching {

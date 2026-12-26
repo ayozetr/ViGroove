@@ -55,6 +55,14 @@ Once a day, and from **Settings → Other**, `YtDlp` asks PyPI for a newer yt-dl
 together with the exact `yt-dlp-ejs` it asks for, and `download.py` puts that folder ahead of the bundled one. It is
 pure Python, so nothing is installed. If it does not import, it is deleted and the bundled one is used.
 
+**YouTube's challenge is worked out once per player, not once per song.** Parsing the player takes QuickJS over ten
+seconds on a phone. yt-dlp can keep the result but leaves that off, so `download.py` turns it on, deletes the old ones
+and prepares it when the app opens. It uses a private attribute of yt-dlp: if that ever goes, songs are only slower.
+Being this quick, it has to wait for `available_at`: before that moment YouTube answers 403.
+
+**Ask for at most 10 MB at a time, always with a `Range`.** Otherwise YouTube serves the audio at about 35 KB/s, which
+made downloads take minutes. `ChunkedDataSourceFactory` splits the requests.
+
 ## Volume normalization
 
 Per-track gain applied through `LoudnessEnhancer`, on top of a configurable base gain. A track whose
