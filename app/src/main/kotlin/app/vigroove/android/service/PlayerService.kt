@@ -1706,6 +1706,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         fun isCached(song: SongWithContentLength) = isCached(applicationContext, song)
 
+        /** Pone algo del navegador del coche: una lista, una canción, lo más escuchado… */
+        fun playFromMediaId(id: String) {
+            playRequest { mediaIdResolver.resolve(id) }
+        }
+
         fun playFromSearch(query: String) {
             // "Pon música", sin decir cuál.
             if (query.isBlank()) {
@@ -1771,7 +1776,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
             if (mediaId == null) return
-            playRequest { mediaIdResolver.resolve(mediaId) }
+            binder.playFromMediaId(mediaId)
         }
 
         override fun onCustomAction(action: String, extras: Bundle?) {

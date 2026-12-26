@@ -33,6 +33,18 @@ If it still happens, it is worth ruling out what is not ours:
   sometimes fixes it.
 - Failing that: logcat filtered on `com.google.android.projection.gearhead` while connecting.
 
+## What it browses
+
+Playlists, albums, followed artists, favourites, offline, top and local songs all **open**, and the first row plays
+the whole list, so there is still a one-tap way in. `MediaIdResolver` turns an id back into a queue:
+
+- `playlists/3` is the list itself. It is still playable: the car keeps ids from one session to the next, and
+  those from before lists could be opened look like this.
+- `playlists/3/abc` is a song in it. The whole list is queued, starting there.
+- `playlists/3/@play` and `playlists/3/@shuffle` are the first rows.
+
+Artists live inside **Albums** and not at the root, because the car shows four tabs at most.
+
 ## Things the car needs that a phone forgives
 
 - **Media ids must not carry a URL.** `onPlayFromMediaId` splits the id on `/`, and a URL is full of them.

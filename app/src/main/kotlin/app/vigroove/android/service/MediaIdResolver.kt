@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.first
 /** Canciones de la carpeta "Canciones" del coche. */
 internal const val BROWSER_SONG_LIMIT = 30
 
+/** Lo que se enseña de una lista en el coche. Al ponerla suena entera. */
+internal const val BROWSER_LIST_LIMIT = 200
+
 private const val DEFAULT_QUEUE_LIMIT = 50
 
 @JvmInline
@@ -21,6 +24,7 @@ internal value class MediaId(val id: String) {
         val SONGS = MediaId("songs")
         val PLAYLISTS = MediaId("playlists")
         val ALBUMS = MediaId("albums")
+        val ARTISTS = MediaId("artists")
 
         val FAVORITES = MediaId("favorites")
         val OFFLINE = MediaId("offline")
@@ -28,7 +32,24 @@ internal value class MediaId(val id: String) {
         val LOCAL = MediaId("local")
         val RADIO = MediaId("radio")
         val SHUFFLE = MediaId("shuffle")
+
+        /** Dentro de una lista, en el sitio de la canción: `playlists/3/@shuffle`. */
+        const val PLAY_ALL = "@play"
+        const val SHUFFLE_ALL = "@shuffle"
+
+        private val nested = setOf(PLAYLISTS, ALBUMS, ARTISTS)
+        private val single = setOf(FAVORITES, OFFLINE, TOP, LOCAL)
     }
+
+    /** La lista de canciones a la que pertenece: `playlists/3` en `playlists/3/abc`. */
+    val list get() = when (folder) {
+        in single -> folder
+        in nested -> child?.let { folder / it.substringBefore('/') }
+        else -> null
+    }
+
+    /** La canción dentro de [list], o qué hacer con todas. */
+    val item get() = list?.let { id.removePrefix(it.id).removePrefix("/") }?.takeIf { it.isNotEmpty() }
 
     /** La carpeta: `songs` en `songs/abc`. */
     val folder get() = MediaId(id.substringBefore('/'))
@@ -48,60 +69,71 @@ internal data class PlayRequest(val items: List<MediaItem>, val index: Int = 0)
  * otra, y tras reiniciarse el proceso esa lista ya no existe.
  */
 internal class MediaIdResolver(private val isCached: (SongWithContentLength) -> Boolean) {
-    @Suppress("CyclomaticComplexMethod")
     suspend fun resolve(mediaId: String): PlayRequest? {
         val id = MediaId(mediaId)
 
         return when (id.folder) {
             MediaId.SHUFFLE -> mostPlayed(BROWSER_SONG_LIMIT).shuffled().asRequest()
-
-            MediaId.SONGS -> id.child?.let { songId ->
-                queueStartingAt(
-                    songs = mostPlayed(BROWSER_SONG_LIMIT),
-                    songId = songId,
-                    stored = Database.song(songId).first()
-                )
-            }?.let { (songs, index) -> songs.asRequest(index) }
-
-            MediaId.FAVORITES -> Database.favorites().first().shuffled().asRequest()
-
-            MediaId.OFFLINE ->
-                Database
-                    .songsWithContentLength()
-                    .first()
-                    .filter(isCached)
-                    .map(SongWithContentLength::song)
-                    .shuffled()
-                    .asRequest()
-
-            MediaId.TOP -> top().asRequest()
-
-            MediaId.LOCAL ->
-                Database
-                    .songs(
-                        sortBy = OrderPreferences.localSongSortBy,
-                        sortOrder = OrderPreferences.localSongSortOrder,
-                        isLocal = true
-                    )
-                    .first()
-                    .filter { it.durationText != "0:00" }
-                    .asRequest()
-
-            MediaId.PLAYLISTS ->
-                id.child
-                    ?.toLongOrNull()
-                    ?.let { Database.playlistWithSongs(it).first() }
-                    ?.songs
-                    ?.shuffled()
-                    ?.asRequest()
-
-            MediaId.ALBUMS -> id.child?.let { Database.albumSongs(it).first() }?.asRequest()
-
+            MediaId.SONGS -> id.child?.let { mostPlayed(BROWSER_SONG_LIMIT).startingAt(it) }
             MediaId.RADIO -> id.child?.let { station(it) }
-
-            else -> null
+            else -> id.list?.let { resolveList(it, id.item) }
         }
     }
+
+    private suspend fun resolveList(list: MediaId, item: String?): PlayRequest? {
+        val songs = songs(list) ?: return null
+
+        return when (item) {
+            // Sin nada detrás es la lista tal cual: el coche puede guardar ids de antes de poder abrirlas.
+            null -> if (list.folder in shuffledByDefault) songs.shuffled().asRequest() else songs.asRequest()
+
+            MediaId.PLAY_ALL -> songs.asRequest()
+
+            MediaId.SHUFFLE_ALL -> songs.shuffled().asRequest()
+
+            else -> songs.startingAt(item)
+        }
+    }
+
+    /** Las canciones de una lista, en su orden, o `null` si el id no es de ninguna. */
+    suspend fun songs(list: MediaId): List<Song>? = when (list.folder) {
+        MediaId.FAVORITES -> Database.favorites().first()
+
+        MediaId.OFFLINE ->
+            Database
+                .songsWithContentLength()
+                .first()
+                .filter(isCached)
+                .map(SongWithContentLength::song)
+
+        MediaId.TOP -> top()
+
+        MediaId.LOCAL ->
+            Database
+                .songs(
+                    sortBy = OrderPreferences.localSongSortBy,
+                    sortOrder = OrderPreferences.localSongSortOrder,
+                    isLocal = true
+                )
+                .first()
+                .filter { it.durationText != "0:00" }
+
+        MediaId.PLAYLISTS ->
+            list.child
+                ?.toLongOrNull()
+                ?.let { Database.playlistWithSongs(it).first() }
+                ?.songs
+
+        MediaId.ALBUMS -> list.child?.let { Database.albumSongs(it).first() }
+
+        MediaId.ARTISTS -> list.child?.let { Database.artistSongs(it).first() }
+
+        else -> null
+    }
+
+    private suspend fun List<Song>.startingAt(songId: String) =
+        queueStartingAt(songs = this, songId = songId, stored = Database.song(songId).first())
+            ?.let { (songs, index) -> songs.asRequest(index) }
 
     /** Qué poner cuando se pide música sin decir cuál ("pon música"): favoritas, o lo más escuchado. */
     suspend fun default(): PlayRequest =
@@ -124,6 +156,8 @@ internal class MediaIdResolver(private val isCached: (SongWithContentLength) -> 
 
         return PlayRequest(items = stations.map { it.asMediaItem() }, index = index)
     }
+
+    private val shuffledByDefault = setOf(MediaId.FAVORITES, MediaId.OFFLINE, MediaId.PLAYLISTS)
 
     private fun List<Song>.asRequest(index: Int = 0) = PlayRequest(items = map(Song::asMediaItem), index = index)
 }

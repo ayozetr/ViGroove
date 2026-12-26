@@ -12,6 +12,7 @@ import androidx.core.net.toUri
 import app.vigroove.android.Database
 import app.vigroove.android.R
 import app.vigroove.android.models.Album
+import app.vigroove.android.models.Artist
 import app.vigroove.android.models.PlaylistPreview
 import app.vigroove.android.models.Song
 import app.vigroove.android.preferences.DataPreferences
@@ -33,11 +34,14 @@ import kotlinx.coroutines.launch
 import android.media.MediaDescription as BrowserMediaDescription
 import android.media.browse.MediaBrowser.MediaItem as BrowserMediaItem
 
+@Suppress("TooManyFunctions")
 class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     /** Para no relanzar la resolución de la misma carpeta mientras ya está en marcha. */
     private val coversInFlight = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    private val mediaIdResolver = MediaIdResolver(isCached = { PlayerService.isCached(applicationContext, it) })
 
     private var bound = false
 
@@ -133,6 +137,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         }
     }
 
+    @Suppress("CyclomaticComplexMethod")
     private suspend fun loadChildren(parentId: String): MutableList<BrowserMediaItem> =
         when (MediaId(parentId)) {
             MediaId.ROOT -> mutableListOf(
@@ -152,7 +157,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                     .songsByPlayTimeDesc(limit = BROWSER_SONG_LIMIT)
                     .first()
                     .also { resolveCoversInBackground(parentId, it) }
-                    .map { it.asBrowserMediaItem }
+                    .map { it.asBrowserMediaItem(MediaId.SONGS) }
                     .toMutableList()
                     .apply {
                         if (isNotEmpty()) add(0, shuffleBrowserMediaItem)
@@ -177,6 +182,12 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                     .first()
                     .map { it.asBrowserMediaItem }
                     .toMutableList()
+                    .apply {
+                        // Aquí y no en la raíz: el coche enseña cuatro pestañas como mucho, y con la radio ya están.
+                        if (followedArtists().isNotEmpty()) add(0, artistsBrowserMediaItem)
+                    }
+
+            MediaId.ARTISTS -> followedArtists().map { it.asBrowserMediaItem }.toMutableList()
 
             // Las emisoras salen de la lista en memoria, no de Room: no hay consulta que esperar, así
             // que la carpeta abre al instante en el coche.
@@ -187,8 +198,28 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                     .toMutableList()
             }
 
-            else -> mutableListOf()
+            else -> MediaId(parentId).list?.let { loadList(it) } ?: mutableListOf()
         }
+
+    /** Una lista por dentro: primero ponerla entera, y luego sus canciones. */
+    private suspend fun loadList(list: MediaId): MutableList<BrowserMediaItem>? {
+        val songs = mediaIdResolver.songs(list)?.takeIf { it.isNotEmpty() } ?: return null
+        val shown = songs.take(BROWSER_LIST_LIMIT)
+        resolveCoversInBackground(list.id, shown)
+
+        return buildList {
+            if (list.folder == MediaId.ALBUMS) add(playAllBrowserMediaItem(list))
+            add(shuffleAllBrowserMediaItem(list))
+            shown.mapTo(this) { it.asBrowserMediaItem(list) }
+        }.toMutableList()
+    }
+
+    /** Los que se siguen y tienen alguna canción en la biblioteca: una carpeta vacía en el coche no lleva a nada. */
+    private suspend fun followedArtists() =
+        Database
+            .artistsByNameAsc()
+            .first()
+            .filter { Database.artistSongs(it.id).first().isNotEmpty() }
 
     private fun uriFor(@DrawableRes id: Int) = Uri.Builder()
         .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
@@ -205,6 +236,44 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setIconUri(uriFor(R.drawable.shuffle))
                 .build(),
             BrowserMediaItem.FLAG_PLAYABLE
+        )
+
+    private fun playAllBrowserMediaItem(list: MediaId) = BrowserMediaItem(
+        BrowserMediaDescription.Builder()
+            .setMediaId((list / MediaId.PLAY_ALL).id)
+            .setTitle(getString(R.string.play))
+            .setIconUri(uriFor(R.drawable.play))
+            .build(),
+        BrowserMediaItem.FLAG_PLAYABLE
+    )
+
+    private fun shuffleAllBrowserMediaItem(list: MediaId) = BrowserMediaItem(
+        BrowserMediaDescription.Builder()
+            .setMediaId((list / MediaId.SHUFFLE_ALL).id)
+            .setTitle(getString(R.string.shuffle))
+            .setIconUri(uriFor(R.drawable.shuffle))
+            .build(),
+        BrowserMediaItem.FLAG_PLAYABLE
+    )
+
+    private val artistsBrowserMediaItem
+        inline get() = BrowserMediaItem(
+            BrowserMediaDescription.Builder()
+                .setMediaId(MediaId.ARTISTS.id)
+                .setTitle(getString(R.string.artists))
+                .setIconUri(uriFor(R.drawable.person))
+                .build(),
+            BrowserMediaItem.FLAG_BROWSABLE
+        )
+
+    private val Artist.asBrowserMediaItem
+        inline get() = BrowserMediaItem(
+            BrowserMediaDescription.Builder()
+                .setMediaId((MediaId.ARTISTS / id).id)
+                .setTitle(name)
+                .setIconUri(thumbnailUrl?.thumbnail(AUTO_COVER_SIZE)?.toUri())
+                .build(),
+            BrowserMediaItem.FLAG_BROWSABLE
         )
 
     private val radioBrowserMediaItem
@@ -271,7 +340,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setTitle(getString(R.string.favorites))
                 .setIconUri(uriFor(R.drawable.heart))
                 .build(),
-            BrowserMediaItem.FLAG_PLAYABLE
+            BrowserMediaItem.FLAG_BROWSABLE
         )
 
     private val offlineBrowserMediaItem
@@ -281,7 +350,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setTitle(getString(R.string.offline))
                 .setIconUri(uriFor(R.drawable.airplane))
                 .build(),
-            BrowserMediaItem.FLAG_PLAYABLE
+            BrowserMediaItem.FLAG_BROWSABLE
         )
 
     private val topBrowserMediaItem
@@ -296,7 +365,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 )
                 .setIconUri(uriFor(R.drawable.trending))
                 .build(),
-            BrowserMediaItem.FLAG_PLAYABLE
+            BrowserMediaItem.FLAG_BROWSABLE
         )
 
     private val localBrowserMediaItem
@@ -306,13 +375,13 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setTitle(getString(R.string.local))
                 .setIconUri(uriFor(R.drawable.download))
                 .build(),
-            BrowserMediaItem.FLAG_PLAYABLE
+            BrowserMediaItem.FLAG_BROWSABLE
         )
 
-    private val Song.asBrowserMediaItem
-        inline get() = BrowserMediaItem(
+    private fun Song.asBrowserMediaItem(parent: MediaId) =
+        BrowserMediaItem(
             BrowserMediaDescription.Builder()
-                .setMediaId((MediaId.SONGS / id).id)
+                .setMediaId((parent / id).id)
                 .setTitle(title)
                 .setSubtitle(artistsText)
                 .setIconUri(CoverArt.known(coverRequest, AUTO_COVER_SIZE)?.toUri())
@@ -355,7 +424,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 )
                 .setIconUri(uriFor(R.drawable.playlist))
                 .build(),
-            BrowserMediaItem.FLAG_PLAYABLE
+            BrowserMediaItem.FLAG_BROWSABLE
         )
 
     private val Album.asBrowserMediaItem
@@ -366,6 +435,6 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setSubtitle(authorsText)
                 .setIconUri(thumbnailUrl?.thumbnail(AUTO_COVER_SIZE)?.toUri())
                 .build(),
-            BrowserMediaItem.FLAG_PLAYABLE
+            BrowserMediaItem.FLAG_BROWSABLE
         )
 }
