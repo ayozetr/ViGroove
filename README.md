@@ -9,8 +9,9 @@
 > [!NOTE]
 > **ViGroove** is a fork of [**ViTune**](https://github.com/25huizengek1/ViTune) (itself a fork of
 > [ViMusic](https://github.com/vfsfitvnm/ViMusic)) that brings the player to the **desktop** — Linux as an
-> AppImage, Windows as an installer — via Compose Multiplatform, keeping ViTune's visual design. The
-> desktop port is under active development; the Android app is on hold while the desktop side settles.
+> AppImage, Windows as an installer — via Compose Multiplatform, keeping ViTune's visual design. Both sides
+> are developed together: the Android app is built and shipped from this same codebase, Android Auto
+> included.
 
 ## Features
 
@@ -22,7 +23,11 @@
 - Cache songs for offline playback, and manage playlists locally
 - Equalizer, playback speed, loudness normalization and a sleep timer
 - Skip non-music segments with SponsorBlock
+- **Live internet radio** in its own tab — search the Radio Browser directory or paste a stream URL, with
+  the current track read from the stream itself
 - Dynamic theming: the palette follows the artwork of what's playing, plus Material You
+
+**On Android:** **Android Auto** support — browse the library and play from the car, radio included.
 
 **On Linux:** media keys and desktop panel integration through **MPRIS**, plus optional **Discord Rich
 Presence** showing what you're listening to. Neither works on Windows yet — Discord's IPC there is a named
@@ -32,8 +37,8 @@ pipe rather than a Unix socket.
 
 ### Linux (desktop)
 
-An `AppImage` will be published once the desktop port reaches its first release. Until then you can build
-one yourself — you need Docker, and nothing else:
+Download the `AppImage` from the [releases page](https://github.com/ayozetr/ViGroove/releases), make it
+executable with `chmod +x` and run it. To build one yourself you need Docker, and nothing else:
 
 ```bash
 ./packaging/build-in-container.sh     # → dist/ViGroove-x86_64.AppImage
@@ -44,8 +49,9 @@ It runs on Ubuntu 22.04+, Debian 12+, Fedora 36+ and derivatives.
 
 ### Windows
 
-An installer will be published alongside the first release. Building one needs a Windows machine — jpackage
-does not cross-compile — plus a JDK with `jmods` and VLC installed as a source of its DLLs:
+Download the installer from the [releases page](https://github.com/ayozetr/ViGroove/releases). It is not
+signed, so SmartScreen warns about it: *More info → Run anyway*. Building one needs a Windows machine —
+jpackage does not cross-compile — plus a JDK with `jmods` and VLC installed as a source of its DLLs:
 
 ```powershell
 $env:JPACKAGE_JAVA_HOME = "C:\path\to\jdk"   # must contain jmods\
@@ -60,8 +66,14 @@ changing anything.
 
 ### Android
 
-The Android app is not being built at the moment (`vigroove.enableAndroid=false`) while the desktop port
-is finished. It shares this codebase and will come back.
+Built from this same codebase, gated behind a flag so the desktop build does not need the Android SDK:
+
+```bash
+./gradlew -Pvigroove.enableAndroid=true :app:assembleDebug
+```
+
+Add `-Pvigroove.abi=arm64-v8a` for a single-ABI APK, roughly 8 MB smaller. See
+[`docs/packaging-android.md`](./docs/packaging-android.md).
 
 ## Building
 
@@ -77,9 +89,15 @@ installed.
 
 **Building a release is not `./gradlew`.** On Linux it runs in a container, because glibc is only
 forward-compatible and a build from a rolling-release host would run on that host alone; on Windows it needs
-an actual Windows machine. See [`docs/packaging.md`](./docs/packaging.md) and
+an actual Windows machine. See [`docs/packaging-linux.md`](./docs/packaging-linux.md) and
 [`docs/packaging-windows.md`](./docs/packaging-windows.md) for how each is assembled and, more importantly,
 why.
+
+## Documentation
+
+[`docs/`](./docs/README.md) covers the architecture, playback, radio, lyrics, playlist imports, the local
+library, Android Auto, desktop integration, theming and packaging for all three platforms — the reasoning
+behind the choices that are not obvious from the code.
 
 ## Acknowledgments
 
@@ -104,5 +122,7 @@ ViGroove is licensed under the **GNU General Public License v3.0** (GPL-3.0), th
 upstream projects ViTune and ViMusic. See [`LICENSE`](./LICENSE). As a derivative work, changes are
 distributed under the same license, and attribution to the upstream authors is preserved above.
 
-The AppImage bundles third-party software (libVLC, yt-dlp, Python and others); each component and its
-license is listed in the app under **Settings → About → Licenses**.
+The AppImage and the Windows installer bundle third-party software (libVLC, yt-dlp, an embedded Python and
+others), and the Android APK embeds Python and yt-dlp through Chaquopy. Each component and its license is
+listed in the app under **Settings → About → Licenses**, including the LGPL relinking notice that libVLC
+requires.

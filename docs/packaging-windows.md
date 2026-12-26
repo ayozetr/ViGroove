@@ -1,6 +1,6 @@
 # Packaging ViGroove for Windows
 
-The Linux side is in [`packaging.md`](./packaging.md); this covers what is different on Windows and why.
+The Linux side is in [`packaging-linux.md`](./packaging-linux.md); this covers what is different on Windows and why.
 Read that one first — the reasoning behind the plugin pruning, the embedded Python and the module list is
 the same here, and it isn't repeated.
 
