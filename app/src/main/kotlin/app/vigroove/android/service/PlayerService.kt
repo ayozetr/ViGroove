@@ -1085,7 +1085,6 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             loudnessEnhancer = null
             volumeNormalizationJob?.cancel()
             volumeNormalizationJob?.invokeOnCompletion { volumeNormalizationJob = null }
-            player.volume = 1f
             return
         }
 

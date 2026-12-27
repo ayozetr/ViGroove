@@ -64,6 +64,26 @@ class SongStreamTest {
     }
 
     @Test
+    fun `prepara el trozo por el que se va a seguir`() {
+        val requested = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+        val stream = SongStream(null, { whole }, fetchBytes = { _, first, last ->
+            requested += first / CHUNK_SIZE
+            bytes(first, last)
+        }, executor = Runnable::run)
+        stream.open()
+        stream.preload(0.5)
+        assertEquals(setOf(0L, 1L), requested.toSet())
+        assertTrue(stream.isUsable())
+    }
+
+    @Test
+    fun `sin la direccion entera hace falta otro`() {
+        val stream = SongStream({ start }, { throw IOException() }, ::youTube, executor = Runnable::run)
+        stream.open()
+        assertFalse(stream.isUsable())
+    }
+
+    @Test
     fun `sin ninguna direccion no se abre`() {
         val stream = SongStream({ throw IOException() }, { throw IOException() }, ::youTube, retryWaitMs = 1)
         assertFailsWith<IOException> { stream.open() }

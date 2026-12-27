@@ -90,6 +90,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     /** El audio de la carga vigente, para soltarlo si se pide otro tema. */
     private var loading: SongStream? = null
 
+    /** El audio de la canción que quedó a medias, que se pide al abrir la app sin esperar al play. */
+    private var restored: Pair<String, SongStream>? = null
+
     /** El que está leyendo VLC, si no es un archivo ni una radio. */
     private var playing: SongStream? = null
 
@@ -200,16 +203,17 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         }
 
         // Restaura la cola persistida (sin reproducir; se reanuda al pulsar play).
-        QueuePersistence.load()?.let { restored ->
-            _queue.value = restored.items
-            _currentIndex.value = restored.index
-            _currentItem.value = restored.items.getOrNull(restored.index)
-            _positionMs.value = restored.positionMs
-            _durationMs.value = parseDurationText(restored.items.getOrNull(restored.index)?.durationText)
+        QueuePersistence.load()?.let { saved ->
+            _queue.value = saved.items
+            _currentIndex.value = saved.index
+            _currentItem.value = saved.items.getOrNull(saved.index)
+            _positionMs.value = saved.positionMs
+            _durationMs.value = parseDurationText(saved.items.getOrNull(saved.index)?.durationText)
             // Una emisora no tiene posición que recuperar: se reanuda "en 0", que aquí significa
             // simplemente "hay que cargar el medio al dar a play".
-            resumeSeconds = if (restored.items.getOrNull(restored.index)?.id?.isRadio() == true) 0L
-            else restored.positionMs / 1000
+            resumeSeconds = if (saved.items.getOrNull(saved.index)?.id?.isRadio() == true) 0L
+            else saved.positionMs / 1000
+            _currentItem.value?.let(::prepareRestored)
         }
         // Persiste la cola (temas + índice + posición) al cambiar, para reanudar al reabrir la app.
         scope.launch {
@@ -570,13 +574,37 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     private fun openStream(videoId: String, token: Long): SongStream? {
         val stream = synchronized(lock) {
             if (released.get() || token != loadToken) return null
-            SongStream(
-                // Si ya ha fallado, se va directo a la dirección que da la canción entera.
-                findStart = { YtDlpServer.findStart(videoId) }.takeIf { retryCount.get() == 0 },
-                findWhole = { YtDlpServer.findWhole(videoId) }
-            ).also { loading = it }
+            (takeRestored(videoId) ?: newStream(videoId)).also { loading = it }
         }
         if (runCatching { stream.open() }.isSuccess) return stream
+        stream.close()
+        return null
+    }
+
+    private fun newStream(videoId: String) = SongStream(
+        // Si ya ha fallado, se va directo a la dirección que da la canción entera.
+        findStart = { YtDlpServer.findStart(videoId) }.takeIf { retryCount.get() == 0 },
+        findWhole = { YtDlpServer.findWhole(videoId) }
+    )
+
+    /** Seguir por la mitad necesita la dirección de la canción entera, que tarda varios segundos: se pide ya. */
+    private fun prepareRestored(item: PlayableItem) = scope.launch(Dispatchers.IO) {
+        if (item.id.isRadio() || isLocal(item)) return@launch
+        val stream = synchronized(lock) {
+            if (released.get() || resumeSeconds == null) return@launch
+            newStream(item.id).also { restored = item.id to it }
+        }
+        runCatching {
+            stream.open()
+            if (_durationMs.value > 0) stream.preload(_positionMs.value.toDouble() / _durationMs.value)
+        }
+    }
+
+    /** Lo preparado por [prepareRestored], si es de esta canción y sirve. Si no, se suelta. */
+    private fun takeRestored(videoId: String): SongStream? {
+        val (id, stream) = restored ?: return null
+        restored = null
+        if (id == videoId && stream.isUsable()) return stream
         stream.close()
         return null
     }
@@ -1047,6 +1075,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         QueuePersistence.save(_queue.value, _currentIndex.value, _positionMs.value)
         synchronized(lock) {
             supersedeLoad()
+            restored?.second?.close()
             AudioEffects.detach()
             stopPlayer()
             component.release()

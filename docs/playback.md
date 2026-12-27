@@ -12,6 +12,7 @@ because YouTube changes it.
   `SongStream` fetches the audio in 256 KB pieces and hands it to libVLC through callbacks: the first ones from the
   quick address and the rest from the whole one, as explained [below](#keeping-yt-dlp-alive-android). QuickJS ships in
   the bundle; without it YouTube only gives the beginning of many songs.
+  The song left halfway is asked for when the app opens, because resuming it needs the address of the whole song.
 - **Android**: Innertube first (`Innertube.player`), yt-dlp as fallback, both inside a
   `ResolvingDataSource`. The returned id is checked against the requested one — a mismatch throws
   `VideoIdMismatchException` rather than quietly playing a different song.

@@ -51,6 +51,14 @@ internal class SongStream(
         size = known().size
     }
 
+    /** Va pidiendo lo que hay más o menos en esa [fraction] de la canción. Solo después de [open]. */
+    fun preload(fraction: Double) {
+        chunk((size * fraction.coerceIn(0.0, 1.0)).toLong().coerceAtMost(size - 1) / CHUNK_SIZE)
+    }
+
+    /** Si no se encontró dónde está el audio, no se vuelve a buscar: hace falta otro. */
+    fun isUsable() = synchronized(this) { !closed && !whole.isCompletedExceptionally }
+
     /** Copia en [buffer] lo que haya desde [position]. Devuelve cuánto, o -1 si no hay más. */
     fun read(position: Long, buffer: ByteArray, length: Int): Int {
         if (position >= size) return -1
@@ -104,7 +112,7 @@ internal class SongStream(
 
     private fun loadOnce(index: Long): ByteArray {
         val quick = start?.let { runCatching { it.await() }.getOrNull() }
-        if (quick != null && !synchronized(this) { whole.isDone }) {
+        if (quick != null && synchronized(this) { !whole.isDone || whole.isCompletedExceptionally }) {
             try {
                 return fetch(quick, index)
             } catch (_: ForbiddenException) {
