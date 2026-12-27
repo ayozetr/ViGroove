@@ -6,15 +6,18 @@ import android.content.ServiceConnection
 import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
-import android.service.media.MediaBrowserService
+import android.support.v4.media.session.MediaSessionCompat
 import androidx.annotation.DrawableRes
 import androidx.core.net.toUri
+import androidx.media.MediaBrowserServiceCompat
+import androidx.media.utils.MediaConstants
 import app.vigroove.android.Database
 import app.vigroove.android.R
 import app.vigroove.android.models.Album
 import app.vigroove.android.models.Artist
 import app.vigroove.android.models.PlaylistPreview
 import app.vigroove.android.models.Song
+import app.vigroove.android.preferences.AppearancePreferences
 import app.vigroove.android.preferences.DataPreferences
 import app.vigroove.android.utils.CoverArt
 import app.vigroove.android.utils.coverRequest
@@ -22,6 +25,7 @@ import app.vigroove.android.utils.intent
 import app.vigroove.android.utils.thumbnail
 import app.vigroove.core.data.RadioStation
 import app.vigroove.core.data.utils.CallValidator
+import app.vigroove.providers.innertube.Innertube
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,11 +35,11 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import android.media.MediaDescription as BrowserMediaDescription
-import android.media.browse.MediaBrowser.MediaItem as BrowserMediaItem
+import android.support.v4.media.MediaBrowserCompat.MediaItem as BrowserMediaItem
+import android.support.v4.media.MediaDescriptionCompat as BrowserMediaDescription
 
 @Suppress("TooManyFunctions")
-class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
+class PlayerMediaBrowserService : MediaBrowserServiceCompat(), ServiceConnection {
     private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     /** Para no relanzar la resolución de la misma carpeta mientras ya está en marcha. */
@@ -95,7 +99,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         // `sessionToken` solo admite asignación una vez: repetirla lanza IllegalStateException y se llevaría
         // el servicio por delante justo al conectar el coche (esto puede reentrar si el proceso del player
         // muere y se vuelve a bindear).
-        if (sessionToken == null) sessionToken = service.mediaSession.sessionToken
+        if (sessionToken == null) sessionToken = MediaSessionCompat.Token.fromToken(service.mediaSession.sessionToken)
         // Si Auto ya había pedido la raíz mientras no había token, esto le hace volver a preguntar.
         runCatching { notifyChildrenChanged(MediaId.ROOT.id) }
     }
@@ -112,7 +116,13 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         if (!bound) bound = bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
         BrowserRoot(
             MediaId.ROOT.id,
-            Bundle().apply { putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1) }
+            Bundle().apply {
+                putInt(
+                    MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
+                    MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM
+                )
+                putBoolean(MediaConstants.BROWSER_SERVICE_EXTRAS_KEY_SEARCH_SUPPORTED, true)
+            }
         )
     } else null
 
@@ -134,6 +144,26 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .onFailure { it.printStackTrace() }
                 .getOrDefault(mutableListOf())
             result.sendResult(children)
+        }
+    }
+
+    /** La lupa del coche. Sin conexión, busca en la biblioteca. */
+    override fun onSearch(query: String, extras: Bundle?, result: Result<MutableList<BrowserMediaItem>>) {
+        result.detach()
+        coroutineScope.launch {
+            val found = runCatching {
+                searchSongs(query)
+                    .filterNot { it.explicit && AppearancePreferences.hideExplicit }
+                    .map { it.asBrowserMediaItem }
+                    .ifEmpty {
+                        Database
+                            .search("%$query%")
+                            .first()
+                            .take(BROWSER_SONG_LIMIT)
+                            .map { it.asBrowserMediaItem(MediaId.SONGS) }
+                    }
+            }.onFailure { it.printStackTrace() }.getOrDefault(emptyList())
+            result.sendResult(found.toMutableList())
         }
     }
 
@@ -376,6 +406,17 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
                 .setIconUri(uriFor(R.drawable.download))
                 .build(),
             BrowserMediaItem.FLAG_BROWSABLE
+        )
+
+    private val Innertube.SongItem.asBrowserMediaItem
+        inline get() = BrowserMediaItem(
+            BrowserMediaDescription.Builder()
+                .setMediaId((MediaId.SEARCH / key).id)
+                .setTitle(info?.name)
+                .setSubtitle(authors?.joinToString("") { it.name.orEmpty() })
+                .setIconUri(thumbnail?.url?.thumbnail(AUTO_COVER_SIZE)?.toUri())
+                .build(),
+            BrowserMediaItem.FLAG_PLAYABLE
         )
 
     private fun Song.asBrowserMediaItem(parent: MediaId) =

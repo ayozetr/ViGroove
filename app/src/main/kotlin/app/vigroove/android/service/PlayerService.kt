@@ -122,6 +122,7 @@ import app.vigroove.core.data.RadioStation
 import app.vigroove.core.data.enums.ExoPlayerDiskCacheSize
 import app.vigroove.core.data.isRadio
 import app.vigroove.core.data.utils.UriCache
+import app.vigroove.core.data.utils.fadeFactor
 import app.vigroove.core.ui.isAtLeastAndroid10
 import app.vigroove.core.ui.isAtLeastAndroid12
 import app.vigroove.core.ui.isAtLeastAndroid13
@@ -134,10 +135,7 @@ import app.vigroove.core.ui.utils.streamVolumeFlow
 import app.vigroove.providers.innertube.Innertube
 import app.vigroove.providers.innertube.models.NavigationEndpoint
 import app.vigroove.providers.innertube.models.bodies.PlayerBody
-import app.vigroove.providers.innertube.models.bodies.SearchBody
 import app.vigroove.providers.innertube.requests.player
-import app.vigroove.providers.innertube.requests.searchPage
-import app.vigroove.providers.innertube.utils.from
 import app.vigroove.providers.radiobrowser.RadioBrowser
 import app.vigroove.providers.sponsorblock.SponsorBlock
 import app.vigroove.providers.sponsorblock.models.Action
@@ -168,6 +166,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -300,6 +299,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private var playingNow = false
     private var preferenceUpdaterJob: Job? = null
     private var volumeNormalizationJob: Job? = null
+    private var fadeJob: Job? = null
     private var sponsorBlockJob: Job? = null
 
     override var isInvincibilityEnabled by mutableStateOf(false)
@@ -474,6 +474,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 updateRepeatMode()
                 updateNotification()
             }
+            subscribe(PlayerPreferences.fadeSecondsProperty) { maybeFade() }
             subscribe(PlayerPreferences.volumeNormalizationBaseGainProperty) { maybeNormalizeVolume() }
             subscribe(PlayerPreferences.volumeNormalizationProperty) { maybeNormalizeVolume() }
             subscribe(PlayerPreferences.sponsorBlockEnabledProperty) { maybeSponsorBlock() }
@@ -566,6 +567,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         runCatching { player.release() }
 
         runCatching { unregisterReceiver(notificationActionReceiver) }
+        runCatching { PlayerWidget.onPlayerGone(this) }
 
         runCatching { mediaSession.isActive = false }
         runCatching { mediaSession.release() }
@@ -712,6 +714,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         maybeRecoverPlaybackError()
         maybeNormalizeVolume()
+        maybeFade()
         maybeProcessRadio()
 
         with(bitmapProvider) {
@@ -731,6 +734,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         updateMediaSessionQueue(timeline)
         maybeSavePlayerQueue()
     }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) = maybeFade()
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState != Player.STATE_READY) return
@@ -1055,6 +1060,24 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         if (PlayerPreferences.bassBoost) maybeNormalizeVolume()  // si están ON, maybeBassBoost no la llamó
     }
 
+    /** Sigue el fundido mientras suene una canción. Las radios no tienen principio ni final. */
+    private fun maybeFade() {
+        fadeJob?.cancel()
+        val window = (PlayerPreferences.fadeSeconds * 1000).toLong()
+        if (window <= 0 || player.currentMediaItem?.mediaId?.isRadio() == true) {
+            player.volume = 1f
+            return
+        }
+
+        fun update() = fadeFactor(player.currentPosition, player.duration, window).also { player.volume = it }
+
+        // Ya, y no en la primera vuelta: si no, la canción empezaría a todo volumen.
+        update()
+        if (player.isPlaying) fadeJob = coroutineScope.launch(Dispatchers.Main) {
+            while (isActive) delay(if (update() < 1f) FADE_TICK else IDLE_FADE_TICK)
+        }
+    }
+
     private fun maybeNormalizeVolume() {
         if (!PlayerPreferences.volumeNormalization) {
             loudnessEnhancer?.enabled = false
@@ -1344,12 +1367,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     // legacy behavior may cause inconsistencies, but not available on sdk 24 or lower
     @Suppress("DEPRECATION")
     override fun onEvents(player: Player, events: Player.Events) {
-        // Un directo NO tiene duración (`C.TIME_UNSET`), así que la condición original dejaba a las radios
-        // sin publicar metadatos: el título que la emisora anuncia por ICY se veía en la app pero nunca
-        // llegaba a la notificación ni a Android Auto, que leen de la sesión. Se publican igual, con
-        // duración desconocida (-1), que es justo lo que MediaSession espera de un directo.
-        val live = player.duration == C.TIME_UNSET
-        if (!live || player.currentMediaItem?.mediaId?.isRadio() == true) {
+        // Sin duración se publican igual, con -1: un directo no la tiene nunca, y una canción la tiene solo cuando
+        // ya ha cargado. Esperándola, la notificación y Android Auto seguían enseñando el título de la anterior.
+        val unknownDuration = player.duration == C.TIME_UNSET
+        if (player.currentMediaItem != null) {
             mediaSession.setMetadata(
                 metadataBuilder
                     .putText(
@@ -1366,7 +1387,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     )
                     .putLong(
                         MediaMetadata.METADATA_KEY_DURATION,
-                        if (live) -1L else player.duration
+                        if (unknownDuration) -1L else player.duration
                     )
                     .build()
             )
@@ -1390,6 +1411,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         val notification = notification()
+        updateWidget()
 
         if (notification == null) {
             isNotificationStarted = false
@@ -1499,7 +1521,21 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private fun updateNotification() = runCatching {
         handler.post {
             notification()?.let { ServiceNotifications.default.sendNotification(this, it) }
+            updateWidget()
         }
+    }
+
+    private fun updateWidget() {
+        val metadata = player.currentMediaItem?.let { player.mediaMetadata }
+        PlayerWidget.show(
+            context = this,
+            state = PlayerWidget.State(
+                title = metadata?.title?.toString(),
+                artist = metadata?.artist?.toString(),
+                isPlaying = player.shouldBePlaying,
+                cover = bitmapProvider.bitmap.takeIf { metadata != null }
+            )
+        )
     }
 
     override fun startForeground() {
@@ -1709,7 +1745,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         /** Pone algo del navegador del coche: una lista, una canción, lo más escuchado… */
         fun playFromMediaId(id: String) {
-            playRequest { mediaIdResolver.resolve(id) }
+            val found = MediaId(id).searchResult
+            if (found != null) playRadio(NavigationEndpoint.Endpoint.Watch(videoId = found))
+            else playRequest { mediaIdResolver.resolve(id) }
         }
 
         fun playFromSearch(query: String) {
@@ -1720,16 +1758,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             }
 
             coroutineScope.launch {
-                Innertube.searchPage(
-                    body = SearchBody(
-                        query = query,
-                        params = Innertube.SearchFilter.Song.value
-                    ),
-                    fromMusicShelfRendererContent = Innertube.SongItem.Companion::from
-                )
-                    ?.getOrNull()
-                    ?.items
-                    ?.firstOrNull()
+                searchSongs(query)
+                    .firstOrNull()
                     ?.info
                     ?.endpoint
                     ?.let { playRadio(it) }
@@ -1757,6 +1787,18 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
      * botones que ese no implementaba (me gusta, bucle, velocidad) dejaban de responder en todas partes.
      */
     private inner class SessionCallback : MediaSession.Callback() {
+        // Android solo toma esta tecla por "pausa" si ya está sonando: mientras carga la daba por "play", y ni el
+        // widget ni los cascos podían pararla.
+        override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+            val key = IntentCompat.getParcelableExtra(mediaButtonIntent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+            val loading = player.playWhenReady && player.androidPlaybackState == PlaybackState.STATE_BUFFERING
+            if (key?.keyCode != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || !loading)
+                return super.onMediaButtonEvent(mediaButtonIntent)
+
+            if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) player.pause()
+            return true
+        }
+
         override fun onPlay() = playOrDefault()
         override fun onPause() = player.pause()
         override fun onSkipToPrevious() = runCatching(player::forceSeekToPrevious).let { }
@@ -1819,6 +1861,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     companion object {
+        private const val FADE_TICK = 100L
+        private const val IDLE_FADE_TICK = 500L
         private const val DEFAULT_CACHE_DIRECTORY = "exoplayer"
         private const val DEFAULT_CHUNK_LENGTH = 512 * 1024L
 

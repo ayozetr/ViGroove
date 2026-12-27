@@ -275,6 +275,8 @@
     <string name="pause_minimum_volume">न्यूनतम आवाज़ पर रोकें</string>
     <string name="pause_minimum_volume_description">जब आप अपने डिवाइस का आवाज़ शून्य पर सेट करें तो प्लेयर को रोकें</string>
     <string name="audio">ऑडियो</string>
+    <string name="fade_between_tracks">गानों के बीच फ़ेड</string>
+    <string name="fade_between_tracks_description">गाने के अंत की आवाज़ धीमी करता है और अगले की धीरे-धीरे बढ़ाता है। 0 से. पर बंद।</string>
     <string name="skip_silence">मौन भागों को छोड़ें</string>
     <string name="skip_silence_description">प्लेबैक के दौरान मौन भागों को छोड़ें</string>
     <string name="minimum_silence_length">न्यूनतम मौन अवधि</string>

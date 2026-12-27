@@ -45,6 +45,13 @@ the whole list, so there is still a one-tap way in. `MediaIdResolver` turns an i
 
 Artists live inside **Albums** and not at the root, because the car shows four tabs at most.
 
+## Searching
+
+By voice ("play X on ViGroove") the first result plays, followed by its radio. The magnifying glass lists what YouTube
+Music finds, or what the library has when there is no connection; those ids are `search/<video>`, because the song may
+not be in the library. The magnifying glass is why the service extends `MediaBrowserServiceCompat`: the platform's own
+`MediaBrowserService` cannot search.
+
 ## Things the car needs that a phone forgives
 
 - **Media ids must not carry a URL.** `onPlayFromMediaId` splits the id on `/`, and a URL is full of them.

@@ -259,6 +259,8 @@
     <string name="stop_when_closed">再生を停止する</string>
     <string name="stop_when_closed_description">アプリが終了したら、再生を停止します</string>
     <string name="audio">オーディオ</string>
+    <string name="fade_between_tracks">曲間のフェード</string>
+    <string name="fade_between_tracks_description">曲の終わりをフェードアウトし、次の曲をフェードインします。0 秒でオフになります。</string>
     <string name="skip_silence">無音部分をスキップ</string>
     <string name="skip_silence_description">再生中に無音部分をスキップする</string>
     <string name="minimum_silence_length">最低無音時間</string>

@@ -268,6 +268,8 @@
     <string name="stop_when_closed">Peata, kui suletud</string>
     <string name="stop_when_closed_description">Kui sulged rakenduse, peatub muusika esitamine</string>
     <string name="audio">Audio</string>
+    <string name="fade_between_tracks">Sujuv üleminek lugude vahel</string>
+    <string name="fade_between_tracks_description">Vaigistab loo lõpu ja toob järgmise sujuvalt sisse. 0 s juures väljas.</string>
     <string name="skip_silence">Jäta vaikuse kohad vahele</string>
     <string name="skip_silence_description">Jätab vahele vaiksed osad esitamise ajal</string>
     <string name="minimum_silence_length">Minimaalne vaikuse pikkus</string>

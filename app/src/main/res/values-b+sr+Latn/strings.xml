@@ -266,6 +266,8 @@
     <string name="stop_when_closed">Zaustavi kada je zatvoreno</string>
     <string name="stop_when_closed_description">Kada zatvorite aplikaciju, muzika prestaje da svira</string>
     <string name="audio">Audio</string>
+    <string name="fade_between_tracks">Pretapanje između pesama</string>
+    <string name="fade_between_tracks_description">Stišava kraj pesme i postepeno pojačava sledeću. Isključeno na 0 s.</string>
     <string name="skip_silence">Preskoči tišinu</string>
     <string name="skip_silence_description">Preskoči tihe delove tokom reprodukcije</string>
     <string name="minimum_silence_length">Minimalna dužina tišine</string>

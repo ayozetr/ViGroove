@@ -21,13 +21,14 @@
   ViGroove matches each track on YouTube. Also imports from YouTube itself
 - Fetch, display and edit lyrics, synchronized or plain
 - Cache songs for offline playback, and manage playlists locally
-- Equalizer, playback speed, loudness normalization and a sleep timer
+- Equalizer, playback speed, fade between tracks, loudness normalization and a sleep timer
 - Skip non-music segments with SponsorBlock
 - **Live internet radio** in its own tab — search the Radio Browser directory or paste a stream URL, with
   the current track read from the stream itself
 - Dynamic theming: the palette follows the artwork of what's playing, plus Material You
 
-**On Android:** **Android Auto** support — browse the library and play from the car, radio included.
+**On Android:** **Android Auto** support — browse the library, search and play from the car, radio included — and a home
+screen **widget**.
 
 **On Linux:** media keys and desktop panel integration through **MPRIS**, plus optional **Discord Rich
 Presence** showing what you're listening to. Neither works on Windows yet — Discord's IPC there is a named

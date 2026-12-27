@@ -275,6 +275,8 @@
     <string name="pause_minimum_volume">Pauzeer bij geluid uit</string>
     <string name="pause_minimum_volume_description">Pauzeer de speler wanneer je het geluid van je apparaat uitzet</string>
     <string name="audio">Audio</string>
+    <string name="fade_between_tracks">Vervagen tussen nummers</string>
+    <string name="fade_between_tracks_description">Laat het einde van een nummer wegsterven en het volgende opkomen. Uit bij 0 s.</string>
     <string name="skip_silence">Sla stilte over</string>
     <string name="skip_silence_description">Sla stille gedeeltes over tijdens het afspelen</string>
     <string name="minimum_silence_length">Minimale duur stilte</string>

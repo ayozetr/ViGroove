@@ -26,6 +26,7 @@ import app.vigroove.android.ui.components.themed.SecondaryTextButton
 import app.vigroove.android.ui.screens.Route
 import app.vigroove.android.utils.rememberEqualizerLauncher
 import app.vigroove.core.ui.isAtLeastAndroid6
+import kotlin.math.roundToInt
 
 @OptIn(UnstableApi::class)
 @Route
@@ -80,6 +81,17 @@ fun PlayerSettings() = with(PlayerPreferences) {
                     onRestart = { changed = false }
                 )
             }
+
+            var newFade by remember(fadeSeconds) { mutableFloatStateOf(fadeSeconds) }
+            SliderSettingsEntry(
+                title = stringResource(R.string.fade_between_tracks),
+                text = stringResource(R.string.fade_between_tracks_description),
+                state = newFade,
+                onSlide = { newFade = it },
+                onSlideComplete = { fadeSeconds = newFade.roundToInt().toFloat() },
+                toDisplay = { "${it.roundToInt()} s" },
+                range = 0f..12f
+            )
 
             SwitchSettingsEntry(
                 title = stringResource(R.string.skip_silence),

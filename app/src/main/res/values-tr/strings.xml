@@ -255,6 +255,8 @@
     <string name="stop_when_closed">Kapalıyken durdur</string>
     <string name="stop_when_closed_description">Uygulamayı kapattığınızda müzik oynatmayı durdurur</string>
     <string name="audio">Ses</string>
+    <string name="fade_between_tracks">Parçalar arası geçiş</string>
+    <string name="fade_between_tracks_description">Parçanın sonunu kısar ve sonrakini yavaşça açar. 0 sn\'de kapalıdır.</string>
     <string name="skip_silence">Sessizliği atla</string>
     <string name="skip_silence_description">Oynatma sırasında sessiz parçaları atla</string>
     <string name="minimum_silence_length">Minimum sessizlik uzunluğu</string>

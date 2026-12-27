@@ -317,6 +317,8 @@
     <string name="pause_minimum_volume_description">Metti in pausa il player quando imposti il volume del dispositivo a zero</string>
 
     <string name="audio">Audio</string>
+    <string name="fade_between_tracks">Dissolvenza tra i brani</string>
+    <string name="fade_between_tracks_description">Abbassa la fine di un brano e alza l\'inizio del successivo. A 0 s è disattivata.</string>
     <string name="skip_silence">Salta silenzi</string>
     <string name="skip_silence_description">Salta le parti silenziose durante la riproduzione</string>
     <string name="minimum_silence_length">Lunghezza minima silenzio</string>

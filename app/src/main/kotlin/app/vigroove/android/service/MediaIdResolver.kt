@@ -33,6 +33,9 @@ internal value class MediaId(val id: String) {
         val RADIO = MediaId("radio")
         val SHUFFLE = MediaId("shuffle")
 
+        /** Lo encontrado en YouTube al buscar: puede no estar en la biblioteca. */
+        val SEARCH = MediaId("search")
+
         /** Dentro de una lista, en el sitio de la canción: `playlists/3/@shuffle`. */
         const val PLAY_ALL = "@play"
         const val SHUFFLE_ALL = "@shuffle"
@@ -50,6 +53,9 @@ internal value class MediaId(val id: String) {
 
     /** La canción dentro de [list], o qué hacer con todas. */
     val item get() = list?.let { id.removePrefix(it.id).removePrefix("/") }?.takeIf { it.isNotEmpty() }
+
+    /** El vídeo de un resultado de búsqueda, o `null` si no lo es. */
+    val searchResult get() = child.takeIf { folder == SEARCH }
 
     /** La carpeta: `songs` en `songs/abc`. */
     val folder get() = MediaId(id.substringBefore('/'))

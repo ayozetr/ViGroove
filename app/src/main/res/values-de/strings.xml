@@ -272,6 +272,8 @@
     <string name="stop_when_closed">Anhalten wenn geschlossen</string>
     <string name="stop_when_closed_description">Wenn Sie die App schließen, wird die Musik nicht mehr abgespielt</string>
     <string name="audio">Audio</string>
+    <string name="fade_between_tracks">Überblenden zwischen Titeln</string>
+    <string name="fade_between_tracks_description">Blendet das Ende eines Titels aus und den nächsten ein. Bei 0 s aus.</string>
     <string name="skip_silence">Stille überspringen</string>
     <string name="skip_silence_description">Stille Teile während der Wiedergabe überspringen</string>
     <string name="minimum_silence_length">Mindestlänge der Stille</string>

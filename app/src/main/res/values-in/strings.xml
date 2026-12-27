@@ -251,6 +251,8 @@
     <string name="stop_when_closed">Berhenti saat ditutup</string>
     <string name="stop_when_closed_description">Ketika Anda menutup aplikasi, musik berhenti diputar</string>
     <string name="audio">Audio</string>
+    <string name="fade_between_tracks">Transisi halus antarlagu</string>
+    <string name="fade_between_tracks_description">Mengecilkan akhir lagu lalu membesarkan awal lagu berikutnya. Nonaktif pada 0 dtk.</string>
     <string name="skip_silence">Lewati keheningan</string>
     <string name="skip_silence_description">Lewati bagian yang hening selama pemutaran</string>
     <string name="minimum_silence_length">Panjang keheningan minimum</string>

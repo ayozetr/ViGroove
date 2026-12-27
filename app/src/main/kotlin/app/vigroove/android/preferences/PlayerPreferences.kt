@@ -31,6 +31,10 @@ object PlayerPreferences : GlobalPreferencesHolder() {
     var speed by speedProperty
     val pitchProperty = float(1f)
     var pitch by pitchProperty
+    val fadeSecondsProperty = float(0f)
+
+    /** Cuánto dura el fundido al empezar y al acabar cada canción. */
+    var fadeSeconds by fadeSecondsProperty
     var minimumSilence by long(2_000_000L)
     var persistentQueue by boolean(true)
     var stopWhenClosed by boolean(false)

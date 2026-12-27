@@ -335,6 +335,8 @@
     <string name="stop_when_closed">Detener al cerrar</string>
     <string name="stop_when_closed_description">Cuando cierras la aplicación, la música deja de reproducirse</string>
     <string name="audio">Audio</string>
+    <string name="fade_between_tracks">Fundido entre temas</string>
+    <string name="fade_between_tracks_description">Baja el final de un tema mientras entra el siguiente. A 0 s está desactivado.</string>
     <string name="skip_silence">Saltar silencio</string>
     <string name="skip_silence_description">Saltar partes silenciosas durante la reproducción</string>
     <string name="minimum_silence_length">Longitud mínima de silencio</string>

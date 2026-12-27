@@ -22,8 +22,15 @@ class MediaIdTest {
     }
 
     @Test
+    fun `only search results have a video to look up`() {
+        assertEquals("abc", (MediaId.SEARCH / "abc").searchResult)
+        assertNull(MediaId("songs/abc").searchResult)
+        assertNull(MediaId.SEARCH.searchResult)
+    }
+
+    @Test
     fun `folders and lone songs are not lists`() {
-        listOf("root", "songs", "songs/abc", "playlists", "albums", "artists", "radio/uuid", "shuffle", "").forEach {
+        listOf("root", "songs", "songs/abc", "playlists", "albums", "artists", "radio/uuid", "search/abc", "shuffle", "").forEach {
             assertNull(MediaId(it).list, it)
         }
     }

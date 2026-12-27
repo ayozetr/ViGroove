@@ -349,6 +349,8 @@
     <string name="pause_minimum_volume">Pause on minimum volume</string>
     <string name="pause_minimum_volume_description">Pause the player when you set your device volume to zero</string>
     <string name="audio">Audio</string>
+    <string name="fade_between_tracks">Fade between tracks</string>
+    <string name="fade_between_tracks_description">Fade the end of a track out and the next one in. Off at 0 s.</string>
     <string name="skip_silence">Skip silence</string>
     <string name="skip_silence_description">Skip silent parts during playback</string>
     <string name="minimum_silence_length">Minimum silence length</string>
