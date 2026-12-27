@@ -53,3 +53,7 @@
 -dontwarn org.slf4j.impl.StaticLoggerBinder
 
 -keep class ch.qos.logback.classic.android.** { *; }
+# logback crea por su nombre todo lo que pone en `assets/logback.xml`.
+-keep class ch.qos.logback.classic.encoder.PatternLayoutEncoder { public *; }
+-keep class ch.qos.logback.core.pattern.PatternLayoutEncoderBase { public *; }
+-keepclassmembers class ch.qos.logback.classic.pattern.** { <init>(); }

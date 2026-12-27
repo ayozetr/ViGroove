@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.vigroove.android.ui.components.FadingRow
@@ -32,6 +34,8 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import kotlin.random.Random
 
+private const val MIN_TITLE_SCALE = 0.7f
+
 @Composable
 fun Header(
     title: String,
@@ -39,17 +43,29 @@ fun Header(
     actionsContent: @Composable RowScope.() -> Unit = {}
 ) = Header(
     modifier = modifier,
-    titleContent = {
-        FadingRow {
-            BasicText(
-                text = title,
-                style = LocalAppearance.current.typography.xxl.medium,
-                maxLines = 1
-            )
-        }
-    },
+    titleContent = { HeaderTitle(title) },
     actionsContent = actionsContent
 )
+
+/** El título, algo más pequeño si así cabe entero. Si ni con esas, se desliza. */
+@Composable
+private fun HeaderTitle(title: String) = BoxWithConstraints(contentAlignment = Alignment.CenterEnd) {
+    val style = LocalAppearance.current.typography.xxl.medium
+    val measurer = rememberTextMeasurer()
+    val width = remember(title, style, measurer) {
+        measurer.measure(text = title, style = style, maxLines = 1, softWrap = false).size.width
+    }
+    // El 2 % de margen es por los redondeos: con uno justo, faltaría un píxel y se desvanecería la última letra.
+    val scale = (constraints.maxWidth * 0.98f / width.coerceAtLeast(1)).coerceIn(MIN_TITLE_SCALE, 1f)
+
+    FadingRow {
+        BasicText(
+            text = title,
+            style = style.copy(fontSize = style.fontSize * scale),
+            maxLines = 1
+        )
+    }
+}
 
 @Composable
 fun Header(
