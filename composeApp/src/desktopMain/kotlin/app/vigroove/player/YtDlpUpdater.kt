@@ -109,11 +109,16 @@ object YtDlpUpdater {
             }
         }.getOrElse { return@withContext Result.Failed("Couldn't write the update: ${it.message}") }
 
+        YtDlpServer.reload()
         Result.Updated(latest)
     }
 
     /** Vuelve al yt-dlp que trae el AppImage: borrar el actualizado basta, el wrapper cae solo al de dentro. */
-    fun revertToBundled(): Boolean = zipapp.delete()
+    fun revertToBundled(): Boolean {
+        val deleted = zipapp.delete()
+        YtDlpServer.reload()
+        return deleted
+    }
 
     private fun latestVersion(): String {
         val body = get(API_LATEST)

@@ -144,6 +144,17 @@ if (-not (Test-Path $ytdlp)) {
         throw "El sha256 de yt-dlp no cuadra (obtenido $ytHash)."
     }
 }
+# QuickJS, para el reto de JavaScript de YouTube: la misma versión que en `fetch-python.sh`.
+$qjs = Join-Path $py "qjs.exe"
+if (-not (Test-Path $qjs)) {
+    Invoke-WebRequest -UseBasicParsing -OutFile $qjs `
+        -Uri "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-windows-x86_64.exe"
+    $qjsHash = (Get-FileHash $qjs -Algorithm SHA256).Hash.ToLower()
+    if ($qjsHash -ne "b1315b129faab4fd7fa466946289f33446917476e86cbb5ad523124318e6628c") {
+        Remove-Item $qjs -Force
+        throw "El sha256 de QuickJS no cuadra (obtenido $qjsHash)."
+    }
+}
 # Un `.cmd`, no un `.exe`: el bundle no trae el binario de yt-dlp (PyInstaller, 39 MB), sino el zipapp
 # sobre el Python embebido — este fichero es lo que los une, igual que el wrapper del AppImage.
 #
@@ -178,6 +189,18 @@ if (-not ($vlcOk -and $pyOk)) { throw "Falta algo del bundle." }
 $targets = & (Join-Path $py "python.exe") $ytdlp --list-impersonate-targets
 if (-not ($targets -match 'curl_cffi\s*$')) { throw "yt-dlp no puede usar curl_cffi: se quedaria sin impersonation." }
 Write-Host "      curl_cffi: True"
+# El mismo arranque que hace la app (YtDlpServer.kt). Sin peticiones, carga yt-dlp y sale.
+$scripts = Join-Path $env:TEMP "vigroove-python"
+New-Item -ItemType Directory -Force -Path $scripts | Out-Null
+Copy-Item "composeApp\src\desktopMain\resources\python\server.py", "app\src\main\python\download.py" $scripts -Force
+"" | Set-Content (Join-Path $scripts "vacio.txt") -NoNewline
+$server = Start-Process (Join-Path $py "python.exe") -PassThru -NoNewWindow -Wait `
+    -RedirectStandardInput (Join-Path $scripts "vacio.txt") `
+    -ArgumentList "`"$(Join-Path $scripts 'server.py')`"", '""', "`"$(Resolve-Path $ytdlp)`"", "`"$(Resolve-Path $qjs)`"", "`"$scripts`""
+if ($server.ExitCode -ne 0) { throw "server.py no arranca con el Python del paquete ($($server.ExitCode))." }
+$suma = & $qjs -e "console.log(1 + 1)"
+if ($suma -ne "2") { throw "QuickJS no funciona." }
+Write-Host "      server.py y QuickJS: True"
 
 Write-Host "[5/5] Instalador .exe con jpackage --app-image"
 # **NO se usa `gradlew packageMsi`**, y esto es lo importante de todo el script: esa tarea **reconstruye el

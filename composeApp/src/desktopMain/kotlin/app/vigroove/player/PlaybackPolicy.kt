@@ -14,20 +14,6 @@ private const val INSTANT_END_MS = 500L
 /** Finales instantáneos seguidos que se toleran aunque la cola sea más corta. */
 private const val MIN_INSTANT_ENDS = 3
 
-/**
- * Factor de volumen (0..1) del fundido en [positionMs]. Con [durationMs] desconocida (<= 0) solo se aplica
- * la entrada: sin saber dónde acaba el tema no hay salida que atenuar.
- */
-internal fun fadeFactor(positionMs: Long, durationMs: Long, windowMs: Long): Float {
-    if (windowMs <= 0) return 1f
-    val remaining = if (durationMs > 0) durationMs - positionMs else Long.MAX_VALUE
-    return when {
-        positionMs < windowMs -> positionMs.toFloat() / windowMs
-        remaining < windowMs -> remaining.toFloat() / windowMs
-        else -> 1f
-    }.coerceIn(0f, 1f)
-}
-
 /** Reconexiones seguidas que lleva una emisora, contando la que toca ahora, tras sonar [playedMs]. */
 internal fun nextRadioAttempt(previousAttempts: Int, playedMs: Long): Int =
     if (playedMs >= RADIO_STABLE_MS) 1 else previousAttempts + 1

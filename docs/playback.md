@@ -7,15 +7,16 @@ How a track goes from an id to sound, and everything the two platforms do differ
 A song's id is a YouTube video id. Getting a playable URL out of it is the part that breaks most often,
 because YouTube changes it.
 
-- **Desktop**: `yt-dlp -f bestaudio -g`, run as a process. It has a **timeout**, and stderr is drained into
-  the same pipe — without that, a chatty yt-dlp filled the buffer, blocked, and an unbounded `waitFor()`
-  left the thread hanging forever with no error at all. Reading happens in a future so it can be bounded:
-  at 30 s the process is killed.
+- **Desktop**: `YtDlpServer` keeps one yt-dlp process loaded for as long as the app is open (`server.py`, on top of
+  the same `download.py` Android uses), because starting it takes over two seconds. Every request has a timeout.
+  `SongStream` fetches the audio in 256 KB pieces and hands it to libVLC through callbacks: the first ones from the
+  quick address and the rest from the whole one, as explained [below](#keeping-yt-dlp-alive-android). QuickJS ships in
+  the bundle; without it YouTube only gives the beginning of many songs.
 - **Android**: Innertube first (`Innertube.player`), yt-dlp as fallback, both inside a
   `ResolvingDataSource`. The returned id is checked against the requested one — a mismatch throws
   `VideoIdMismatchException` rather than quietly playing a different song.
 
-Resolved URLs are cached (`UriCache`) because they are expensive and short-lived. Signed YouTube URLs
+On Android, resolved URLs are cached (`UriCache`) because they are expensive and short-lived. Signed YouTube URLs
 **expire**, which is why a failure retries with a freshly resolved URL before giving up.
 
 ## Retry policy (desktop)
@@ -87,8 +88,8 @@ Not applied to radio: asking for segments would mean sending a hash of something
 
 ## Fade
 
-Desktop fades a track out and the next one in, over a configurable window (0 s = off). It is a **fade, not
+Both platforms fade a track out and the next one in, over a configurable window (0 s = off). It is a **fade, not
 a crossfade**: one libVLC player cannot have two tracks sounding at once. Overlapping would need two
-players — analysed, feasible, and not done. Android has no fade at all yet.
+players — analysed, feasible, and not done.
 
 Live streams are excluded from the fade: there is no end to fade towards.

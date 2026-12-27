@@ -57,6 +57,12 @@ cffi==2.1.1 --hash=sha256:a931079504ecc49efed7744c476a5c343a92fabf66dec2db95edb1
 certifi==2026.11.20 --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
 pycparser==3.0 --hash=sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992"
 
+# QuickJS resuelve el reto de JavaScript de YouTube. Sin él (y casi nadie tiene deno, que es lo único que busca yt-dlp)
+# YouTube solo da el principio de muchas canciones. El hash es el que publica GitHub del archivo.
+QJS_VERSION="0.19.0"
+QJS_URL="https://github.com/quickjs-ng/quickjs/releases/download/v${QJS_VERSION}/qjs-linux-x86_64"
+QJS_SHA256="a3ccc5e977de30b9441a9100fa07479f2e307330d9df6cd62dec0ea7e14393cb"
+
 # Falla ANTES de usar nada: si el hash no cuadra, no se sabe QUÉ se ha bajado, así que no se toca.
 verify() {
     local file="$1" expected="$2" what="$3"
@@ -71,6 +77,7 @@ verify() {
 
 [ "${1:-}" = "--force" ] && rm -rf "$DEST"
 if [ -d "$DEST" ]; then
+    [ -x "$DEST/bin/qjs" ] || { echo "ERROR: packaging/python es de antes de incluir QuickJS: usa --force."; exit 1; }
     echo "python: ya está en packaging/python (--force para rehacerlo)"
     exit 0
 fi
@@ -84,10 +91,13 @@ mkdir -p "$TMP/py"
 tar -xzf "$TMP/py.tgz" -C "$TMP/py" --strip-components=1
 echo "      crudo: $(du -sm "$TMP/py" | cut -f1) MB · sha256 OK"
 
-echo "[2/4] Bajando el zipapp de yt-dlp ${YTDLP_VERSION} (3 MB, no el binario de 39)..."
+echo "[2/4] Bajando el zipapp de yt-dlp ${YTDLP_VERSION} (3 MB, no el binario de 39) y QuickJS ${QJS_VERSION}..."
 curl -fsSL "$YTDLP_URL" -o "$TMP/py/yt-dlp"
 verify "$TMP/py/yt-dlp" "$YTDLP_SHA256" "yt-dlp ${YTDLP_VERSION}"
 chmod +x "$TMP/py/yt-dlp"
+curl -fsSL "$QJS_URL" -o "$TMP/py/bin/qjs"
+verify "$TMP/py/bin/qjs" "$QJS_SHA256" "QuickJS ${QJS_VERSION}"
+chmod +x "$TMP/py/bin/qjs"
 
 echo "[3/4] Instalando curl_cffi..."
 # Con el python DEL ÁRBOL, no con el del sistema: así baja la wheel de SU versión y ABI.

@@ -63,6 +63,11 @@ kotlin {
     }
 }
 
+// El mismo `download.py` que usa Android. Lo carga `resources/python/server.py`.
+tasks.named<ProcessResources>("desktopProcessResources") {
+    from(rootProject.file("app/src/main/python")) { into("python") }
+}
+
 compose.desktop {
     application {
         mainClass = providers.gradleProperty("vigroove.mainClass").getOrElse("app.vigroove.desktop.MainKt")

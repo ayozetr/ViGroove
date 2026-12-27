@@ -101,6 +101,12 @@ private val COMPONENTS = listOf(
         licenseFile = "files/licenses/psf-python.txt"
     ),
     Component(
+        name = "QuickJS-ng",
+        license = "MIT",
+        url = "https://github.com/quickjs-ng/quickjs",
+        licenseFile = "files/licenses/mit-quickjs.txt"
+    ),
+    Component(
         name = "curl_cffi",
         license = "MIT",
         url = "https://github.com/lexiforest/curl_cffi",

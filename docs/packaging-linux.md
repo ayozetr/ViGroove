@@ -152,7 +152,7 @@ compress. Measured with real `mksquashfs`, same settings as the AppImage:
 `curl_cffi` impersonation (needed to get past anti-bot 403s) only works on a Python with compatible
 `curl_cffi` wheels, and 3.14's newer OpenSSL fingerprint is itself blocked by some sites. The bare zipapp
 reports `curl_cffi (unavailable)`; the onefile has it. On the system Python (3.10 on Ubuntu 22.04 — which
-yt-dlp already marks **deprecated**) it also warns about a missing JS runtime; on 3.13 it doesn't.
+yt-dlp already marks **deprecated**).
 
 Relying on the system Python is **rejected**: it isn't guaranteed to exist (neither bare Ubuntu 22.04 nor
 Debian 12 ship `python3`), and where it does exist it's often already deprecated by yt-dlp.
@@ -163,6 +163,10 @@ YouTube breaks it, and updating a 3 MB zipapp beats re-downloading a 39 MB binar
 `usr/bin/yt-dlp` is a **wrapper script**, not a binary, so `YtDlp.kt` keeps finding what it always
 found and needs no changes. It has to resolve its own location at runtime (`readlink -f "$0"`) because the
 AppImage mounts on a different `/tmp/.mount_XXXX` every time — no path can be baked in.
+
+**QuickJS travels with it** (`lib/python/bin/qjs`, 2.8 MB, static). yt-dlp needs a JavaScript engine for YouTube's
+challenge and only looks for `deno`, which hardly anyone has. Without one nothing fails outright: YouTube serves the
+beginning of the song and answers 403 to the rest.
 
 ### Trimming the Python tree (124 MB → 81 MB raw)
 
@@ -193,6 +197,7 @@ tracks `latest`. Two separate reasons:
 |---|---|---|
 | CPython 3.13.14 | `fetch-python.sh` | their `SHA256SUMS` |
 | yt-dlp zipapp | `fetch-python.sh` | their `SHA2-256SUMS` |
+| QuickJS 0.19.0 | `fetch-python.sh`, `windows/bundle.ps1` | the digest GitHub publishes |
 | appimagetool 1.9.1 | `build-appimage.sh` + `Dockerfile.build` | computed by us — they publish none |
 | JDK 26.0.1 | `Dockerfile.build` | their `<url>.sha256` |
 

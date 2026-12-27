@@ -145,11 +145,16 @@ private fun ui() = application {
         Runtime.getRuntime().addShutdownHook(
             Thread {
                 app.vigroove.player.MprisService.stop()
-                app.vigroove.player.DownloadManager.shutdown()
+                app.vigroove.player.YtDlpServer.stop()
                 runCatching { controller.release() }
                 runCatching { app.vigroove.desktop.data.RadioLibrary.flush() }
             }
         )
+    }
+
+    // En segundo plano, para que la primera canción no tenga que esperarlo.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { runCatching { app.vigroove.player.YtDlpServer.prepare() } }
     }
 
     // MPRIS: teclas multimedia + control desde el panel (Linux). No-op si no hay bus de sesión.

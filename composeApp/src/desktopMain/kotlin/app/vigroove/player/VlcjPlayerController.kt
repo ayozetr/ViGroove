@@ -2,6 +2,7 @@ package app.vigroove.player
 
 import app.vigroove.core.data.RADIO_KEY_PREFIX
 import app.vigroove.core.data.isRadio
+import app.vigroove.core.data.utils.fadeFactor
 import app.vigroove.desktop.data.RadioLibrary
 import app.vigroove.desktop.data.toPlayable
 import app.vigroove.providers.innertube.Innertube
@@ -28,8 +29,8 @@ private const val POLL_TICK_MS = 500L
 private const val FADE_TICK_MS = 100L
 
 /**
- * Reproductor de escritorio con libVLC (vlcj). Resuelve la URL reproducible con `yt-dlp -g`
- * y la reproduce con el `MediaPlayer` de VLC. Publica el estado como StateFlow para la UI.
+ * Reproductor de escritorio con libVLC (vlcj). Las canciones de YouTube le llegan por
+ * [SongStream]; lo demás lo abre VLC. Publica el estado como StateFlow para la UI.
  */
 @Suppress("LargeClass") // Todo su estado va bajo un mismo candado: partirlo obligaría a compartirlo.
 class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController {
@@ -86,8 +87,17 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     /** Lo que quiere el usuario. Una pausa mientras se resuelve la URL no tiene medio que pausar. */
     @Volatile private var playWhenReady = false
 
-    /** yt-dlp de la carga vigente, para matarlo si se pide otro tema. */
-    private var resolver: Process? = null
+    /** El audio de la carga vigente, para soltarlo si se pide otro tema. */
+    private var loading: SongStream? = null
+
+    /** El que está leyendo VLC, si no es un archivo ni una radio. */
+    private var playing: SongStream? = null
+
+    /** Para que no se lo lleve el recolector: el código nativo lo usa sin que la JVM lo sepa. */
+    private var playingMedia: SongMedia? = null
+
+    /** A qué carga pertenece el medio que tiene VLC, y por tanto sus avisos de final y de error. */
+    @Volatile private var playingToken = 0L
 
     /** Cuándo se le dio el medio a libVLC (reloj monotónico, ms). */
     private var loadedAt = 0L
@@ -149,7 +159,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             override fun playing(mp: MediaPlayer) { _isPlaying.value = true; statsResume(); scope.launch { applySpeed() } }
             override fun paused(mp: MediaPlayer) { _isPlaying.value = false; statsPause() }
             override fun stopped(mp: MediaPlayer) { _isPlaying.value = false; statsPause() }
-            override fun timeChanged(mp: MediaPlayer, newTime: Long) { _positionMs.value = newTime }
+            override fun timeChanged(mp: MediaPlayer, newTime: Long) {
+                if (newTime > 0) _positionMs.value = newTime
+            }
             override fun lengthChanged(mp: MediaPlayer, newLength: Long) {
                 _durationMs.value = newLength
                 // Guarda la duración REAL en la BD (rellena la de temas que se guardaron sin ella).
@@ -162,11 +174,11 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             // No llamar de vuelta al player desde el hilo nativo: diferir con una corrutina.
             // El número de carga se lee AQUÍ y no dentro de la corrutina: para cuando corra puede haber otro tema.
             override fun finished(mp: MediaPlayer) {
-                val token = loadToken
+                val token = playingToken
                 scope.launch { onFinished(token) }
             }
             override fun error(mp: MediaPlayer) {
-                val token = loadToken
+                val token = playingToken
                 _isPlaying.value = false
                 statsPause()
                 scope.launch { onPlaybackFailure(PLAYBACK_ERROR, token) }
@@ -211,6 +223,9 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         // Se vuelve a mirar ya con el candado: si acaban de cambiar de tema, la posición es del anterior.
         if (released.get() || !_isPlaying.value) return@synchronized
         val t = player.status().time()
+        // Al empezar por la mitad, VLC dice 0 mientras llega el audio: la barra se iba al principio, y un fallo en
+        // ese momento habría reanudado desde ahí.
+        if (t <= 0) return@synchronized
         _positionMs.value = t
         val len = player.status().length()
         if (len > 0) _durationMs.value = len
@@ -306,6 +321,12 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
 
     private fun onFinished(token: Long): Unit = synchronized(lock) {
         if (released.get() || token != loadToken) return@synchronized
+        if (playing?.failed == true) {
+            _isPlaying.value = false
+            statsPause()
+            onPlaybackFailure(PLAYBACK_ERROR, token)
+            return@synchronized
+        }
         val playedMs = nowMs() - loadedAt
         if (_currentItem.value?.id?.isRadio() == true) {
             onRadioDropped(playedMs)
@@ -390,7 +411,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
                 // Antes solo se ponía `_isPlaying = false` y el audio seguía sonando: el botón mostraba
                 // "play" con música, la barra se congelaba (`SmoothPosition` cancela su interpolación al ver
                 // `isPlaying=false`) y el polling dejaba de refrescar la posición.
-                runCatching { player.controls().stop() }
+                stopPlayer()
                 supersedeLoad()
                 _isPlaying.value = false
                 statsFlush()
@@ -409,8 +430,8 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         // evento `finished` leía `_currentIndex`, que ya era el de B → saltaba a **B+1**. Pedías B y sonaba
         // el siguiente.
         //
-        // El precio es el silencio mientras se resuelve (~1 s), que es lo correcto: has pedido otro tema.
-        runCatching { player.controls().stop() }
+        // El precio es el silencio mientras se resuelve, que es lo correcto: has pedido otro tema.
+        stopPlayer()
         _isPlaying.value = false
         supersedeLoad()
         radioAttempts = 0
@@ -498,11 +519,21 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
     private fun isLocal(item: PlayableItem) =
         item.id.startsWith("local:") || DownloadManager.localPath(item.id) != null
 
-    /** Deja sin efecto la carga en curso, si la hay, y mata su yt-dlp. Devuelve el número de la siguiente. */
+    /**
+     * Para VLC. El audio se suelta ANTES: `stop()` espera a que VLC termine de leer, y podría estar esperando a la red.
+     */
+    private fun stopPlayer() {
+        playing?.close()
+        runCatching { player.controls().stop() }
+        playing = null
+        playingMedia = null
+    }
+
+    /** Deja sin efecto la carga en curso, si la hay. Devuelve el número de la siguiente. */
     private fun supersedeLoad(): Long = synchronized(lock) {
         pendingLoad = false
-        resolver?.killTree()
-        resolver = null
+        loading?.close()
+        loading = null
         ++loadToken
     }
 
@@ -519,22 +550,44 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             // Radio: la URL del stream ES el id, así que va tal cual a libVLC — reproduce ICY/HTTP sin
             // ayuda y yt-dlp aquí solo añadiría un proceso y una espera. Solo HTTP: la URL puede venir de un
             // directorio público y libVLC abriría igual un `file:` o un `smb:`.
+            var stream: SongStream? = null
             val mrl: String? = when {
                 item.id.startsWith("local:") -> item.id.removePrefix("local:")
                 item.id.isRadio() -> item.id.removePrefix(RADIO_KEY_PREFIX).takeIf { isHttpUrl(it) }
-                else -> DownloadManager.localPath(item.id) ?: resolveStreamUrl(item.id, token)
+                else -> DownloadManager.localPath(item.id).also { if (it == null) stream = openStream(item.id, token) }
             }
-            if (mrl == null) {
+            if (mrl == null && stream == null) {
                 // MISMA política que un error de VLC: reintenta y respeta "skip on error". Antes esta rama
                 // ponía el error a pelo, así que un vídeo caído ATASCABA la cola aunque el ajuste estuviera activo.
                 onPlaybackFailure("Couldn't load this track. Check your connection, or update yt-dlp.", token)
                 return@launch
             }
-            startMedia(item, mrl, token)
+            startMedia(item, mrl, stream, token)
         }
     }
 
-    private fun startMedia(item: PlayableItem, mrl: String, token: Long): Unit = synchronized(lock) {
+    /** El audio de una canción de YouTube con su principio ya listo, o `null` si no se consigue. */
+    private fun openStream(videoId: String, token: Long): SongStream? {
+        val stream = synchronized(lock) {
+            if (released.get() || token != loadToken) return null
+            SongStream(
+                // Si ya ha fallado, se va directo a la dirección que da la canción entera.
+                findStart = { YtDlpServer.findStart(videoId) }.takeIf { retryCount.get() == 0 },
+                findWhole = { YtDlpServer.findWhole(videoId) }
+            ).also { loading = it }
+        }
+        if (runCatching { stream.open() }.isSuccess) return stream
+        stream.close()
+        return null
+    }
+
+    /** Reproduce [stream] o, si no hay, [mrl]. */
+    private fun startMedia(
+        item: PlayableItem,
+        mrl: String?,
+        stream: SongStream?,
+        token: Long
+    ): Unit = synchronized(lock) {
         // Solo la carga vigente: evita pisar una reproducción más reciente si el resolver tardó, y no tocar
         // libVLC si la app se ha cerrado mientras tanto.
         if (released.get() || token != loadToken) return@synchronized
@@ -562,8 +615,15 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
             // primera vuelta, y ese rato se oía a todo volumen.
             applyFade(position = startSeconds * 1000, duration = 0)
             loadedAt = nowMs()
-            if (options.isEmpty()) player.media().play(mrl)
-            else player.media().play(mrl, *options.toTypedArray())
+            // Hasta que `stop` no vuelve pueden llegar avisos del medio anterior: el número se cambia después.
+            stopPlayer()
+            playingToken = token
+            loading = null
+            if (stream == null) player.media().play(mrl, *options.toTypedArray())
+            else {
+                playing = stream
+                playingMedia = SongMedia(stream).also { player.media().play(it, *options.toTypedArray()) }
+            }
             pendingLoad = false
             audioFiltersDirty = false
         } catch (e: Throwable) {
@@ -677,58 +737,6 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         if (app.vigroove.desktop.data.PlayerPreferences.skipOnError && _currentIndex.value + 1 < _queue.value.size)
             onFinishedManual(forward = true, autoplay = false)
         else _error.value = RuntimeException(message)
-    }
-
-    /**
-     * Resuelve la URL de stream con yt-dlp. Con **timeout** y drenando stderr al mismo pipe: sin esto, si
-     * yt-dlp escribía bastante en stderr llenaba el buffer y se bloqueaba, y `waitFor()` (sin límite) dejaba
-     * el hilo colgado para siempre — el tema no arrancaba nunca y sin ningún error.
-     */
-    private fun resolveStreamUrl(videoId: String, token: Long): String? {
-        var process: Process? = null
-        return try {
-            process = ProcessBuilder(
-                YtDlp.path, "-f", "bestaudio", "-g", "--no-warnings",
-                "https://www.youtube.com/watch?v=$videoId"
-            ).redirectErrorStream(true).start()
-            val proc = process!!
-            synchronized(lock) {
-                if (token != loadToken) {
-                    proc.killTree()
-                    return null
-                }
-                resolver = proc
-            }
-            // La URL es la 1ª línea; el resto (avisos de yt-dlp) se consume para no bloquear su escritura. La
-            // lectura va en un future para poder ACOTARLA en el tiempo: `readLines()` bloquea hasta que yt-dlp
-            // cierra la salida, y si se colgara con la salida abierta (un stall de red que mantiene viva la
-            // conexión) el `waitFor` de abajo ni siquiera llegaría a ejecutarse — el hilo quedaría colgado para
-            // siempre. Con el future, a los 30 s se mata el proceso y se devuelve null.
-            val lines = try {
-                java.util.concurrent.CompletableFuture
-                    .supplyAsync { proc.inputStream.bufferedReader().readLines() }
-                    .get(30, java.util.concurrent.TimeUnit.SECONDS)
-            } catch (e: java.util.concurrent.TimeoutException) {
-                proc.killTree()
-                return null
-            }
-            if (!proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
-                proc.killTree()
-                return null
-            }
-            if (proc.exitValue() != 0) return null
-            lines.firstOrNull { it.startsWith("http") }?.trim()?.takeIf { it.isNotBlank() }
-        } catch (e: Exception) {
-            // Incluye el IOException de "yt-dlp no está instalado"; el mensaje al usuario lo pone quien llama.
-            process?.killTree()
-            null
-        } finally {
-            synchronized(lock) {
-                if (resolver === process) {
-                    resolver = null
-                }
-            }
-        }
     }
 
     /** Hay un cambio de filtro pendiente de aplicar porque se tocó el ajuste en pausa. Ver [reloadAudioFilters]. */
@@ -931,7 +939,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
 
             // Se quitó el que SONABA: pasa al que ocupa ahora su hueco; si la cola queda vacía, se para.
             index == cur -> if (updated.isEmpty()) {
-                player.controls().stop()
+                stopPlayer()
                 supersedeLoad()
                 statsFlush()
                 resumeSeconds = null
@@ -1040,7 +1048,7 @@ class VlcjPlayerController(private val scope: CoroutineScope) : PlayerController
         synchronized(lock) {
             supersedeLoad()
             AudioEffects.detach()
-            try { player.controls().stop() } catch (_: Exception) {}
+            stopPlayer()
             component.release()
         }
     }

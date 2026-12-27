@@ -40,7 +40,8 @@ def load(path=None):
 def _options(quickjs_bin: str, cache_dir: str) -> dict:
     return {
         "format": "bestaudio",
-        "js_runtimes": {"quickjs": {"path": quickjs_bin}},
+        # Without a QuickJS of our own (the desktop app run from the sources), the one yt-dlp looks for.
+        "js_runtimes": {"quickjs": {"path": quickjs_bin}} if quickjs_bin else {"deno": {}},
         "cachedir": os.path.join(cache_dir, yt_dlp.version.__version__),
     }
 

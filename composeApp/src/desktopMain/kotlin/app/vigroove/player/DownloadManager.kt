@@ -15,14 +15,11 @@ import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 enum class DownloadPhase { Idle, Downloading, Downloaded, Failed }
 
 /**
- * Descargas offline con el binario yt-dlp (empaquetado en el AppImage). El fichero se guarda como
+ * Descargas offline con yt-dlp ([YtDlpServer]). El fichero se guarda como
  * `~/.local/share/ViGroove/downloads/<videoId>.<ext>` y el estado "descargado" se deriva del propio
  * fichero (no requiere persistencia extra). `-f bestaudio` sin `--extract-audio` → no requiere ffmpeg.
  */
@@ -43,11 +40,6 @@ object DownloadManager {
             mkdirs()
         }
     }
-
-    /** yt-dlp en marcha, para no dejarlos huérfanos al cerrar. */
-    private val running = ConcurrentHashMap.newKeySet<Process>()
-
-    @Volatile private var closing = false
 
     private val _states = MutableStateFlow<Map<String, DownloadPhase>>(emptyMap())
     val states = _states.asStateFlow()
@@ -108,7 +100,7 @@ object DownloadManager {
         setPhase(item.id, DownloadPhase.Downloading)
         scope.launch {
             limiter.withPermit {
-                val ok = runCatching { runYtDlp(item.id) }.getOrDefault(false)
+                val ok = runCatching { save(item.id) }.getOrDefault(false)
                 // El fichero acaba de aparecer: hay que meterlo en el índice ANTES de preguntar por él, o
                 // `isDownloaded` miraría el índice viejo y daría por fallida una descarga que fue bien.
                 if (ok) indexDownloaded(item.id)
@@ -131,38 +123,12 @@ object DownloadManager {
         }
     }
 
-    private fun runYtDlp(videoId: String): Boolean {
-        val out = File(stagingDir, "$videoId.%(ext)s").absolutePath
-        val process = ProcessBuilder(
-            YtDlp.path, "-f", "bestaudio", "--no-warnings", "--no-playlist", "--no-part",
-            "-o", out, "https://www.youtube.com/watch?v=$videoId"
-        ).redirectErrorStream(true).start()
-        running += process
-        // Cerrar justo entre el arranque y el registro lo dejaría vivo: se vuelve a mirar ya apuntado.
-        if (closing) process.killTree()
-        try {
-            // Se drena la salida en un future (no bloquea aquí) y `waitFor` lleva un límite. Sin esto, una
-            // descarga colgada —yt-dlp que no cierra la salida— retenía su permiso del limitador para siempre y,
-            // con tres así, bloqueaba TODAS las descargas siguientes hasta reiniciar. El límite es muy holgado
-            // (10 min) para no cortar una descarga lenta legítima; drenar en paralelo evita que yt-dlp se atasque
-            // si llena el buffer de salida.
-            CompletableFuture.runAsync {
-                runCatching { process.inputStream.bufferedReader().forEachLine { /* progreso; ignorado */ } }
-            }
-            val finished = process.waitFor(10, TimeUnit.MINUTES)
-            if (!finished) process.killTree()
-            return finished && process.exitValue() == 0 && publishDownload(stagingDir, downloadsDir, videoId)
-        } finally {
-            running -= process
-            // Que un intento fallido no deje restos: el siguiente empieza de cero.
-            stagingDir.listFiles { f -> f.name.startsWith("$videoId.") }?.forEach { runCatching { it.delete() } }
-        }
-    }
-
-    /** Mata las descargas en curso. Lo llama el cierre de la app. */
-    fun shutdown() {
-        closing = true
-        running.forEach { it.killTree() }
+    private fun save(videoId: String): Boolean = try {
+        YtDlpServer.save(videoId, stagingDir)
+        publishDownload(stagingDir, downloadsDir, videoId)
+    } finally {
+        // Que un intento fallido no deje restos: el siguiente empieza de cero.
+        stagingDir.listFiles { f -> f.name.startsWith("$videoId.") }?.forEach { runCatching { it.delete() } }
     }
 
     /**

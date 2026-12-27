@@ -69,6 +69,15 @@ else
     fi
     PLUGINS_MAPPED="$(grep -c "squashfs-root/usr/lib/vlc/plugins" "/proc/$PID/maps" || true)"
     echo "  · plugins de VLC mapeados: $PLUGINS_MAPPED"
+    # Lo enciende la app al abrirse, y tiene que seguir vivo: si no arranca, no suena nada de YouTube.
+    for _ in $(seq 1 20); do pgrep -f 'python/server.py' > /dev/null && break; sleep 1; done
+    sleep 3
+    if pgrep -f 'python/server.py' > /dev/null; then
+        echo "  ✓ yt-dlp encendido y esperando canciones"
+    else
+        echo "  ✗ la app no ha podido encender su yt-dlp"
+        FAIL=1
+    fi
     kill "$PID" 2>/dev/null || true
 fi
 wait "$APP_BG" 2>/dev/null || true
@@ -97,6 +106,12 @@ if /tmp/squashfs-root/usr/bin/yt-dlp --list-impersonate-targets 2>/dev/null | gr
     echo "     ✓ impersonation (curl_cffi) disponible"
 else
     echo "     ✗ sin impersonation: curl_cffi no cargó"; FAIL=1
+fi
+
+if [ "$(/tmp/squashfs-root/usr/lib/python/bin/qjs -e 'console.log(1 + 1)')" = 2 ]; then
+    echo "     ✓ QuickJS"
+else
+    echo "     ✗ QuickJS no funciona: YouTube solo daría el principio de las canciones"; FAIL=1
 fi
 
 echo "[5/5] Módulos del JDK que llevó el runtime..."

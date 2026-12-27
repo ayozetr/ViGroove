@@ -99,9 +99,11 @@ private class MprisObject(
     override fun OpenUri(uri: String) { /* no soportado */ }
 
     // --- org.freedesktop.dbus.interfaces.Properties ---
+    // Con su `Variant` y no el valor suelto: dbus-java no sabe de qué tipo son un mapa o una lista, y fallaba
+    // justo `Metadata`, que es donde va el título.
     @Suppress("UNCHECKED_CAST")
     override fun <A : Any?> Get(interfaceName: String, propertyName: String): A =
-        (propValue(interfaceName, propertyName)?.value) as A
+        propValue(interfaceName, propertyName) as A
 
     override fun GetAll(interfaceName: String): MutableMap<String, Variant<*>> {
         val keys = when (interfaceName) {

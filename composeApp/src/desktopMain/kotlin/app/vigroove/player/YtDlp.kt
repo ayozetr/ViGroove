@@ -39,6 +39,22 @@ object YtDlp {
 
     val path: String by lazy { findBundled()?.absolutePath ?: findOnPath()?.absolutePath ?: binaryName }
 
+    /** El Python del paquete. Sin él, el del sistema, que tendrá su propio yt-dlp. */
+    val python: String by lazy { bundled("bin/python3.13", "python/python.exe")?.absolutePath ?: "python3" }
+
+    /** El yt-dlp del paquete, tal como lo importa Python. */
+    val zipapp: File? by lazy { bundled("yt-dlp", "yt-dlp.pyz") }
+
+    /** Resuelve el reto de JavaScript de YouTube. */
+    val quickJs: File? by lazy { bundled("bin/qjs", "python/qjs.exe") }
+
+    /** Un archivo que va junto al yt-dlp del paquete. */
+    private fun bundled(linux: String, windows: String): File? {
+        val folder = findBundled()?.parentFile ?: return null
+        val file = if (isWindows) File(folder, windows) else File(folder.parentFile, "lib/python/$linux")
+        return file.takeIf { it.isFile }
+    }
+
     /**
      * Busca junto al ejecutable. `jpackage.app-path` lo pone jpackage (apunta al lanzador); `APPDIR`, el
      * runtime de AppImage. Se prueban las rutas típicas de cada empaquetado.
